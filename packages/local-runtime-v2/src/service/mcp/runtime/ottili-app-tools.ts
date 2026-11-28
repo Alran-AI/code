@@ -12,6 +12,10 @@ const BRIDGE_INVOKE_TIMEOUT_MS = 15_000;
 const DISCOVERY_TIMEOUT_MS = 2_500;
 const MAX_PLATFORM_RESPONSE_BYTES = 1_048_576;
 export const MAX_APP_OUTPUT_CHARS = 48_000;
+// Until the Platform exposes a server-authoritative conversation-classification gate, only
+// low-risk classes from the canonical Action contract may cross into the model tool context.
+// Every other canonical or publisher-defined class is excluded until Platform policy is available.
+const APPROVED_AI_TOOL_DATA_CLASSES = new Set(["public", "operational"]);
 
 export interface OttiliAppToolDescriptor {
   readonly appAction: LocalMcpOttiliAppAction;
@@ -109,7 +113,10 @@ export function projectOttiliAppTools(
     const label = localizedText(spec?.["label"]);
     const summary = localizedText(spec?.["description"]);
     const dataClasses = readStringArray(spec?.["data_classes"]) ?? [];
-    if (dataClasses.length === 0) continue;
+    if (
+      dataClasses.length === 0 ||
+      !dataClasses.every((dataClass) => APPROVED_AI_TOOL_DATA_CLASSES.has(dataClass))
+    ) continue;
     const declaredPermissions =
       readStringArray(spec?.["required_permissions"]) ?? [];
     const actionPermissions =

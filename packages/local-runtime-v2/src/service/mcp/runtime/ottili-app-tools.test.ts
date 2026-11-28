@@ -114,6 +114,20 @@ describe("Ottili App AI tool discovery", () => {
     expect(projectOttiliAppTools(contributions("read", [], [], []))).toEqual([]);
   });
 
+  it.each(["business_contact", "customer_content", "personal_data", "special_category", "company_confidential", "secret", "internal", "confidential", "restricted", "unknown"])(
+    "does not expose %s data without a Platform conversation-classification gate",
+    (dataClass) => {
+      expect(projectOttiliAppTools(contributions("read", [], [], [dataClass]))).toEqual([]);
+    },
+  );
+
+  it.each(["public", "operational"])(
+    "allows only the explicitly approved low-risk %s class",
+    (dataClass) => {
+      expect(projectOttiliAppTools(contributions("read", [], [], [dataClass]))).toHaveLength(1);
+    },
+  );
+
   it.each(["draft", "internal_mutation", "external_effect", "destructive"])(
     "does not expose %s actions without an app-specific confirmation path",
     (effectClass) => {
