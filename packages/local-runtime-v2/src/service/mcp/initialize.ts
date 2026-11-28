@@ -66,6 +66,7 @@ export function initializeMcpService(options: InitializeMcpServiceOptions): Init
       enabled: options.builtinMatrix && Boolean(resolveMatrixMcpStdioEntrypoint()),
       webSearchOnly: options.matrixWebSearchOnly,
     },
+    ...(options.fetchImpl ? { fetchImpl: options.fetchImpl } : {}),
   });
   const service: McpSettingsService = {
     list: (keyword) => runtime.listConfiguredServers(keyword),
