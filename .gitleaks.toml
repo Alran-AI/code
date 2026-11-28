@@ -6,6 +6,41 @@ useDefault = true
 id = "generic-api-key"
 
 [[rules.allowlists]]
+description = "Exact Task Manager keyboard shortcut in the packaged desktop skill"
+condition = "AND"
+paths = ['''(^|/)dist/assets/skills/cu-desktop/SKILL\.md$''']
+regexTarget = "line"
+regexes = ['''ctrl\+shift\+Escape''']
+
+[[rules.allowlists]]
+description = "Exact non-secret code or algorithm literal in a generated application chunk"
+condition = "AND"
+paths = ['''(^|/)dist/chunks/chunk-[A-Z0-9]+\.js$''']
+regexTarget = "line"
+regexes = ['''pbewithSHAAnd40BitRC2\-CBC''']
+
+[[rules.allowlists]]
+description = "Exact non-secret code or algorithm literal in a generated application chunk"
+condition = "AND"
+paths = ['''(^|/)dist/chunks/chunk-[A-Z0-9]+\.js$''']
+regexTarget = "line"
+regexes = ['''e\.mutationReceipts===void''']
+
+[[rules.allowlists]]
+description = "Exact non-secret code or algorithm literal in a generated application chunk"
+condition = "AND"
+paths = ['''(^|/)dist/chunks/chunk-[A-Z0-9]+\.js$''']
+regexTarget = "line"
+regexes = ['''permission\.scope\.byArgvPrefix2''']
+
+[[rules.allowlists]]
+description = "Exact TUI keyboard shortcut literal in the generated launcher chunk"
+condition = "AND"
+paths = ['''(^|/)dist/chunks/launcher-[A-Z0-9]+\.js$''']
+regexTarget = "line"
+regexes = ['''ctrl\+shift\+down''']
+
+[[rules.allowlists]]
 description = "Permission translation key, not a credential"
 condition = "AND"
 paths = ['''(^|/)packages/agent-modules/permission/src/tools/bash-checker\.ts$''']
@@ -95,6 +130,42 @@ regexes = ['''^sk_live_[a-z0-9]{12}$''']
 # The current source tree no longer contains this fixture; keep the history scan strict elsewhere.
 [[rules]]
 id = "generic-api-key"
+[[rules.allowlists]]
+description = "Exact Task Manager keyboard shortcut in the packaged desktop skill"
+condition = "AND"
+paths = ['''(^|/)dist/assets/skills/cu-desktop/SKILL\.md$''']
+regexTarget = "line"
+regexes = ['''ctrl\+shift\+Escape''']
+
+[[rules.allowlists]]
+description = "Exact non-secret code or algorithm literal in a generated application chunk"
+condition = "AND"
+paths = ['''(^|/)dist/chunks/chunk-[A-Z0-9]+\.js$''']
+regexTarget = "line"
+regexes = ['''pbewithSHAAnd40BitRC2\-CBC''']
+
+[[rules.allowlists]]
+description = "Exact non-secret code or algorithm literal in a generated application chunk"
+condition = "AND"
+paths = ['''(^|/)dist/chunks/chunk-[A-Z0-9]+\.js$''']
+regexTarget = "line"
+regexes = ['''e\.mutationReceipts===void''']
+
+[[rules.allowlists]]
+description = "Exact non-secret code or algorithm literal in a generated application chunk"
+condition = "AND"
+paths = ['''(^|/)dist/chunks/chunk-[A-Z0-9]+\.js$''']
+regexTarget = "line"
+regexes = ['''permission\.scope\.byArgvPrefix2''']
+
+[[rules.allowlists]]
+description = "Exact TUI keyboard shortcut literal in the generated launcher chunk"
+condition = "AND"
+paths = ['''(^|/)dist/chunks/launcher-[A-Z0-9]+\.js$''']
+regexTarget = "line"
+regexes = ['''ctrl\+shift\+down''']
+
+
 
 [[rules.allowlists]]
 description = "Synthetic key marker in a historical ledger redaction test"
