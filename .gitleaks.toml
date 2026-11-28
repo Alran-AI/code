@@ -9,36 +9,36 @@ id = "generic-api-key"
 description = "Exact Task Manager keyboard shortcut in the packaged desktop skill"
 condition = "AND"
 paths = ['''(^|/)dist/assets/skills/cu-desktop/SKILL\.md$''']
-regexTarget = "line"
-regexes = ['''ctrl\+shift\+Escape''']
+regexTarget = "match"
+regexes = ['''^desktop_key combo="ctrl\+shift\+Escape"$''']
 
 [[rules.allowlists]]
 description = "Exact non-secret code or algorithm literal in a generated application chunk"
 condition = "AND"
 paths = ['''(^|/)dist/chunks/chunk-[A-Z0-9]+\.js$''']
-regexTarget = "line"
-regexes = ['''pbewithSHAAnd40BitRC2\-CBC''']
+regexTarget = "match"
+regexes = ['''^pbeWithSHAAnd3\-KeyTripleDES\-CBC","pbewithSHAAnd40BitRC2\-CBC"$''']
 
 [[rules.allowlists]]
 description = "Exact non-secret code or algorithm literal in a generated application chunk"
 condition = "AND"
 paths = ['''(^|/)dist/chunks/chunk-[A-Z0-9]+\.js$''']
-regexTarget = "line"
-regexes = ['''e\.mutationReceipts===void''']
+regexTarget = "match"
+regexes = ['''^e\.resolvedProjectKey\|\|e\.mutationReceipts===void $''']
 
 [[rules.allowlists]]
 description = "Exact non-secret code or algorithm literal in a generated application chunk"
 condition = "AND"
 paths = ['''(^|/)dist/chunks/chunk-[A-Z0-9]+\.js$''']
-regexTarget = "line"
-regexes = ['''permission\.scope\.byArgvPrefix2''']
+regexTarget = "match"
+regexes = ['''^labelKey:"permission\.scope\.byArgvPrefix2"$''']
 
 [[rules.allowlists]]
 description = "Exact TUI keyboard shortcut literal in the generated launcher chunk"
 condition = "AND"
 paths = ['''(^|/)dist/chunks/launcher-[A-Z0-9]+\.js$''']
-regexTarget = "line"
-regexes = ['''ctrl\+shift\+down''']
+regexTarget = "match"
+regexes = ['''^defaultKeys:"ctrl\+shift\+down"$''']
 
 [[rules.allowlists]]
 description = "Permission translation key, not a credential"
@@ -134,36 +134,36 @@ id = "generic-api-key"
 description = "Exact Task Manager keyboard shortcut in the packaged desktop skill"
 condition = "AND"
 paths = ['''(^|/)dist/assets/skills/cu-desktop/SKILL\.md$''']
-regexTarget = "line"
-regexes = ['''ctrl\+shift\+Escape''']
+regexTarget = "match"
+regexes = ['''^desktop_key combo="ctrl\+shift\+Escape"$''']
 
 [[rules.allowlists]]
 description = "Exact non-secret code or algorithm literal in a generated application chunk"
 condition = "AND"
 paths = ['''(^|/)dist/chunks/chunk-[A-Z0-9]+\.js$''']
-regexTarget = "line"
-regexes = ['''pbewithSHAAnd40BitRC2\-CBC''']
+regexTarget = "match"
+regexes = ['''^pbeWithSHAAnd3\-KeyTripleDES\-CBC","pbewithSHAAnd40BitRC2\-CBC"$''']
 
 [[rules.allowlists]]
 description = "Exact non-secret code or algorithm literal in a generated application chunk"
 condition = "AND"
 paths = ['''(^|/)dist/chunks/chunk-[A-Z0-9]+\.js$''']
-regexTarget = "line"
-regexes = ['''e\.mutationReceipts===void''']
+regexTarget = "match"
+regexes = ['''^e\.resolvedProjectKey\|\|e\.mutationReceipts===void $''']
 
 [[rules.allowlists]]
 description = "Exact non-secret code or algorithm literal in a generated application chunk"
 condition = "AND"
 paths = ['''(^|/)dist/chunks/chunk-[A-Z0-9]+\.js$''']
-regexTarget = "line"
-regexes = ['''permission\.scope\.byArgvPrefix2''']
+regexTarget = "match"
+regexes = ['''^labelKey:"permission\.scope\.byArgvPrefix2"$''']
 
 [[rules.allowlists]]
 description = "Exact TUI keyboard shortcut literal in the generated launcher chunk"
 condition = "AND"
 paths = ['''(^|/)dist/chunks/launcher-[A-Z0-9]+\.js$''']
-regexTarget = "line"
-regexes = ['''ctrl\+shift\+down''']
+regexTarget = "match"
+regexes = ['''^defaultKeys:"ctrl\+shift\+down"$''']
 
 
 
