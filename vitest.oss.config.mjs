@@ -27,6 +27,14 @@ export default defineConfig({
   // rejects the @bindTool syntax while importing the local-runtime source graph.
   esbuild: {
     target: "es2022",
+    // The local-runtime tool decorators only register their class constructor in a WeakMap;
+    // they do not consume the Stage-3 context object. Have esbuild lower the decorator syntax
+    // for Node's VM test runner instead of leaving native decorators in its transformed output.
+    tsconfigRaw: {
+      compilerOptions: {
+        experimentalDecorators: true,
+      },
+    },
   },
   resolve: { alias },
   test: {
