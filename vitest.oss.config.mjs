@@ -22,6 +22,12 @@ alias.push({
   replacement: createRequire(import.meta.url).resolve("highlight.js"),
 });
 export default defineConfig({
+  // Match tsconfig.node.json. Leaving Vite at its default "esnext" target passes
+  // Stage-3 class decorators through to Node's VM untransformed; Node 24 then
+  // rejects the @bindTool syntax while importing the local-runtime source graph.
+  esbuild: {
+    target: "es2022",
+  },
   resolve: { alias },
   test: {
     environment: "node",
