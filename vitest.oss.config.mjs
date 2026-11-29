@@ -22,6 +22,20 @@ alias.push({
   replacement: createRequire(import.meta.url).resolve("highlight.js"),
 });
 export default defineConfig({
+  // Match tsconfig.node.json. Leaving Vite at its default "esnext" target passes
+  // Stage-3 class decorators through to Node's VM untransformed; Node 24 then
+  // rejects the @bindTool syntax while importing the local-runtime source graph.
+  esbuild: {
+    target: "es2022",
+    // The local-runtime tool decorators only register their class constructor in a WeakMap;
+    // they do not consume the Stage-3 context object. Have esbuild lower the decorator syntax
+    // for Node's VM test runner instead of leaving native decorators in its transformed output.
+    tsconfigRaw: {
+      compilerOptions: {
+        experimentalDecorators: true,
+      },
+    },
+  },
   resolve: { alias },
   test: {
     environment: "node",
