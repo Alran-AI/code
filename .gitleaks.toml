@@ -6,6 +6,41 @@ useDefault = true
 id = "generic-api-key"
 
 [[rules.allowlists]]
+description = "Exact Task Manager keyboard shortcut in the packaged desktop skill"
+condition = "AND"
+paths = ['''(^|/)dist/assets/skills/cu-desktop/SKILL\.md$''']
+regexTarget = "match"
+regexes = ['''^desktop_key combo="ctrl\+shift\+Escape"$''']
+
+[[rules.allowlists]]
+description = "Exact non-secret code or algorithm literal in a generated application chunk"
+condition = "AND"
+paths = ['''(^|/)dist/chunks/chunk-[A-Z0-9]+\.js$''']
+regexTarget = "match"
+regexes = ['''^pbeWithSHAAnd3\-KeyTripleDES\-CBC","pbewithSHAAnd40BitRC2\-CBC"$''']
+
+[[rules.allowlists]]
+description = "Exact non-secret code or algorithm literal in a generated application chunk"
+condition = "AND"
+paths = ['''(^|/)dist/chunks/chunk-[A-Z0-9]+\.js$''']
+regexTarget = "match"
+regexes = ['''^e\.resolvedProjectKey\|\|e\.mutationReceipts===void $''']
+
+[[rules.allowlists]]
+description = "Exact non-secret code or algorithm literal in a generated application chunk"
+condition = "AND"
+paths = ['''(^|/)dist/chunks/chunk-[A-Z0-9]+\.js$''']
+regexTarget = "match"
+regexes = ['''^labelKey:"permission\.scope\.byArgvPrefix2"$''']
+
+[[rules.allowlists]]
+description = "Exact TUI keyboard shortcut literal in the generated launcher chunk"
+condition = "AND"
+paths = ['''(^|/)dist/chunks/launcher-[A-Z0-9]+\.js$''']
+regexTarget = "match"
+regexes = ['''^defaultKeys:"ctrl\+shift\+down"$''']
+
+[[rules.allowlists]]
 description = "Permission translation key, not a credential"
 condition = "AND"
 paths = ['''(^|/)packages/agent-modules/permission/src/tools/bash-checker\.ts$''']
@@ -75,6 +110,15 @@ paths = ['''(^|/)packages/local-runtime/assets/skills/lark-tools/cli-skills/lark
 regexTarget = "match"
 regexes = ['''^page_token": "YhljsPiGfUgnVAg9urvRFd-BvSqRLxxxx"$''']
 
+
+
+[[rules.allowlists]]
+description = "Synthetic key marker in a historical ledger redaction test"
+condition = "AND"
+paths = ['''(^|/)packages/ultra/test/unit/ledger\.test\.ts$''']
+regexTarget = "line"
+regexes = ['''^\s*note: 'failed with ALRAN_API_KEY=sk-live-abc123secret',$''']
+
 # Fake Stripe-style tokens in the CI Fixer tests (61e0c19), used to check that
 # secrets are masked before a prompt or a log line. They are 12 characters of
 # lowercase letters and digits; a live key is longer and mixes cases.
@@ -89,3 +133,23 @@ paths = [
   '''(^|/)packages/ci-fix/test/unit/logs\.test\.ts$''',
 ]
 regexes = ['''^sk_live_[a-z0-9]{12}$''']
+
+# Exact synthetic API-key marker in a historical ledger redaction unit test.
+# The current source tree no longer contains this fixture; keep the history scan strict elsewhere.
+
+
+# Gitleaks 8.24.3-compatible, commit-pinned allowlist for reviewed short false positives.
+[allowlist]
+description = "Exact short non-secret fragments from sample/test lines in one imported source commit"
+condition = "AND"
+commits = ["c59cf5377045aa1a3e699c242d089b73b7cdc2ad"]
+paths = [
+  '''(^|/)packages/agent-modules/permission/src/tools/bash-checker\.ts$''',
+  '''(^|/)packages/local-runtime/assets/skills/cu-desktop/SKILL\.md$''',
+  '''(^|/)packages/local-runtime/assets/skills/lark-tools/cli-skills/lark-im/references/lark-im-reactions\.md$''',
+  '''(^|/)packages/local-runtime/assets/skills/pdf/templates/form-fill-acroform/cases/italy-schengen-visa-example/field_values\.case\.json$''',
+  '''(^|/)packages/local-runtime/test/unit/error-reporting-privacy\.test\.ts$''',
+  '''(^|/)packages/tui/src/tui/engine/keybindings\.ts$'''
+]
+regexTarget = "secret"
+regexes = ["^REDACTED$", "^REDACTED$", "^REDACTED$", "^REDACTED$", "^REDACTED$", "^REDACTED$"]
