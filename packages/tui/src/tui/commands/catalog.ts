@@ -28,6 +28,8 @@ export interface TuiCommandContext {
   readonly canRetry: boolean;
   /** True when the paired temporary BTW side projection is visible. */
   readonly sideMode?: boolean;
+  /** True when this terminal runs inside a host-managed background Session. */
+  readonly hostedBackground?: boolean;
 }
 
 /**
@@ -162,6 +164,16 @@ const COMMAND_SOURCES: readonly TuiCommandSource[] = [
     category: 'Session',
     argumentHint: '[query]',
     runAvailability: 'idle',
+  },
+  {
+    name: 'bg',
+    aliases: ['background'],
+    description: 'List background Sessions and switch between them',
+    category: 'Session',
+    discoverability: 'contextual',
+    argumentHint: '[list | switch <session-id>]',
+    visibleWhen: (context) => context.hostedBackground === true,
+    unavailableReason: 'Only available inside a hosted background Session.',
   },
   {
     name: 'goal',
@@ -579,6 +591,7 @@ const EMPTY_COMMAND_CONTEXT: TuiCommandContext = {
   queuedCount: 0,
   canRetry: false,
   sideMode: false,
+  hostedBackground: false,
 };
 
 export function createTuiCommandCatalog(

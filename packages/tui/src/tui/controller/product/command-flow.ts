@@ -72,6 +72,7 @@ import type {
 } from '../../../runtime/port.js';
 import type { TuiAttachment, TuiTransportAttachment } from '../../../types/invocation.js';
 import { sessionMutationText } from '../../features/session-mutation/copy.js';
+import { isBackgroundHosted, runTuiBackgroundCommand } from '../../features/background/command.js';
 import { parseTuiBashInput } from '../../commands/bash-input.js';
 import type { TuiBashFlow } from './bash-flow.js';
 
@@ -1149,6 +1150,10 @@ export class TuiCommandFlow {
         }
         await this.options.featureFlow.showSessionManager(args);
       },
+      bg: async ({ args }) =>
+        runTuiBackgroundCommand(args, {
+          append: (content, kind) => this.options.append(content, kind),
+        }),
       goal: async ({ args }) => {
         if (!this.options.goalFlow) {
           this.options.append('Goal support is unavailable in this host.', 'warning');
@@ -1514,6 +1519,7 @@ export class TuiCommandFlow {
       queuedCount: this.options.runProjection.snapshot().queuedCount,
       canRetry: this.isSessionRetryable(session) && !this.options.isLlmRetrying?.(),
       sideMode: this.options.sessionFlow.isSideModeActive?.() === true,
+      hostedBackground: isBackgroundHosted(),
     };
   }
 
