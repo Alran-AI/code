@@ -25,6 +25,7 @@ export const cliExternalModules = [
   '@mariozechner/clipboard',
   '@vscode/ripgrep',
   '@larksuiteoapi/node-sdk',
+  'node-pty',
 ];
 
 export const cliReleaseTargets = ['ubuntu-latest', 'macos-latest'].flatMap(os =>

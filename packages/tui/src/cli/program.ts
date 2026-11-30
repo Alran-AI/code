@@ -1,5 +1,5 @@
 import { resolve } from 'node:path';
-import { Command, InvalidArgumentError } from 'commander';
+import { Command, InvalidArgumentError, Option } from 'commander';
 import type { AlranRegion } from '@alran/config';
 import { TuiContributionRegistry } from '../contributions/index.js';
 import type { RawTuiExecOptions } from '../headless/invocation.js';
@@ -12,6 +12,9 @@ import {
   type TuiInteractiveLaunchRequest,
 } from './contract.js';
 import type { AlranProviderCliRequest } from './provider-command.js';
+import type { TuiDaemonCliRequest } from './daemon-command.js';
+import type { TuiSessionsCliRequest } from './sessions-command.js';
+import type { TuiAttachCliRequest } from './attach-command.js';
 import {
   isModelProviderApiFormat,
   ALRAN_PROVIDER_API_FORMATS,
@@ -68,6 +71,14 @@ export interface CreateTuiProgramOptions {
   runPlugin?: (request: AlranPluginCliRequest, lane?: string) => Promise<void>;
   runSkills?: (request: AlranSkillCliRequest, lane?: string) => Promise<void>;
   runTelemetry?: (action: AlranTelemetryCliAction) => Promise<void>;
+  /** Background session host: `alran daemon status|start|stop|<--internal>`. */
+  runDaemon?: (request: TuiDaemonCliRequest) => Promise<number>;
+  /** Background sessions: `alran sessions [--json]` and `alran sessions stop <id>`. */
+  runSessions?: (request: TuiSessionsCliRequest) => Promise<number>;
+  /** `alran attach [session-id]` — relay this terminal to a background session. */
+  runAttach?: (request: TuiAttachCliRequest) => Promise<number>;
+  /** `alran bg-adopt <session-id> --parent <pid>` — internal handoff helper. */
+  runBgAdopt?: (request: { readonly sessionId: string; readonly parentPid: number }) => Promise<number>;
   resolveLane?: typeof resolveTuiManagedBackendLane;
   allowStartupEnvironmentSelection?: boolean;
   commandContributions?: readonly TuiCliCommandContribution[];
@@ -576,6 +587,97 @@ export function createTuiProgram(options: CreateTuiProgramOptions): Command {
       runSkills({ action: 'remove', selector, json: commandOptions.json }),
     );
 
+  // Background session host: interactive Sessions run in a detached daemon so
+  // they survive the terminal, the SSH connection, or the relay process dying.
+  const daemon = program
+    .command('daemon')
+    .description('Background session host: keeps Sessions running in the background')
+    .addOption(
+      new Option('--internal', 'run as the detached session host process (internal)').hideHelp(),
+    );
+
+  daemon
+    .command('status')
+    .description('Show the session host state and its sessions')
+    .allowExcessArguments(false)
+    .action(async () => {
+      await requireDaemonRunner(options)({ action: 'status' });
+    });
+
+  daemon
+    .command('start')
+    .description('Start the session host')
+    .allowExcessArguments(false)
+    .action(async () => {
+      await requireDaemonRunner(options)({ action: 'start' });
+    });
+
+  daemon
+    .command('stop')
+    .description('Stop the session host (terminates its sessions)')
+    .option('--force', 'kill running sessions immediately')
+    .allowExcessArguments(false)
+    .action(async (commandOptions: { force?: boolean }) => {
+      await requireDaemonRunner(options)({ action: 'stop', force: Boolean(commandOptions.force) });
+    });
+
+  // `alran daemon` without a subcommand shows the subcommands; `--internal`
+  // runs the long-lived host process (spawned detached by the first client).
+  daemon.action(async (commandOptions: { internal?: boolean }) => {
+    if (commandOptions.internal) {
+      await requireDaemonRunner(options)({ action: 'internal' });
+      return;
+    }
+    process.stdout.write(`${daemon.helpInformation()}\n`);
+  });
+
+  const sessions = program
+    .command('sessions')
+    .description('List background sessions and stop one of them')
+    .option('--json', 'print a JSON document');
+
+  sessions
+    .command('stop')
+    .description('Stop one background session (the only explicit way to kill one)')
+    .argument('<session-id>', 'session id from `alran sessions`')
+    .option('--force', 'kill immediately')
+    .allowExcessArguments(false)
+    .action(async (sessionId: string, commandOptions: { force?: boolean }) => {
+      await requireSessionsRunner(options)({
+        action: 'stop',
+        sessionId,
+        force: Boolean(commandOptions.force),
+      });
+    });
+
+  // `alran sessions` without a subcommand lists.
+  sessions.action(async (commandOptions: { json?: boolean }) => {
+    await requireSessionsRunner(options)({ action: 'list', json: Boolean(commandOptions.json) });
+  });
+
+  program
+    .command('attach')
+    .description('Attach this terminal to a background session')
+    .argument('[session-id]', 'session id (default: the single running session, or a prompt)')
+    .allowExcessArguments(false)
+    .action(async (sessionId: string | undefined) => {
+      await requireAttachRunner(options)({ ...(sessionId ? { sessionId } : {}) });
+    });
+
+  program
+    .command('bg-adopt')
+    .description('Continue a Session in the background host after its TUI exits (internal)')
+    .argument('<session-id>', 'Session id to continue')
+    .requiredOption('--parent <pid>', 'pid of the handing-over process')
+    .allowExcessArguments(false)
+    .action(async (sessionId: string, commandOptions: { parent: string }) => {
+      const parentPid = Number.parseInt(commandOptions.parent, 10);
+      if (!Number.isSafeInteger(parentPid) || parentPid <= 0) {
+        throw new InvalidArgumentError('expected a positive pid');
+      }
+      await requireBgAdoptRunner(options)({ sessionId, parentPid });
+    });
+
   const contributionRegistry = new TuiContributionRegistry<TuiCliCommandContribution>();
   contributionRegistry.registerAll(options.commandContributions ?? []);
   for (const contribution of contributionRegistry.freeze()) {
@@ -670,6 +772,26 @@ function requireAcpRunner(options: CreateTuiProgramOptions) {
 function requireTelemetryRunner(options: CreateTuiProgramOptions) {
   if (!options.runTelemetry) throw new Error('Telemetry inspection is unavailable.');
   return options.runTelemetry;
+}
+
+function requireDaemonRunner(options: CreateTuiProgramOptions) {
+  if (!options.runDaemon) throw new Error('Background sessions are unavailable.');
+  return options.runDaemon;
+}
+
+function requireSessionsRunner(options: CreateTuiProgramOptions) {
+  if (!options.runSessions) throw new Error('Background sessions are unavailable.');
+  return options.runSessions;
+}
+
+function requireAttachRunner(options: CreateTuiProgramOptions) {
+  if (!options.runAttach) throw new Error('Background sessions are unavailable.');
+  return options.runAttach;
+}
+
+function requireBgAdoptRunner(options: CreateTuiProgramOptions) {
+  if (!options.runBgAdopt) throw new Error('Background sessions are unavailable.');
+  return options.runBgAdopt;
 }
 
 function parsePositiveSafeInteger(value: string): number {

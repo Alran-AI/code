@@ -58,7 +58,9 @@ export function releaseManifest(importers, version) {
     const versions = new Set(importers.map(importer => resolvePackage(name, importer)).filter(Boolean)
       .map(directory => json(path.join(directory, 'package.json')).version));
     if (versions.size !== 1) throw new Error(`Expected one installed version for ${name}, found ${[...versions]}`);
-    const target = name === '@mariozechner/clipboard' ? optionalDependencies : dependencies;
+    const target = ['@mariozechner/clipboard', 'node-pty'].includes(name)
+      ? optionalDependencies
+      : dependencies;
     target[name] = [...versions][0];
   }
   // The same manifest is the GitHub release archive and the npm package `alran`: the

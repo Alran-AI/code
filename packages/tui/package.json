@@ -45,7 +45,8 @@
     "@alran/alran-tools-host": "workspace:*"
   },
   "optionalDependencies": {
-    "@mariozechner/clipboard": "0.3.9"
+    "@mariozechner/clipboard": "0.3.9",
+    "node-pty": "^1.0.0"
   },
   "devDependencies": {
     "@earendil-works/pi-ai": "workspace:*",
@@ -54,7 +55,6 @@
     "@types/ws": "^8.18.1",
     "ghostty-web": "^0.4.0",
     "knip": "^6.45.1",
-    "node-pty": "^1.0.0",
     "typescript": "^5",
     "vitest": "^2"
   },
