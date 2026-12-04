@@ -59,6 +59,22 @@ function user(id: string, content: string): TranscriptCell {
   });
 }
 
+function preamble(
+  id: string,
+  content: string,
+  extra: Partial<Parameters<typeof createTranscriptCell>[0]> = {},
+): TranscriptCell {
+  return createTranscriptCell({
+    id,
+    kind: 'assistant-preamble',
+    status: 'succeeded',
+    content,
+    createdAtMs: 1,
+    turnId: TURN,
+    ...extra,
+  });
+}
+
 function shell(id: string, command: string): TranscriptCell {
   return tool(id, 'bash', 'succeeded', JSON.stringify({ command }));
 }
@@ -174,5 +190,79 @@ describe('transcript spacing', () => {
       shell('s2', 'pwd'),
     ]);
     expect(lines).toEqual(['● Turn eins.', '', '└ • Ran 2 shell commands']);
+  });
+
+  it('keeps a trailing-newline message glued to its same-turn tool group', () => {
+    // Real model messages routinely end with "\n\n"; the dangling blank row
+    // must not separate the message from the execution steps it introduced.
+    const lines = shape([
+      assistant('a1', '\n\nDie Suche hat wegen der Repository-Größe Timeout. Lass mich gezielter suchen.\n\n'),
+      shell('s1', 'ls packages'),
+      shell('s2', 'pwd'),
+    ]);
+    expect(lines).toEqual([
+      '● Die Suche hat wegen der Repository-Größe Timeout. Lass mich gezielter suchen.',
+      '└ • Ran 2 shell commands',
+    ]);
+  });
+
+  it('drops multiple trailing newlines the same way', () => {
+    const lines = shape([
+      assistant('a1', '\n\nLet me search the workspace for information about this feature.\n\n\n\n'),
+      shell('s1', 'ls'),
+      shell('s2', 'pwd'),
+    ]);
+    expect(lines).toEqual(['● Let me search the workspace for information about this feature.', '└ • Ran 2 shell commands']);
+  });
+
+  it('keeps internal blank lines and drops only the trailing one', () => {
+    const lines = shape([assistant('a1', '\n\nErste Zeile.\n\nZweite Zeile.\n\n')]);
+    expect(lines).toEqual(['● Erste Zeile.', '', 'Zweite Zeile.']);
+  });
+
+  it('renders nothing for a streamed message that is only blank lines', () => {
+    const streaming = assistant('a1', '\n\n\n\n', { status: 'running' });
+    const lines = stripVTControlCharacters(new TranscriptView(() => [streaming]).render(80).join('\n'))
+      .split('\n')
+      .map((line) => line.trim());
+    expect(lines.filter(Boolean)).toEqual([]);
+  });
+
+  it('keeps the blank separator between prose and delivered assets', () => {
+    const lines = shape([
+      assistant(
+        'a1',
+        [
+          'Done.',
+          '<deliver-assets>',
+          '<media src="/workspace/chart.png" caption="Chart" />',
+          '</deliver-assets>',
+        ].join('\n'),
+      ),
+    ]);
+    const bulletIndex = lines.findIndex((line) => line.startsWith('●'));
+    const receiptIndex = lines.findIndex((line) => line.includes('chart.png'));
+    expect(bulletIndex).toBeGreaterThanOrEqual(0);
+    expect(receiptIndex).toBeGreaterThan(bulletIndex);
+    expect(lines.slice(bulletIndex + 1, receiptIndex)).toEqual(['']);
+    expect(lines[lines.length - 1]).not.toBe('');
+  });
+
+  it('glues same-turn execution steps under a plan preamble', () => {
+    const lines = shape([
+      preamble('p1', 'Let me search the workspace first.'),
+      shell('s1', 'ls packages'),
+      shell('s2', 'pwd'),
+    ]);
+    expect(lines).toEqual(['● Let me search the workspace first.', '└ • Ran 2 shell commands']);
+  });
+
+  it('does not glue a preamble to execution steps of a different turn', () => {
+    const lines = shape([
+      preamble('p1', 'Let me search the workspace first.', { turnId: 'turn-0' }),
+      shell('s1', 'ls'),
+      shell('s2', 'pwd'),
+    ]);
+    expect(lines).toEqual(['● Let me search the workspace first.', '', '└ • Ran 2 shell commands']);
   });
 });
