@@ -145,7 +145,6 @@ export {
   READ_FILE_TOOL,
   GREP_FILE_TOOL,
   LIST_DIR_TOOL,
-  SHELL_TOOL,
 } from './verification/read-only-tools.js';
 export type { VerifierTool } from './verification/read-only-tools.js';
 export type {

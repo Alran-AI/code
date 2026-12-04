@@ -35,7 +35,7 @@ export interface VerifierTool<P extends TSchema = TSchema> {
 const ReadFileParams = Type.Object({
   path: Type.String({
     description:
-      'Absolute path to the file to read. The file must exist and be readable.',
+      'Path relative to the current Session workspace. Absolute paths and parent-directory traversal are rejected.',
   }),
 });
 
@@ -45,11 +45,11 @@ const ReadFileParams = Type.Object({
 const GrepFileParams = Type.Object({
   path: Type.String({
     description:
-      'Path to the file or directory to search. For directories, searches all files recursively.',
+      'Path relative to the current Session workspace. Searches a file or directory recursively; symbolic links are not followed.',
   }),
   pattern: Type.String({
     description:
-      'Regular expression pattern to search for. Standard regex syntax.',
+      'Literal text to find in matching lines; this is not a regular expression.',
   }),
 });
 
@@ -60,19 +60,9 @@ const ListDirParams = Type.Object({
   path: Type.Optional(
     Type.String({
       description:
-        'Path to the directory to list. Defaults to the current working directory if omitted.',
+        'Directory path relative to the current Session workspace. Defaults to the workspace root.',
     }),
   ),
-});
-
-/**
- * Minimal TypeBox schema for shell input — must have command.
- */
-const ShellParams = Type.Object({
-  command: Type.String({
-    description:
-      'The shell command to execute. Must be a read-only, non-mutating command (cat, head, tail, git status, git diff, ls, find, etc.).',
-  }),
 });
 
 /**
@@ -124,27 +114,11 @@ export const LIST_DIR_TOOL: VerifierTool<typeof ListDirParams> = {
 };
 
 /**
- * Execute a read-only shell command.
- *
- * The verifier uses this for read-only commands like `cat`, `head`, `tail`,
- * `wc`, `ls`, `find`, `git status`, `git diff`, and other non-mutating
- * operations. Writing, deleting, or modifying files/directories is prohibited.
- */
-export const SHELL_TOOL: VerifierTool<typeof ShellParams> = {
-  name: 'shell',
-  description:
-    'Execute a read-only shell command. Supports only non-mutating commands ' +
-    'such as cat, head, tail, wc, ls, find, git status, git diff, git log, ' +
-    'file type checks, and other information-gathering operations. Writing, ' +
-    'deleting, or modifying files or directories is strictly prohibited.',
-  parameters: ShellParams,
-};
-
-/**
  * All read-only tools available to verifiers.
  *
- * Both the evaluator and subagent verifier receive this complete set. The
- * verifier model decides which tool to call based on what evidence it needs.
+ * The evaluator receives these tools from the local runtime, which scopes
+ * every path to the settled Session workspace. The subagent verifier uses
+ * the read/grep/glob tools registered by its verifier Agent role.
  *
  * The array is typed as `readonly` to prevent mutation at the adapter level,
  * but the runtime may forward it to an LLM provider that expects a mutable
@@ -154,5 +128,4 @@ export const VERIFIER_READ_ONLY_TOOLS: readonly VerifierTool[] = [
   READ_FILE_TOOL,
   GREP_FILE_TOOL,
   LIST_DIR_TOOL,
-  SHELL_TOOL,
 ];

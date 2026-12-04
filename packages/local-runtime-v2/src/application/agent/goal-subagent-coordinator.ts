@@ -14,7 +14,7 @@ import { renderGoalVerifierReminder } from './goal-verifier-reminder.js';
  * call reaches this guard: the role asset grants five tools and the canonical
  * read-only ceiling subtracts the rest.
  */
-const GOAL_VERIFIER_DENIED_TOOLS = new Set(['web_fetch', 'web_search']);
+const GOAL_VERIFIER_DENIED_TOOLS = new Set(['bash', 'task_stop', 'web_fetch', 'web_search']);
 
 /**
  * How many blocked network calls a run may spend on finding out it is offline. The reminder does
