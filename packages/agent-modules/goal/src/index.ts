@@ -140,6 +140,14 @@ export {
 } from './verification/evaluator-adapter.js';
 export { createSubagentVerifierAdapter } from './verification/subagent.js';
 export { verificationModeForRoute } from './verification/verification-policy.js';
+export {
+  VERIFIER_READ_ONLY_TOOLS,
+  READ_FILE_TOOL,
+  GREP_FILE_TOOL,
+  LIST_DIR_TOOL,
+  SHELL_TOOL,
+} from './verification/read-only-tools.js';
+export type { VerifierTool } from './verification/read-only-tools.js';
 export type {
   SubagentModelVerdict,
   SubagentVerificationExecutionPort,

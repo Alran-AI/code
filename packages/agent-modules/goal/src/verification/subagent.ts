@@ -7,6 +7,10 @@ import {
   type VerificationVerdict,
   type VerifierPort,
 } from './verifier-port.js';
+import {
+  VERIFIER_READ_ONLY_TOOLS,
+  type VerifierTool,
+} from './read-only-tools.js';
 import { MAX_SUBAGENT_VERIFICATION_PROMPT_CHARS } from './evidence-brief.js';
 
 /** The one model-owned verdict token, already parsed by the host's shared grammar. */
@@ -23,6 +27,8 @@ export interface SubagentVerificationRunInput {
   readonly signal: AbortSignal;
   /** Reports the child trajectory as soon as it becomes queryable. */
   readonly onTrace?: (traceRef: VerificationTraceRef) => void;
+  /** Read-only tools the verifier child may use to inspect workspace state. */
+  readonly tools?: readonly VerifierTool[];
 }
 
 export interface SubagentVerificationRunResult {
@@ -55,6 +61,8 @@ export interface SubagentVerifierAdapterOptions {
   readonly maxTokens?: number;
   readonly timeoutSeconds?: number;
   readonly execution: SubagentVerificationExecutionPort;
+  /** Read-only tools the verifier child may use. Defaults to the standard set. */
+  readonly tools?: readonly VerifierTool[];
   readonly nowMs?: () => number;
 }
 
@@ -76,6 +84,7 @@ export function createSubagentVerifierAdapter(
   const maxTurns = positiveIntegerOrUndefined(options.maxTurns);
   const configuredMaxTokens = positiveIntegerOrUndefined(options.maxTokens);
   const timeoutMs = positiveDurationMsOrUndefined(options.timeoutSeconds);
+  const verifierTools = options.tools ?? VERIFIER_READ_ONLY_TOOLS;
 
   return {
     async dispatch(attempt, signal): Promise<VerificationResult> {
@@ -121,6 +130,7 @@ export function createSubagentVerifierAdapter(
               onTrace: (reported) => {
                 traceRef = reported;
               },
+              tools: verifierTools,
             }),
             dispatchSignal,
           );
@@ -269,11 +279,17 @@ function buildSubagentPrompt(attempt: VerificationAttempt): string {
       : []),
     '',
     ...(evidence.mode === 'brief' ? ['The brief is an index, not complete proof.'] : []),
+    'Available tools (read-only):',
+    '- read_file: Read file content to verify deliverables exist and check their content.',
+    '- grep_file: Search file content for specific patterns, functions, imports, or structural elements.',
+    '- list_dir: List directory contents to confirm structure and expected files.',
+    '- shell: Execute read-only commands (git status, git diff, cat, head, tail, find, etc.).',
     'Choose checks based on the objective:',
     '- For conversational or tool-protocol objectives, verify transcript ordering and host-recorded tool events.',
-    '- For file or code deliverables, inspect the workspace with Read/Grep/Glob and relevant read-only git checks.',
+    '- For file or code deliverables, use read_file and grep_file to inspect the workspace.',
     '- For external-state objectives, inspect the relevant external evidence when available.',
     'When a file deliverable has baselineRef, compare it with HEAD; otherwise inspect the current diff.',
+    'Always trust your tool output over claims in the transcript when they conflict.',
   ].join('\n');
   if (evidence.mode === 'brief' && prompt.length > MAX_SUBAGENT_VERIFICATION_PROMPT_CHARS) {
     throw new VerificationDispatchError(
