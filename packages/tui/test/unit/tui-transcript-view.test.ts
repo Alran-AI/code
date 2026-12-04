@@ -36,7 +36,9 @@ describe('TranscriptView', () => {
     expect(rendered).not.toContain('\x07');
   });
 
-  it.each(['assistant', 'assistant-preamble', 'thinking'] as const)(
+  // `thinking` is intentionally excluded: internal reasoning is never rendered as
+  // an activity, so there is no rendering surface for its control strings to escape.
+  it.each(['assistant', 'assistant-preamble'] as const)(
     'removes control strings from %s content without changing stored model output',
     (kind) => {
       const control = '\x1b]52;c;U1lOVEhFVElD\x07';
@@ -688,13 +690,12 @@ describe('TranscriptView', () => {
   it('invalidates a streaming frame when content changes at the same Runtime timestamp', () => {
     let cells = [
       createTranscriptCell({
-        id: 'thinking-live',
-        kind: 'thinking',
+        id: 'assistant-live',
+        kind: 'assistant',
         status: 'running',
         content: 'First chunk',
         createdAtMs: 1,
         updatedAtMs: 10,
-        expanded: true,
       }),
     ];
     const view = new TranscriptView(() => cells);
@@ -900,19 +901,18 @@ describe('TranscriptView', () => {
         createdAtMs: 1,
       }),
       createTranscriptCell({
-        id: 'active-thinking-stream',
-        kind: 'thinking',
+        id: 'active-stream',
+        kind: 'assistant',
         status: 'running',
         content: 'Inspecting',
         createdAtMs: 2,
       }),
     ]);
     const view = new TranscriptView(store);
-    view.toggleDetailMode();
     view.render(60);
 
     store.upsert({
-      id: 'active-thinking-stream',
+      id: 'active-stream',
       content: 'Inspecting the renderer',
       updatedAtMs: 3,
     });
@@ -1207,20 +1207,22 @@ describe('TranscriptView', () => {
       }),
     ]);
 
+    view.toggleDetailMode();
     const lines = view.render(50);
     const rendered = lines.join('\n');
 
     // The prompt is quoted source: its `**` markers stay literal. Assistant
     // content below still renders as Markdown, which is why `one` loses its
-    // backticks there but not here.
+    // backticks there but not here. Internal thinking renders only a status
+    // line (no reasoning text) in the detailed/verbose stream.
     expect(rendered).toContain('› Please **inspect** this.');
     expect(rendered).not.toContain('YOU');
     expect(rendered).toContain('├ • Thinking…');
-    expect(rendered).toContain('│   Reading the repository');
+    expect(rendered).not.toContain('Reading the repository');
     expect(rendered).toContain('└ • Reading (README.md)');
     expect(rendered).toContain('I found one result.');
     expect(rendered).toContain('× Error  provider unavailable');
-    const thinkingIndex = lines.findIndex((line) => line.includes('Reading the repository'));
+    const thinkingIndex = lines.findIndex((line) => line.includes('Thinking…'));
     expect(lines[thinkingIndex + 1]).toContain('Reading (README.md)');
   });
 
@@ -1595,7 +1597,7 @@ describe('TranscriptView', () => {
     expect(compact[0]).toBe('└ × Invalid search pattern ((?:fork: async|fork(input))');
   });
 
-  it('shows live Thinking detail and fully collapses it on completion', () => {
+  it('hides thinking in the normal stream and shows only a status line in verbose', () => {
     const running = createTranscriptCell({
       id: 'thinking-running',
       kind: 'thinking',
@@ -1612,41 +1614,45 @@ describe('TranscriptView', () => {
       updatedAtMs: 2_600,
     });
 
-    const live = new TranscriptView(() => [running]).render(60).join('\n');
-    const settled = new TranscriptView(() => [completed]).render(60).join('\n');
+    // Normal (compact) stream: no thinking activity line at all, no reasoning text.
+    const normalLive = new TranscriptView(() => [running]).render(60).join('\n');
+    const normalSettled = new TranscriptView(() => [completed]).render(60).join('\n');
+    expect(normalLive).not.toContain('Thinking');
+    expect(normalLive).not.toContain('Inspecting the repository');
+    expect(normalSettled).not.toContain('Thought');
+    expect(normalSettled).not.toContain('Inspecting the repository');
 
+    // Verbose (detailed) stream: a status line, but still none of the reasoning text.
+    const verboseLive = new TranscriptView(() => [running]);
+    verboseLive.toggleDetailMode();
+    const live = verboseLive.render(60).join('\n');
     expect(live).toContain('Thinking…');
-    expect(live).toContain('Inspecting the repository');
+    expect(live).not.toContain('Inspecting the repository');
+
+    const verboseSettled = new TranscriptView(() => [completed]);
+    verboseSettled.toggleDetailMode();
+    const settled = verboseSettled.render(60).join('\n');
     expect(settled).toContain('Thought for 1.6s');
     expect(settled).not.toContain('Inspecting the repository');
   });
 
-  it('keeps live Thinking to a tail preview until the user expands it', () => {
-    const running = createTranscriptCell({
-      id: 'thinking-running-preview',
+  it('never reveals reasoning content, even when a thinking cell is expanded', () => {
+    const expanded = createTranscriptCell({
+      id: 'thinking-running-expanded',
       kind: 'thinking',
       status: 'running',
-      content: ['one', 'two', 'three', 'four', 'five'].join('\n'),
+      content: ['secret-reasoning', 'one', 'two', 'three'].join('\n'),
       createdAtMs: 1,
-    });
-    const expanded = createTranscriptCell({
-      ...running,
-      id: 'thinking-running-expanded',
       expanded: true,
     });
-
-    const preview = new TranscriptView(() => [running]).render(60).join('\n');
-    expect(preview).not.toContain('one');
-    expect(preview).not.toContain('two');
-    expect(preview).toContain('2 earlier lines');
-    expect(preview).toContain('three');
-    expect(preview).toContain('five');
-
-    const fullView = new TranscriptView(() => [expanded]);
-    fullView.toggleDetailMode();
-    const full = fullView.render(60).join('\n');
-    expect(full).toContain('one');
-    expect(full).toContain('five');
+    const view = new TranscriptView(() => [expanded]);
+    view.toggleDetailMode();
+    const full = view.render(60).join('\n');
+    expect(full).toContain('Thinking…');
+    expect(full).not.toContain('secret-reasoning');
+    expect(full).not.toContain('one');
+    expect(full).not.toContain('two');
+    expect(full).not.toContain('three');
   });
 
   it('uses tool-specific bounded previews for live output and errors', () => {
@@ -1740,15 +1746,17 @@ describe('TranscriptView', () => {
     });
     const completedView = new TranscriptView(() => [completed]);
     const compact = completedView.render(40).join('\n');
-    expect(compact).toContain('Thought');
+    expect(compact).not.toContain('Thought');
     expect(compact).not.toContain('First decision');
     expect(compact).not.toContain('Final detail');
-    expect(new TranscriptView(() => [running]).render(40).join('\n')).toContain(
+    expect(new TranscriptView(() => [running]).render(40).join('\n')).not.toContain(
       'Inspecting the code',
     );
     completedView.toggleDetailMode();
-    expect(completedView.render(40).join('\n')).toContain('First decision');
-    expect(completedView.render(40).join('\n')).toContain('Final detail');
+    const detailed = completedView.render(40).join('\n');
+    expect(detailed).toContain('Thought');
+    expect(detailed).not.toContain('First decision');
+    expect(detailed).not.toContain('Final detail');
   });
 
   it('extracts the useful target from structured tool arguments', () => {
@@ -2194,13 +2202,15 @@ describe('TranscriptView', () => {
   });
 
   it('only appends to an established projection in append-only mode', () => {
+    // `deploy` has no built-in activity family, so each step stays its own row;
+    // this exercises append-only projection stability independent of tool grouping.
     const tool = (index: number, status: 'running' | 'succeeded' = 'succeeded') =>
       createTranscriptCell({
         id: `tool-${index}`,
         turnId: 'turn-1',
         kind: 'tool',
         status,
-        title: 'bash',
+        title: 'deploy',
         content: `step ${index}`,
         createdAtMs: index + 2,
       });

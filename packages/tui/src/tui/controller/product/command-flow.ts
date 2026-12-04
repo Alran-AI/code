@@ -1480,6 +1480,7 @@ export class TuiCommandFlow {
       usage: async () => this.options.featureFlow.showSessionUsage(),
       export: async ({ args }) => this.options.featureFlow.exportCurrentTranscript(args),
       transcript: () => this.options.featureFlow.showTranscript(),
+      diff: () => this.options.featureFlow.showDiffOverview(),
       copy: async () => this.options.featureFlow.copyLastAssistantReply(),
       stop: async () => {
         const hadLiveTurn = this.hasLiveRun();

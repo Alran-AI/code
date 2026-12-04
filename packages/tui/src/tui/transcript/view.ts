@@ -424,26 +424,31 @@ export class TranscriptView implements Component {
       }
       return assistant.lines;
     }
+    const groupKey =
+      unit.kind === 'read-group' || unit.kind === 'tool-group' ? (unit.cells[0]?.id ?? undefined) : undefined;
     const content =
       unit.kind === 'read-group'
         ? renderReadGroup(unit.cells, width, connectedToNext, (cell) =>
-            this.resolveDisplayMode(cell),
+            this.resolveDisplayMode(cell, groupKey),
           )
-        : unit.kind === 'ptc-group'
-          ? renderPtcGroup(
-              unit.cell,
-              unit.children,
-              width,
-              connectedToNext,
-              resolvePtcGroupMode(unit.cell, this.resolveDisplayMode(unit.cell)),
-            )
-          : renderCell(
-              unit.cell,
-              width,
-              connectedToNext,
-              (cell) => this.resolveDisplayMode(cell),
-              this.workspaceDir,
-            );
+        : unit.kind === 'tool-group'
+          ? this.renderToolGroup(unit.cells, width, connectedToNext, groupKey)
+          : unit.kind === 'ptc-group'
+            ? renderPtcGroup(
+                unit.cell,
+                unit.children,
+                width,
+                connectedToNext,
+                resolvePtcGroupMode(unit.cell, this.resolveDisplayMode(unit.cell)),
+              )
+            : renderCell(
+                unit.cell,
+                width,
+                connectedToNext,
+                (cell) => this.resolveDisplayMode(cell, groupKey),
+                this.workspaceDir,
+                this.mainMode(),
+              );
     const rendered = content;
     this.unitCache.set(key, {
       signature,
@@ -507,13 +512,125 @@ export class TranscriptView implements Component {
     return typeof this.cells === 'function' ? this.cells() : this.cells;
   }
 
-  private resolveDisplayMode(cell: TranscriptCell) {
-    return this.displayModes.resolveMainDisplayMode(cell);
+  private resolveDisplayMode(cell: TranscriptCell, groupKey?: string) {
+    return this.displayModes.resolveMainDisplayMode(cell, groupKey);
+  }
+
+  private mainMode(): TranscriptMainMode {
+    return this.displayModes.mainMode ?? 'compact';
+  }
+
+  /**
+   * Render a group of consecutive same-family Tool Calls as one calm activity
+   * row. In the normal (compact) stream only the header is shown; the full
+   * member detail is revealed in verbose mode or when this group is expanded.
+   * The member cells are untouched — this only reads them.
+   */
+  private renderToolGroup(
+    cells: readonly TranscriptCell[],
+    width: number,
+    connectedToNext: boolean,
+    groupKey: string | undefined,
+  ): string[] {
+    const entries = groupedToolEntries(cells);
+    const running = entries.filter(
+      ({ cell }) => cell.status === 'pending' || cell.status === 'running',
+    ).length;
+    const failed = entries.filter(({ cell }) => cell.status === 'failed').length;
+    const family = toolGroupFamily(cells[0]);
+    const operationCount = new Set(
+      cells.map((cell) => JSON.stringify([normalizeToolName(cell.title), cell.content])),
+    ).size;
+    const { action, noun } = family
+      ? toolGroupPresentation(family, running > 0, operationCount)
+      : { action: 'Ran', noun: 'tools' };
+    const marker =
+      running > 0
+        ? chalk.hex(colors.accent)('•')
+        : failed === entries.length
+          ? chalk.hex(colors.error)('×')
+          : failed > 0
+            ? chalk.hex(colors.warning)('!')
+            : chalk.hex(colors.success)('•');
+    const failure =
+      failed === entries.length
+        ? chalk.hex(colors.error)(' · failed')
+        : failed > 0
+          ? chalk.hex(colors.error)(` · ${failed} failed`)
+          : '';
+    const attempts =
+      cells.length > operationCount ? chalk.hex(colors.muted)(` · ${cells.length} calls`) : '';
+    const diff = family === 'edit' || family === 'write' ? aggregateDiffStats(cells) : undefined;
+    const diffStats =
+      diff && (diff.added > 0 || diff.removed > 0)
+        ? `  ${chalk.hex(colors.success)(`+${diff.added}`)} ${chalk.hex(colors.error)(`-${diff.removed}`)}`
+        : '';
+    const header = `${marker} ${chalk.bold.hex(colors.text)(`${action} ${operationCount} ${noun}`)}${failure}${diffStats}${attempts}`;
+    const lines = renderToolRow(connectedToNext ? '├' : '└', header, width);
+    const groupRail = connectedToNext ? '│ ' : '  ';
+    const expanded =
+      this.mainMode() === 'detailed' ||
+      (groupKey !== undefined && this.displayModes.isGroupExpanded?.(groupKey) === true);
+    if (!expanded) return lines;
+
+    entries.forEach(({ cell, target }, index) => {
+      const displayMode = this.resolveDisplayMode(cell, groupKey);
+      if (displayMode === 'collapsed') return;
+      const isLast = index === entries.length - 1;
+      const tail =
+        cell.status === 'pending' || cell.status === 'running'
+          ? chalk.hex(colors.muted)(' · running')
+          : cell.status === 'failed'
+            ? chalk.hex(colors.error)(' · failed')
+            : '';
+      const prefix = chalk.hex(colors.dim)(`${groupRail}${isLast ? '└' : '├'} `);
+      lines.push(
+        truncateToWidth(
+          `${prefix}${chalk.hex(colors.text)(target)}${tail}`,
+          Math.max(0, width),
+          chalk.hex(colors.muted)('…'),
+        ),
+      );
+      if (displayMode === 'expanded' && cell.structuredPreview) {
+        lines.push(
+          ...renderTuiStructuredPreview(cell.structuredPreview, width, {
+            prefix: `${groupRail}  `,
+            maxBodyLines: 30,
+          }),
+        );
+      } else if (cell.detail) {
+        const detailRail = `${groupRail}${isLast ? '  ' : '│ '}  `;
+        const evidence = presentTranscriptToolEvidence(cell, resolveTranscriptToolDefinition(cell.title), {
+          width,
+          prefix: detailRail,
+          displayMode,
+        });
+        lines.push(
+          ...(evidence.handlesDetail
+            ? evidence.lines
+            : displayMode === 'expanded'
+              ? renderExecutionDetail(cell.detail, width, detailRail)
+              : renderExecutionDetailPreview(
+                  cell.detail,
+                  width,
+                  detailRail,
+                  previewLineLimit(cell),
+                  undefined,
+                  cell.status === 'succeeded' ? 'head' : 'tail',
+                )),
+        );
+      }
+    });
+    return lines;
   }
 
   private presentationSignature(unit: TranscriptRenderUnit): string {
     const cells = renderUnitCells(unit);
-    return cells.map((cell) => this.resolveDisplayMode(cell)).join(':');
+    const groupKey =
+      unit.kind === 'read-group' || unit.kind === 'tool-group'
+        ? (unit.cells[0]?.id ?? undefined)
+        : undefined;
+    return cells.map((cell) => this.resolveDisplayMode(cell, groupKey)).join(':');
   }
 
   private resetFrameCacheMetrics(): void {
@@ -539,6 +656,12 @@ export class TranscriptView implements Component {
 type TranscriptRenderUnit =
   | { kind: 'cell'; cell: TranscriptCell }
   | { kind: 'read-group'; cells: TranscriptCell[] }
+  /**
+   * Consecutive Tool Calls of the same family (shell, edit, write, background
+   * task, MCP) grouped into a single calm activity row. The member cells stay
+   * intact in the store; the group is a pure projection over their positions.
+   */
+  | { kind: 'tool-group'; cells: TranscriptCell[] }
   /** A `run_code` program with the child Tool Calls it made, wherever they sit in the turn. */
   | { kind: 'ptc-group'; cell: TranscriptCell; children: TranscriptCell[] };
 
@@ -551,6 +674,7 @@ function renderUnitCells(unit: TranscriptRenderUnit): readonly TranscriptCell[] 
 function renderUnitKey(unit: TranscriptRenderUnit): string {
   if (unit.kind === 'cell') return `cell:${unit.cell.id}`;
   if (unit.kind === 'ptc-group') return `ptc-group:${unit.cell.id}`;
+  if (unit.kind === 'tool-group') return `tool-group:${unit.cells[0]?.id ?? 'empty'}`;
   return `read-group:${unit.cells[0]?.id ?? 'empty'}`;
 }
 
@@ -608,7 +732,8 @@ function createRenderUnits(projectedCells: readonly TranscriptCell[]): Transcrip
       index += 1;
       continue;
     }
-    if (!cell || !isReadToolCell(cell)) {
+    const family = toolGroupFamily(cell);
+    if (!cell || (!isReadToolCell(cell) && !family)) {
       if (cell) units.push({ kind: 'cell', cell });
       index += 1;
       continue;
@@ -618,15 +743,74 @@ function createRenderUnits(projectedCells: readonly TranscriptCell[]): Transcrip
     let cursor = index + 1;
     while (cursor < cells.length) {
       const next = cells[cursor];
-      if (!next || !isReadToolCell(next) || !isSameExecutionTurn(cell, next)) break;
+      if (!next || !isSameExecutionTurn(cell, next)) break;
+      if (family ? toolGroupFamily(next) !== family : !isReadToolCell(next)) break;
       group.push(next);
       cursor += 1;
     }
-    if (group.length >= 2) units.push({ kind: 'read-group', cells: group });
+    if (group.length >= 2) units.push(family ? { kind: 'tool-group', cells: group } : { kind: 'read-group', cells: group });
     else units.push({ kind: 'cell', cell });
     index = cursor;
   }
   return units;
+}
+
+type ToolGroupFamily = 'shell' | 'edit' | 'write' | 'task' | 'mcp';
+
+function toolGroupFamily(cell: TranscriptCell | undefined): ToolGroupFamily | undefined {
+  if (!cell || cell.kind !== 'tool') return undefined;
+  const title = cell.title?.trim().toLocaleLowerCase().replaceAll('-', '_');
+  if (title === 'bash' || title === 'run' || title === 'execute' || title === 'shell') return 'shell';
+  if (
+    title === 'edit' ||
+    title === 'edit_file' ||
+    title === 'apply_patch' ||
+    title === 'multiedit' ||
+    title === 'multi_edit'
+  ) {
+    return 'edit';
+  }
+  if (title === 'write' || title === 'write_file') return 'write';
+  if (title === 'task' || title === 'task_spawn' || title === 'delegate' || title === 'spawn_agent') {
+    return 'task';
+  }
+  if (title === 'mcp' || title?.startsWith('mcp_')) return 'mcp';
+  return undefined;
+}
+
+function toolGroupPresentation(
+  family: ToolGroupFamily,
+  running: boolean,
+  count: number,
+): { readonly action: string; readonly noun: string } {
+  const singular = count === 1;
+  switch (family) {
+    case 'shell':
+      return { action: running ? 'Running' : 'Ran', noun: singular ? 'shell command' : 'shell commands' };
+    case 'edit':
+      return { action: running ? 'Editing' : 'Edited', noun: singular ? 'file' : 'files' };
+    case 'write':
+      return { action: running ? 'Writing' : 'Wrote', noun: singular ? 'file' : 'files' };
+    case 'task':
+      return { action: running ? 'Starting' : 'Started', noun: singular ? 'background task' : 'background tasks' };
+    case 'mcp':
+      return { action: running ? 'Calling' : 'Called', noun: singular ? 'tool' : 'tools' };
+  }
+}
+
+function aggregateDiffStats(cells: readonly TranscriptCell[]): { added: number; removed: number } | undefined {
+  let added = 0;
+  let removed = 0;
+  let has = false;
+  for (const cell of cells) {
+    for (const block of cell.structuredPreview?.blocks ?? []) {
+      if (block.kind !== 'diff') continue;
+      has = true;
+      added += block.addedLines ?? 0;
+      removed += block.removedLines ?? 0;
+    }
+  }
+  return has ? { added, removed } : undefined;
 }
 
 function renderReadGroup(
@@ -1076,6 +1260,7 @@ function renderCell(
   connectedToNext: boolean,
   resolveDisplayMode: (cell: TranscriptCell) => ReturnType<typeof resolveTranscriptCellDisplayMode>,
   workspaceDir: string,
+  mainMode: TranscriptMainMode,
 ): string[] {
   if (cell.kind === 'shell') return renderShellBlock(cell, width);
   if (cell.kind === 'user') {
@@ -1161,36 +1346,17 @@ function renderCell(
   }
 
   if (cell.kind === 'thinking') {
+    // Internal reasoning is never surfaced as an activity. The calm normal
+    // stream omits it entirely; verbose (detailed) mode keeps a status line
+    // but still none of the reasoning text.
+    if (mainMode === 'compact') return [];
     const running = cell.status === 'pending' || cell.status === 'running';
     const failed = cell.status === 'failed';
     const marker = failed ? chalk.hex(colors.error)('×') : chalk.hex(colors.accent)('•');
     const label = running
       ? chalk.bold.hex(colors.muted)('Thinking…')
       : chalk.bold.hex(failed ? colors.error : colors.muted)(formatThinkingSummary(cell));
-    const lines = renderToolRow(connectedToNext ? '├' : '└', `${marker} ${label}`, width);
-    const displayMode = resolveDisplayMode(cell);
-    if (displayMode === 'collapsed') return lines;
-    const edge = running || failed ? 'tail' : 'head';
-    const detail =
-      displayMode === 'preview' ? boundThinkingPreview(cell.content, edge) : cell.content;
-    const sourceTruncated = detail.length < cell.content.length;
-    if (detail.trim() || sourceTruncated) {
-      const prefix = connectedToNext ? '│   ' : '    ';
-      lines.push(
-        ...(displayMode === 'expanded'
-          ? renderExecutionDetail(detail, width, prefix)
-          : renderExecutionDetailPreview(
-              detail,
-              width,
-              prefix,
-              3,
-              undefined,
-              edge,
-              sourceTruncated,
-            )),
-      );
-    }
-    return lines;
+    return renderToolRow(connectedToNext ? '├' : '└', `${marker} ${label}`, width);
   }
 
   if (cell.kind === 'todo') {
@@ -1554,18 +1720,6 @@ function shellOutputSummaryIndex(summary: string): number {
   return / · (?:\d+ output lines?|no output)$/u.exec(summary)?.index ?? -1;
 }
 
-// Bound work before ANSI styling, wrapping and width measurement. The cell retains
-// the full text for expanded details and the Transcript inspector.
-const THINKING_PREVIEW_MAX_CHARS = 2_000;
-
-function boundThinkingPreview(detail: string, edge: 'head' | 'tail'): string {
-  if (detail.length <= THINKING_PREVIEW_MAX_CHARS) return detail;
-  // Do not leave half of a UTF-16 surrogate pair at the cut boundary.
-  return edge === 'head'
-    ? detail.slice(0, THINKING_PREVIEW_MAX_CHARS).replace(/[\uD800-\uDBFF]$/u, '')
-    : detail.slice(-THINKING_PREVIEW_MAX_CHARS).replace(/^[\uDC00-\uDFFF]/u, '');
-}
-
 function renderExecutionDetail(detail: string, width: number, rawPrefix = '  │ '): string[] {
   const prefix = chalk.hex(colors.dim)(rawPrefix);
   const contentWidth = Math.max(1, width - visibleLength(rawPrefix));
@@ -1818,8 +1972,14 @@ function isConnectedRenderUnit(
   next: TranscriptRenderUnit | undefined,
 ): boolean {
   if (!next) return false;
-  const last = unit.kind === 'read-group' ? unit.cells[unit.cells.length - 1] : unit.cell;
-  const first = next.kind === 'read-group' ? next.cells[0] : next.cell;
+  const last =
+    unit.kind === 'read-group' || unit.kind === 'tool-group'
+      ? unit.cells[unit.cells.length - 1]
+      : unit.cell;
+  const first =
+    next.kind === 'read-group' || next.kind === 'tool-group'
+      ? next.cells[0]
+      : next.cell;
   return Boolean(last && first && isConnectedExecution(last, first));
 }
 

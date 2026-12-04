@@ -48,6 +48,7 @@ export const SIDE_MODE_COMMANDS = new Set([
   'usage',
   'export',
   'transcript',
+  'diff',
   'copy',
   'parent',
   'retry',
@@ -487,6 +488,14 @@ const COMMAND_SOURCES: readonly TuiCommandSource[] = [
     discoverability: 'contextual',
     visibleWhen: (context) => context.hasSession,
     unavailableReason: 'Start or resume a Session before opening the Transcript.',
+  },
+  {
+    name: 'diff',
+    description: 'Review every file change in this Session with live diffs',
+    category: 'Transcript',
+    discoverability: 'contextual',
+    visibleWhen: (context) => context.hasSession,
+    unavailableReason: 'Start or resume a Session before reviewing file changes.',
   },
   {
     name: 'copy',
