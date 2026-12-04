@@ -208,7 +208,7 @@ async function callEvaluatorModel(input: {
  * The workspace root comes from the host-owned Session record, never from
  * model-controlled tool arguments.
  */
-async function runEvaluatorWithToolLoop(args: {
+export async function runEvaluatorWithToolLoop(args: {
   readonly callInput: EvaluatorModelCallInput;
   readonly llm: LocalResolvedModelConfig;
   readonly nowMs?: () => number;

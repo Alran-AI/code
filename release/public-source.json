@@ -719,6 +719,7 @@
     "packages/local-runtime-v2/src/application/agent/goal-verification-transcript.ts",
     "packages/local-runtime-v2/src/application/agent/goal-verifier-file-tools.test.ts",
     "packages/local-runtime-v2/src/application/agent/goal-verifier-reminder.ts",
+    "packages/local-runtime-v2/src/application/agent/goal-verifier-tool-loop.test.ts",
     "packages/local-runtime-v2/src/application/agent/management-application.ts",
     "packages/local-runtime-v2/src/application/agent/profile-source.ts",
     "packages/local-runtime-v2/src/application/agent/runtime-agent-product.ts",
