@@ -2022,7 +2022,12 @@ function isGluedRenderUnit(unit: TranscriptRenderUnit, next: TranscriptRenderUni
     return (first.kind === 'assistant' || isExecutionCell(first)) && isSameExecutionTurn(anchor, first);
   }
   // A submitted prompt already renders its own bottom padding; the reply hangs under it.
-  if (anchor.kind === 'user') return first.kind === 'assistant';
+  if (anchor.kind === 'user') {
+    if (first.kind === 'assistant') return true;
+    // When a turn opens with execution instead of a preamble, the steps hang
+    // under the prompt the same way the first reply does.
+    return isExecutionCell(first) && isSameExecutionTurn(anchor, first);
+  }
   return anchor.kind === 'assistant' && isExecutionCell(first) && isSameExecutionTurn(anchor, first);
 }
 
