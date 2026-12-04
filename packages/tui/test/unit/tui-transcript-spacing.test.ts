@@ -48,7 +48,11 @@ function thinking(id: string, content: string): TranscriptCell {
   });
 }
 
-function user(id: string, content: string): TranscriptCell {
+function user(
+  id: string,
+  content: string,
+  extra: Partial<Parameters<typeof createTranscriptCell>[0]> = {},
+): TranscriptCell {
   return createTranscriptCell({
     id,
     kind: 'user',
@@ -56,6 +60,7 @@ function user(id: string, content: string): TranscriptCell {
     content,
     createdAtMs: 1,
     turnId: TURN,
+    ...extra,
   });
 }
 
@@ -100,7 +105,7 @@ describe('transcript spacing', () => {
       shell('s1', 'ls packages'),
       shell('s2', 'pwd'),
     ]);
-    expect(lines).toEqual(['● Gut, ich lese die Goal-Module.', '└ • Ran 2 shell commands']);
+    expect(lines).toEqual(['● Gut, ich lese die Goal-Module.', '└ • Ran 2 commands']);
   });
 
   it('keeps read and edit groups glued under the message, one gap per block', () => {
@@ -134,7 +139,7 @@ describe('transcript spacing', () => {
     ]);
     expect(lines.filter((line) => line !== '')).toEqual([
       '● Ich überlege kurz.',
-      '└ • Ran 2 shell commands',
+      '└ • Ran 2 commands',
     ]);
     expect(lines.indexOf('● Ich überlege kurz.')).toBe(0);
     const messageIndex = lines.indexOf('● Ich überlege kurz.');
@@ -150,6 +155,60 @@ describe('transcript spacing', () => {
     expect(replyIndex).toBeGreaterThan(messageIndex);
     // Exactly the prompt's own bottom padding separates the two — no extra gap.
     expect(lines.slice(messageIndex + 1, replyIndex)).toEqual(['']);
+  });
+
+  it('hangs same-turn execution steps directly under the submitted prompt', () => {
+    // A turn that opens with tools (no preamble) must not insert its own gap
+    // after the prompt — the steps hang under it like the first reply does.
+    const lines = shape([
+      user('u1', 'schau dir bitte das repo an'),
+      shell('s1', 'ls packages'),
+      shell('s2', 'pwd'),
+    ]);
+    const messageIndex = lines.findIndex((line) => line.startsWith('›'));
+    const toolIndex = lines.findIndex((line) => line.startsWith('└ •'));
+    expect(messageIndex).toBeGreaterThanOrEqual(0);
+    expect(toolIndex).toBeGreaterThan(messageIndex);
+    expect(lines.slice(messageIndex + 1, toolIndex)).toEqual(['']);
+  });
+
+  it('hangs execution under the prompt when the turn opens with thinking', () => {
+    const lines = shape([
+      user('u1', 'schau mal'),
+      thinking('t1', 'hmm, goal flow'),
+      shell('s1', 'ls'),
+      shell('s2', 'pwd'),
+    ]);
+    const messageIndex = lines.findIndex((line) => line.startsWith('›'));
+    const toolIndex = lines.findIndex((line) => line.startsWith('└ •'));
+    expect(lines.slice(messageIndex + 1, toolIndex)).toEqual(['']);
+  });
+
+  it('does not glue a prompt to execution steps of a different turn', () => {
+    const lines = shape([
+      user('u1', 'schau mal', { turnId: 'turn-0' }),
+      shell('s1', 'ls'),
+      shell('s2', 'pwd'),
+    ]);
+    const messageIndex = lines.findIndex((line) => line.startsWith('›'));
+    const toolIndex = lines.findIndex((line) => line.startsWith('└ •'));
+    // Prompt bottom padding plus the regular separator.
+    expect(lines.slice(messageIndex + 1, toolIndex)).toEqual(['', '']);
+  });
+
+  it('keeps a gap after the prompt when the next block is not execution or a reply', () => {
+    const finalSummary = createTranscriptCell({
+      id: 'f1',
+      kind: 'final-summary',
+      status: 'succeeded',
+      content: 'Zusammenfassung des Turns.',
+      createdAtMs: 1,
+      turnId: TURN,
+    });
+    const lines = shape([user('u1', 'schau mal'), finalSummary]);
+    const messageIndex = lines.findIndex((line) => line.startsWith('›'));
+    const summaryIndex = lines.findIndex((line) => line.includes('Zusammenfassung'));
+    expect(lines.slice(messageIndex + 1, summaryIndex)).toEqual(['', '']);
   });
 
   it('keeps a gap between two assistant messages without tools between them', () => {
@@ -172,7 +231,7 @@ describe('transcript spacing', () => {
 
   it('puts the bullet on the first visible line when the message starts with a blank line', () => {
     const lines = shape([assistant('a1', '\nGut, ich lese die Module.'), shell('s1', 'ls'), shell('s2', 'pwd')]);
-    expect(lines).toEqual(['● Gut, ich lese die Module.', '└ • Ran 2 shell commands']);
+    expect(lines).toEqual(['● Gut, ich lese die Module.', '└ • Ran 2 commands']);
   });
 
   it('renders no empty bullet row while a streamed message has no visible text yet', () => {
@@ -189,7 +248,7 @@ describe('transcript spacing', () => {
       shell('s1', 'ls'),
       shell('s2', 'pwd'),
     ]);
-    expect(lines).toEqual(['● Turn eins.', '', '└ • Ran 2 shell commands']);
+    expect(lines).toEqual(['● Turn eins.', '', '└ • Ran 2 commands']);
   });
 
   it('keeps a trailing-newline message glued to its same-turn tool group', () => {
@@ -202,7 +261,7 @@ describe('transcript spacing', () => {
     ]);
     expect(lines).toEqual([
       '● Die Suche hat wegen der Repository-Größe Timeout. Lass mich gezielter suchen.',
-      '└ • Ran 2 shell commands',
+      '└ • Ran 2 commands',
     ]);
   });
 
@@ -212,7 +271,7 @@ describe('transcript spacing', () => {
       shell('s1', 'ls'),
       shell('s2', 'pwd'),
     ]);
-    expect(lines).toEqual(['● Let me search the workspace for information about this feature.', '└ • Ran 2 shell commands']);
+    expect(lines).toEqual(['● Let me search the workspace for information about this feature.', '└ • Ran 2 commands']);
   });
 
   it('keeps internal blank lines and drops only the trailing one', () => {
@@ -254,7 +313,7 @@ describe('transcript spacing', () => {
       shell('s1', 'ls packages'),
       shell('s2', 'pwd'),
     ]);
-    expect(lines).toEqual(['● Let me search the workspace first.', '└ • Ran 2 shell commands']);
+    expect(lines).toEqual(['● Let me search the workspace first.', '└ • Ran 2 commands']);
   });
 
   it('does not glue a preamble to execution steps of a different turn', () => {
@@ -263,6 +322,6 @@ describe('transcript spacing', () => {
       shell('s1', 'ls'),
       shell('s2', 'pwd'),
     ]);
-    expect(lines).toEqual(['● Let me search the workspace first.', '', '└ • Ran 2 shell commands']);
+    expect(lines).toEqual(['● Let me search the workspace first.', '', '└ • Ran 2 commands']);
   });
 });

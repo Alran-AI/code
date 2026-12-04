@@ -35,6 +35,12 @@ export interface TuiActivityLineState {
    * still leads with `error`, followed by `failed`.
    */
   errorSettled?: boolean;
+  /**
+   * The model is producing reasoning right now. Thinking is never surfaced in
+   * the transcript; while it lasts this line reports "Thinking" instead of the
+   * plain phase label.
+   */
+  thinking?: boolean;
   controls?: readonly TuiActivityControl[];
   /**
    * What Enter does with the composer draft while this run is in flight. The activity line
@@ -232,6 +238,12 @@ function renderPhase(state: TuiActivityLineState): {
   label: string;
   color: string;
 } {
+  // Reasoning replaces the phase word only while the model works: loading and
+  // running. Retrying, compacting, stopping and errors keep their own label.
+  if (state.thinking === true) {
+    if (state.phase === 'running') return { icon: '◇', label: 'Thinking', color: colors.orbit };
+    if (state.phase === 'loading') return { icon: '◇', label: 'Thinking', color: colors.signal };
+  }
   if (state.phase === 'loading') {
     return {
       icon: '◇',
@@ -290,7 +302,9 @@ function formatOutputRate(
 }
 
 function activityKey(state: TuiActivityLineState): string {
-  return `${state.phase}\u001F${state.loadingTarget ?? ''}\u001F${state.message ?? ''}`;
+  return `${state.phase}\u001F${state.loadingTarget ?? ''}\u001F${state.message ?? ''}\u001F${
+    state.thinking === true ? 'thinking' : ''
+  }`;
 }
 
 function oneLine(value: string): string {

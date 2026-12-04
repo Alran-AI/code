@@ -2977,8 +2977,9 @@ describe('TuiChatController', () => {
     expect(compact).not.toContain('packages/tui/src/a.ts:12:hydrateHistory');
     view.toggleDetailMode();
     const detailed = view.render(80).join('\n');
-    // Verbose shows a thinking status line but never the reasoning text itself.
-    expect(detailed).toContain('Thought');
+    // Verbose no longer renders a thinking status line; it never showed the
+    // reasoning text itself.
+    expect(detailed).not.toContain('Thought');
     expect(detailed).not.toContain('Inspect the history projection.');
     expect(detailed).toContain('Searched (hydrateHistory in packages/tui)');
     expect(detailed).toContain('packages/tui/src/a.ts:12:hydrateHistory');

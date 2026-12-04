@@ -97,7 +97,7 @@ describe('Case 1 — shell command grouping', () => {
       shell('s3', 'pnpm test'),
     ]);
     const out = render(view);
-    expect(out).toContain('Ran 3 shell commands');
+    expect(out).toContain('Ran 3 commands');
     // Compact: no full command bodies.
     expect(out).not.toContain('pnpm install');
     expect(out).not.toContain('pnpm build');
@@ -189,10 +189,10 @@ describe('Case 7 — live output updates', () => {
   it('relabels the group when a running command completes', () => {
     const store = new TranscriptStore([shell('s1', 'pnpm install', 'running'), shell('s2', 'pnpm build', 'succeeded')]);
     const view = new TranscriptView(store);
-    expect(render(view)).toContain('Running 2 shell commands');
+    expect(render(view)).toContain('Running 2 commands');
 
     store.upsert({ id: 's1', status: 'succeeded' });
-    expect(render(view)).toContain('Ran 2 shell commands');
+    expect(render(view)).toContain('Ran 2 commands');
   });
 });
 
@@ -205,7 +205,7 @@ describe('Case 8 — failed commands are visible', () => {
       shell('s3', 'pnpm test'),
     ]);
     const out = render(view);
-    expect(out).toContain('Ran 3 shell commands');
+    expect(out).toContain('Ran 3 commands');
     expect(out).toContain('1 failed');
   });
 });
@@ -222,7 +222,7 @@ describe('Case 9 — agent messages stay prominent', () => {
     const out = render(view);
     expect(out).toContain('Phase 1 is running.');
     expect(out).toContain('I will keep the run unchanged.');
-    expect(out).toContain('Ran 2 shell commands');
+    expect(out).toContain('Ran 2 commands');
   });
 });
 
@@ -237,7 +237,7 @@ describe('Case 10 — thinking is hidden', () => {
     const out = render(view);
     expect(out).not.toContain('Internal reasoning');
     expect(out).not.toMatch(/Thought|Thinking/i);
-    expect(out).toContain('Ran 2 shell commands');
+    expect(out).toContain('Ran 2 commands');
   });
 });
 
@@ -257,9 +257,9 @@ describe('Case 11 — verbose mode shows individual events', () => {
   });
 });
 
-/** 12. Normal mode groups the events. */
+/** 12. Normal mode groups the events into one execution wave per turn. */
 describe('Case 12 — normal mode groups events', () => {
-  it('groups reads and shells into separate groups', () => {
+  it('groups reads and shells into one wave row in first-appearance order', () => {
     const view = new TranscriptView(() => [
       read('r1', 'src/a.ts'),
       read('r2', 'src/b.ts'),
@@ -267,10 +267,9 @@ describe('Case 12 — normal mode groups events', () => {
       shell('s2', 'pnpm build'),
     ]);
     const out = render(view);
-    expect(out).toContain('Read 2 files');
-    expect(out).toContain('Ran 2 shell commands');
-    // Different tool types are kept in separate groups.
-    expect(out).not.toContain('Read 2 files\nRan');
+    // One summary row per turn; each category keeps its own count.
+    expect(out).toContain('Read 2 files · Ran 2 commands');
+    expect(out.split('\n').filter((line) => line.includes('Read 2 files'))).toHaveLength(1);
   });
 });
 
@@ -290,7 +289,7 @@ describe('Case 13 — restore reproduces grouping', () => {
     expect(restored).toBe(first);
     expect(restored).toContain('Read 2 files');
     expect(restored).toContain('Edited 2 files');
-    expect(restored).toContain('Ran 2 shell commands');
+    expect(restored).toContain('Ran 2 commands');
   });
 });
 
@@ -333,12 +332,102 @@ describe('Case 15 — performance under volume', () => {
     const view = new TranscriptView(() => cells);
     const out = render(view, 100);
 
-    // Each turn's ten shell calls collapse into a single grouped row.
-    expect(out).toContain('Ran 10 shell commands');
+    // Each turn's ten shell calls collapse into a single wave row.
+    expect(out).toContain('Ran 10 commands');
     const snapshot = view.getPerformanceSnapshot();
     // 300 source cells collapse to at most one unit per turn, so rendered units
     // stay far below the raw event count.
     expect(snapshot.projectedCells).toBeGreaterThan(0);
     expect(snapshot.renderedUnits).toBeLessThan(300);
+  });
+});
+
+/** 16. One wave covers every category, with thinking woven through it. */
+describe('Case 16 — execution wave across thinking and categories', () => {
+  it('collapses a mixed tool run into one summary row', () => {
+    const view = new TranscriptView(() => [
+      thinking('t1', 'Let me search for ai-sdk packages.'),
+      shell('s1', 'ls /ottili'),
+      tool('g1', 'grep', 'failed', JSON.stringify({ query: 'AI SDK|ai-sdk|aisdk' })),
+      tool('g2', 'grep', 'failed', JSON.stringify({ query: 'ai.?sdk|aisdk' })),
+      shell('s2', "find /ottili -iname '*ai-sdk*'"),
+      read('r1', 'src/a.ts'),
+      read('r2', 'src/b.ts'),
+      read('r3', 'src/c.ts'),
+      shell('s3', 'find /ottili/source -name package.json'),
+      read('r4', 'src/d.ts'),
+      shell('s5', "find /ottili/source -maxdepth 5 -type d -name 'ai'"),
+      shell('s4', 'ls src/e'),
+      read('r5', 'src/f.ts'),
+    ]);
+    const out = render(view);
+    // One row, categories in first-appearance order, failures riding their part.
+    expect(out).toContain('Ran 5 commands · Searched 2 searches · failed · Read 5 files');
+    expect(out).not.toMatch(/Thinking|Thought/i);
+    const waveLine = out.split('\n').find((line) => line.includes('Ran 5 commands'));
+    expect(waveLine).toMatch(/^└ ! /);
+
+    // Expansion restores every original step in order.
+    view.toggleDetailMode();
+    const detailed = render(view);
+    expect(detailed).toContain('ls /ottili');
+    expect(detailed).toContain('AI SDK|ai-sdk|aisdk');
+    expect(detailed).toContain('ai.?sdk|aisdk');
+    expect(detailed).toContain('src/a.ts');
+    expect(detailed).toContain('src/f.ts');
+  });
+});
+
+/** 17. Plan checklists break the wave and stay visible. */
+describe('Case 17 — plans break the execution wave', () => {
+  it('keeps a todo checklist between two tool waves visible', () => {
+    const view = new TranscriptView(() => [
+      shell('s1', 'ls'),
+      createTranscriptCell({
+        id: 'todo-1',
+        kind: 'todo',
+        status: 'succeeded',
+        content: '',
+        todoItems: [{ content: 'Inspect', status: 'completed' }],
+        createdAtMs: 1,
+        turnId: TURN,
+      }),
+      shell('s2', 'pwd'),
+    ]);
+    const out = render(view);
+    // No single combined row: the plan splits the execution into two waves.
+    expect(out).not.toContain('Ran 2 commands');
+    expect(out).toContain('Ran  ls');
+    expect(out).toContain('Ran  pwd');
+    expect(out).toContain('Inspect');
+  });
+});
+
+/** 18. Waves never cross turn boundaries. */
+describe('Case 18 — waves are turn-scoped', () => {
+  it('keeps tools of different turns as separate rows', () => {
+    const view = new TranscriptView(() => [
+      tool('s1', 'bash', 'succeeded', JSON.stringify({ command: 'ls' }), { turnId: 'turn-1' }),
+      tool('s2', 'bash', 'succeeded', JSON.stringify({ command: 'pwd' }), { turnId: 'turn-2' }),
+    ]);
+    const out = render(view);
+    expect(out).not.toContain('Ran 2 commands');
+    expect(out).toContain('Ran  ls');
+    expect(out).toContain('Ran  pwd');
+  });
+});
+
+/** 19. Thinking never reaches the transcript, in any display mode. */
+describe('Case 19 — thinking stays out of the transcript', () => {
+  it('omits thinking cells from the detailed stream as well', () => {
+    const view = new TranscriptView(() => [
+      thinking('t1', 'secret internal reasoning'),
+      shell('s1', 'pnpm test'),
+      shell('s2', 'pnpm lint'),
+    ]);
+    view.toggleDetailMode();
+    const out = render(view);
+    expect(out).not.toMatch(/Thinking|Thought|reasoning/i);
+    expect(out).toContain('Ran 2 commands');
   });
 });

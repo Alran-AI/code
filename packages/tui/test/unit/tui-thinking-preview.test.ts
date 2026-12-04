@@ -63,7 +63,7 @@ describe('Thinking activity', () => {
     ['succeeded', 'Thought'],
     ['failed', 'Thought'],
   ] as const)(
-    'verbose mode renders only a %s status line, never the reasoning text',
+    'verbose mode renders no thinking transcript line at all (%s)',
     (status, label) => {
       const content = `Private reasoning ${'detail\n'.repeat(200)}`;
       const store = thinkingStore(content, status);
@@ -72,7 +72,7 @@ describe('Thinking activity', () => {
       });
       const rendered = stripVTControlCharacters(view.render(1_000).join('\n'));
 
-      expect(rendered).toContain(label);
+      expect(rendered).not.toContain(label);
       expect(rendered).not.toContain('Private reasoning');
       expect(store.get('thinking')?.content).toBe(content);
     },
@@ -114,7 +114,7 @@ describe('Thinking activity', () => {
     expect(store.get('thinking')?.content).toBe(content);
   });
 
-  it('toggles between quiet and status-only views; the inspector still searches and copies reasoning', async () => {
+  it('toggles between compact and detailed views; the inspector still searches and copies reasoning', async () => {
     const content = `Original reasoning\n${'intermediate step\n'.repeat(300)}Latest reasoning`;
     const store = thinkingStore(content, 'succeeded');
     const view = new TranscriptView(store, {
@@ -128,7 +128,8 @@ describe('Thinking activity', () => {
 
     expect(view.toggleDetailMode()).toBe('detailed');
     const detailedRender = stripVTControlCharacters(view.render(80).join('\n'));
-    expect(detailedRender).toContain('Thought');
+    // Thinking has no transcript line in any display mode.
+    expect(detailedRender).not.toMatch(/Thought|Thinking/i);
     expect(detailedRender).not.toContain('Original reasoning');
     expect(detailedRender).not.toContain('Latest reasoning');
 
