@@ -28,7 +28,7 @@ describe('Goal verifier child tool guard', () => {
     expect(blocked?.reason).toContain('web_fetch');
     // The result tells the model what to do instead.
     expect(blocked?.reason).toMatch(/offline/iu);
-    expect(blocked?.reason).toMatch(/read|grep|bash/iu);
+    expect(blocked?.reason).toMatch(/read|grep|glob/iu);
     expect(guard.beforeLlm('run-1', 'worker')).toBeUndefined();
     expect(guard.release('run-1')?.issue).toBeUndefined();
   });

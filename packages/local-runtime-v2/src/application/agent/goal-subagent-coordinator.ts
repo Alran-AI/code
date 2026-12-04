@@ -15,7 +15,7 @@ import { renderGoalVerifierReminder } from './goal-verifier-reminder.js';
 const GOAL_VERIFIER_DENIED_TOOLS = new Set(['bash', 'task_query', 'task_output', 'task_stop', 'web_fetch', 'web_search']);
 
 /**
- * How many blocked network calls a run may spend on finding out it is offline. The reminder does
+ * How many blocked capability calls a run may spend before the host ends verification. The reminder does
  * not tell every model up front, and a Goal is about the local workspace, which `read`, `grep`
  * and `glob` can still inspect the workspace. Past this the child is looping, not detouring.
  */
@@ -180,7 +180,7 @@ export class GoalVerifierChildCoordinator {
     // what to do instead and gets its next turn.
     return {
       block: true,
-      reason: `${reason} This run is offline. Check the objective with read, grep or bash on the workspace; if the evidence cannot be reached that way, give a PARTIAL verdict.`,
+      reason: `${reason} This run is offline. Check the objective with read, grep or glob on the workspace; if the evidence cannot be reached that way, give a PARTIAL verdict.`,
     };
   }
 
