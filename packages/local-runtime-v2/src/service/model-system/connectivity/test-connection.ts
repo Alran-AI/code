@@ -293,7 +293,7 @@ function buildTestRequest(target: ModelConnectionTestTarget): { url: string; ini
       body: JSON.stringify({
         model: target.modelId,
         max_tokens: maxTokens,
-        stream: false,
+        stream: true,
         messages,
         ...requestPatch,
       }),
@@ -306,6 +306,9 @@ async function validateSuccessResponse(
   api: ModelProviderTestApi,
   target: ModelConnectionTestTarget,
 ): Promise<ModelConnectionTestResult> {
+  if (api === 'openai-completions' && isEventStreamResponse(response)) {
+    return validateOpenAiStreamResponse(response, target);
+  }
   const payload = await readJsonBody(response);
   const providerError = extractExplicitProviderErrorReason(readRecord(payload));
   if (providerError) {
@@ -329,6 +332,112 @@ async function validateSuccessResponse(
     errorCode: 'invalid_response',
     errorMessage: 'Invalid response from model provider',
   };
+}
+
+function isEventStreamResponse(response: Response): boolean {
+  return response.headers.get('content-type')?.toLowerCase().includes('text/event-stream') === true;
+}
+
+async function validateOpenAiStreamResponse(
+  response: Response,
+  target: ModelConnectionTestTarget,
+): Promise<ModelConnectionTestResult> {
+  const reader = response.body?.getReader();
+  if (!reader) {
+    return {
+      ok: false,
+      errorCode: 'invalid_response',
+      errorMessage: 'OpenAI-compatible provider returned an empty stream',
+    };
+  }
+
+  const decoder = new TextDecoder();
+  let buffer = '';
+  try {
+    for (;;) {
+      const { value, done } = await reader.read();
+      if (value) buffer += decoder.decode(value, { stream: !done });
+      if (done) buffer += decoder.decode();
+      buffer = buffer.replace(/\r\n/gu, '\n');
+
+      let boundary = buffer.indexOf('\n\n');
+      while (boundary >= 0) {
+        const event = buffer.slice(0, boundary);
+        buffer = buffer.slice(boundary + 2);
+        const result = validateOpenAiStreamEvent(event, target);
+        if (result) return result;
+        boundary = buffer.indexOf('\n\n');
+      }
+      if (done) break;
+    }
+  } finally {
+    await reader.cancel().catch(() => undefined);
+    reader.releaseLock();
+  }
+
+  return {
+    ok: false,
+    errorCode: 'invalid_response',
+    errorMessage: 'OpenAI-compatible provider closed its stream before sending content',
+  };
+}
+
+function validateOpenAiStreamEvent(
+  event: string,
+  target: ModelConnectionTestTarget,
+): ModelConnectionTestResult | undefined {
+  const data = event
+    .split('\n')
+    .filter((line) => line.startsWith('data:'))
+    .map((line) => line.slice(5).trim())
+    .filter(Boolean)
+    .join('\n');
+  if (!data) return undefined;
+  if (data === '[DONE]') {
+    return {
+      ok: false,
+      errorCode: 'invalid_response',
+      errorMessage: 'OpenAI-compatible provider completed without sending content',
+    };
+  }
+
+  let payload: unknown;
+  try {
+    payload = JSON.parse(data);
+  } catch {
+    return undefined;
+  }
+  const record = readRecord(payload);
+  const providerError = extractExplicitProviderErrorReason(record);
+  if (providerError) {
+    return {
+      ok: false,
+      errorCode: 'provider_error',
+      errorMessage: redactConnectionTestError(providerError, target) ?? 'Model provider error',
+    };
+  }
+
+  const choices = record.choices;
+  if (!Array.isArray(choices) || choices.length === 0) return undefined;
+  const first = readRecord(choices[0]);
+  const delta = readRecord(first.delta);
+  const message = readRecord(first.message);
+  const content =
+    typeof delta.content === 'string'
+      ? delta.content
+      : typeof message.content === 'string'
+        ? message.content
+        : undefined;
+  if (content !== undefined && content.length > 0) return { ok: true };
+
+  if (first.finish_reason !== undefined && first.finish_reason !== null) {
+    return {
+      ok: false,
+      errorCode: 'invalid_response',
+      errorMessage: 'OpenAI-compatible provider finished without sending content',
+    };
+  }
+  return undefined;
 }
 
 async function readJsonBody(response: Response): Promise<unknown> {

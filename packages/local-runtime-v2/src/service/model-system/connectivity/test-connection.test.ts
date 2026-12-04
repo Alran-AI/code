@@ -110,10 +110,47 @@ describe('ModelConnectionTester requests', () => {
     expect(headers.get('authorization')).toBe(`Bearer ${API_KEY}`);
     const body = JSON.parse(String(init.body)) as Record<string, unknown>;
     expect(body.max_tokens).toBe(16_384);
-    expect(body.stream).toBe(false);
+    expect(body.stream).toBe(true);
     expect(body).not.toHaveProperty('thinking');
     expect(body).not.toHaveProperty('reasoning_effort');
     expect(body).not.toHaveProperty('reasoning');
+  });
+
+  it('validates OpenAI-compatible providers from the first SSE content chunk', async () => {
+    let cancelled = false;
+    const stream = new ReadableStream<Uint8Array>({
+      start(controller) {
+        controller.enqueue(
+          new TextEncoder().encode(
+            'data: {"id":"chatcmpl_test","choices":[{"index":0,"delta":{"content":" "},"finish_reason":null}]}\n\n',
+          ),
+        );
+      },
+      cancel() {
+        cancelled = true;
+      },
+    });
+    const fetchImpl = vi.fn(
+      async () =>
+        new Response(stream, {
+          status: 200,
+          headers: { 'content-type': 'text/event-stream' },
+        }),
+    );
+    const tester = new ModelConnectionTester({ fetchImpl: fetchImpl as unknown as typeof fetch });
+
+    await expect(
+      tester.test('openai-sse-first-chunk', {
+        api: 'openai-completions',
+        baseUrl: 'http://127.0.0.1:9379/v1',
+        apiKey: API_KEY,
+        modelId: 'qwen4-35b-a3b',
+      }),
+    ).resolves.toEqual({ ok: true });
+
+    const init = (fetchImpl.mock.calls[0] as unknown as [unknown, RequestInit])[1];
+    expect(JSON.parse(String(init.body))).toMatchObject({ stream: true });
+    expect(cancelled).toBe(true);
   });
 
   it('attributes OpenRouter completion tests to Alran Code', async () => {
@@ -180,7 +217,7 @@ describe('ModelConnectionTester requests', () => {
       {
         model: 'm',
         max_tokens: 16_384,
-        stream: false,
+        stream: true,
         messages: [{ role: 'user', content: 'ping' }],
         reasoning_effort: 'light',
       },
