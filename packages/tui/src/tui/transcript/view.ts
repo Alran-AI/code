@@ -1483,9 +1483,15 @@ function anchorAssistantLines(lines: readonly string[], width: number): string[]
   if (lines.length === 0 || width <= 0) return [];
   // Model messages often start with a blank line; anchoring it would leave an
   // empty bullet row above the text, so the marker goes on the first visible line.
+  // Trailing blank lines are dropped too: model text routinely ends with
+  // "\n\n", and a dangling blank row would visually separate the message from
+  // the execution steps glued underneath it.
   let start = 0;
-  while (start < lines.length - 1 && (lines[start] ?? '').trim() === '') start += 1;
-  const anchored = lines.slice(start);
+  while (start < lines.length && (lines[start] ?? '').trim() === '') start += 1;
+  let end = lines.length;
+  while (end > start && (lines[end - 1] ?? '').trim() === '') end -= 1;
+  if (start >= end) return []; // nothing visible (e.g. pure "\n\n" while streaming)
+  const anchored = lines.slice(start, end);
   const marker = chalk.hex(colors.text)(ASSISTANT_ANCHOR_MARKER);
   return anchored.map((line, index) => {
     const prefix =
@@ -2001,17 +2007,20 @@ function firstUnitCell(unit: TranscriptRenderUnit): TranscriptCell | undefined {
 
 /**
  * Units that belong to the block above them render without their own gap, so a
- * turn reads as one calm block: the execution steps an assistant message
- * introduced hang directly under it, a preamble sits under the message it
- * introduces, and the first reply sits under the submitted prompt, whose block
- * already carries bottom padding.
+ * turn reads as one calm block: the execution steps an assistant message (or a
+ * plan preamble) introduced hang directly under it, and the first reply sits
+ * under the submitted prompt, whose block already carries bottom padding.
  */
 function isGluedRenderUnit(unit: TranscriptRenderUnit, next: TranscriptRenderUnit): boolean {
   if (unit.kind !== 'cell') return false;
   const anchor = unit.cell;
   const first = firstUnitCell(next);
   if (!first) return false;
-  if (anchor.kind === 'assistant-preamble') return first.kind === 'assistant' && isSameExecutionTurn(anchor, first);
+  // A preamble sits under the message it introduces and directly above the
+  // execution steps it announces, so both hang without their own gap.
+  if (anchor.kind === 'assistant-preamble') {
+    return (first.kind === 'assistant' || isExecutionCell(first)) && isSameExecutionTurn(anchor, first);
+  }
   // A submitted prompt already renders its own bottom padding; the reply hangs under it.
   if (anchor.kind === 'user') return first.kind === 'assistant';
   return anchor.kind === 'assistant' && isExecutionCell(first) && isSameExecutionTurn(anchor, first);
