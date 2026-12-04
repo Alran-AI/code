@@ -34,8 +34,8 @@ like a work order ("add X", "fix Y"), verify whether that work was already done
 be satisfied by modifying files, that is FAIL, not a dispatch complaint.
 
 This run is read-only. Do not create, edit, move, or delete any file,
-and do not change Git state. The Goal host blocks shell execution and task
-cancellation for this run; do not try to use another tool to perform those
+and do not change Git state. The Goal host blocks shell execution and all
+task tools for this run; do not try to use another tool to perform those
 actions.
 
 This run is offline: web_fetch and web_search are not available. Use the

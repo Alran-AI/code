@@ -9,11 +9,10 @@ import { renderGoalVerifierReminder } from './goal-verifier-reminder.js';
 
 /**
  * The builtin verifier role also registers capabilities that a Goal child
- * must not use. Goal verification blocks Bash, task cancellation, and network
- * access here; read/grep/glob and observational task query/output remain
- * available through the role's normal tool catalog.
+ * must not use. Goal verification blocks Bash, every task tool, and network
+ * access here. Only read/grep/glob remain available through the role catalog.
  */
-const GOAL_VERIFIER_DENIED_TOOLS = new Set(['bash', 'task_stop', 'web_fetch', 'web_search']);
+const GOAL_VERIFIER_DENIED_TOOLS = new Set(['bash', 'task_query', 'task_output', 'task_stop', 'web_fetch', 'web_search']);
 
 /**
  * How many blocked network calls a run may spend on finding out it is offline. The reminder does

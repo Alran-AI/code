@@ -270,7 +270,7 @@ function buildSubagentPrompt(attempt: VerificationAttempt): string {
     '',
     ...(evidence.mode === 'brief' ? ['The brief is an index, not complete proof.'] : []),
     'Workspace inspection tools registered by the verifier Agent role: read, grep, and glob.',
-    'The Goal host blocks bash, task_stop, web_fetch, and web_search for this verification run.',
+    'The Goal host blocks bash, all task tools, web_fetch, and web_search for this verification run.',
     'Use read, grep, and glob to inspect the child workspace. Do not attempt shell execution or network access.',
     'Choose checks based on the objective:',
     '- For conversational or tool-protocol objectives, verify transcript ordering and host-recorded tool events.',
