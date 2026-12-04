@@ -5,8 +5,10 @@ import { afterEach, describe, expect, it } from 'vitest';
 import {
   readTuiModeSetting,
   readTuiThemeSetting,
+  readTranscriptDetailSetting,
   writeTuiModeSetting,
   writeTuiThemeSetting,
+  writeTranscriptDetailSetting,
 } from '../../src/host/tui-settings.js';
 import { readTuiPresentationConfig } from '../../src/tui/shell/status-line-config.js';
 
@@ -188,5 +190,64 @@ describe('TUI theme settings', () => {
     ) as Record<string, unknown>;
     expect(document.futureSetting).toBe('keep-me');
     expect(document.theme).toBe('aurora');
+  });
+});
+
+describe('TUI transcript detail settings', () => {
+  it('uses compact mode when nothing is saved or the value is malformed', async () => {
+    const dataDir = await temporaryDataDir();
+    expect(readTranscriptDetailSetting(dataDir)).toBe('compact');
+
+    await mkdir(join(dataDir, 'tui'), { recursive: true });
+    await writeFile(join(dataDir, 'tui', 'tui-settings.json'), '{broken', 'utf8');
+    expect(readTranscriptDetailSetting(dataDir)).toBe('compact');
+
+    await writeFile(
+      join(dataDir, 'tui', 'tui-settings.json'),
+      JSON.stringify({ transcriptDetail: 'verbose' }),
+      'utf8',
+    );
+    expect(readTranscriptDetailSetting(dataDir)).toBe('compact');
+  });
+
+  it('round-trips the detailed transcript mode', async () => {
+    const dataDir = await temporaryDataDir();
+    writeTranscriptDetailSetting(dataDir, 'detailed');
+
+    expect(readTranscriptDetailSetting(dataDir)).toBe('detailed');
+    expect(JSON.parse(await readFile(join(dataDir, 'tui', 'tui-settings.json'), 'utf8'))).toEqual({
+      transcriptDetail: 'detailed',
+    });
+  });
+
+  it('does not drop the TUI mode or theme when the transcript detail is written afterwards', async () => {
+    const dataDir = await temporaryDataDir();
+    writeTuiModeSetting(dataDir, 'fullscreen');
+    writeTuiThemeSetting(dataDir, 'aurora');
+    writeTranscriptDetailSetting(dataDir, 'detailed');
+
+    expect(readTuiModeSetting(dataDir)).toBe('fullscreen');
+    expect(readTuiThemeSetting(dataDir)).toBe('aurora');
+    expect(readTranscriptDetailSetting(dataDir)).toBe('detailed');
+  });
+
+  it('does not drop the transcript detail when the TUI mode is written afterwards', async () => {
+    const dataDir = await temporaryDataDir();
+    writeTranscriptDetailSetting(dataDir, 'detailed');
+    writeTuiModeSetting(dataDir, 'regular');
+
+    expect(readTranscriptDetailSetting(dataDir)).toBe('detailed');
+    expect(readTuiModeSetting(dataDir)).toBe('regular');
+  });
+
+  it('reads the legacy root file for the transcript detail', async () => {
+    const dataDir = await temporaryDataDir();
+    await writeFile(
+      join(dataDir, 'tui-settings.json'),
+      JSON.stringify({ transcriptDetail: 'detailed' }),
+      'utf8',
+    );
+
+    expect(readTranscriptDetailSetting(dataDir)).toBe('detailed');
   });
 });

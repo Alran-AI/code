@@ -28,6 +28,7 @@ import {
 import { TuiStoreScreen, type StoreTab } from '../../features/store/store-screen.js';
 import { TuiSessionManager } from '../../features/session/manager.js';
 import { TuiTranscriptPanel } from '../../features/transcript/panel.js';
+import { TuiDiffOverviewPanel } from '../../features/diff/panel.js';
 import { TuiChangelogPanel } from '../../features/changelog/panel.js';
 import {
   extractTuiChangelogMarkdown,
@@ -161,6 +162,7 @@ export class TuiFeatureFlow {
   private codexLogin: TuiCodexLogin | undefined;
   private providerOnboarding: Component | undefined;
   private transcriptScreen: TuiFeatureScreenHandle | undefined;
+  private diffScreen: TuiFeatureScreenHandle | undefined;
   private pluginScreen: TuiFeatureScreenHandle | undefined;
   private sessionGeneration = 0;
   private modelLoadSequence = 0;
@@ -281,6 +283,22 @@ export class TuiFeatureFlow {
 
   showTranscript(): void {
     this.openTranscript();
+  }
+
+  showDiffOverview(): void {
+    if (this.isStopped() || this.diffScreen?.isActive()) return;
+    this.closeDiffScreen();
+    let handle: TuiFeatureScreenHandle | undefined;
+    const panel = new TuiDiffOverviewPanel({
+      source: this.options.transcript,
+      onCancel: () => {
+        if (handle?.close()) this.diffScreen = undefined;
+      },
+      requestRender: this.options.onChanged,
+      writeClipboardText: this.options.writeClipboardText ?? writeTuiClipboardText,
+    });
+    handle = this.options.surfaceHost.pushFeature({ screen: panel, focus: panel });
+    this.diffScreen = handle;
   }
 
   async exportCurrentTranscript(rawPath = ''): Promise<void> {
@@ -1444,6 +1462,7 @@ export class TuiFeatureFlow {
     this.closeProviderOnboarding();
     this.closeInspectionPanel();
     this.closeTranscript();
+    this.closeDiffScreen();
     this.closePlugins();
   }
 
@@ -1497,6 +1516,12 @@ export class TuiFeatureFlow {
   private closeTranscript(): void {
     const screen = this.transcriptScreen;
     this.transcriptScreen = undefined;
+    screen?.close();
+  }
+
+  private closeDiffScreen(): void {
+    const screen = this.diffScreen;
+    this.diffScreen = undefined;
     screen?.close();
   }
 

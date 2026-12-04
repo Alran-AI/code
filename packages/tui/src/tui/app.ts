@@ -86,7 +86,10 @@ export function createTuiApp(options: CreateTuiAppOptions): TuiApp {
   const transcript = new TranscriptStore();
   const transcriptVisibility = new TranscriptVisibilityProjection(transcript);
   const transcriptView = new TranscriptView(transcriptVisibility, {
-    displayModes: new TranscriptPresentationController(),
+    displayModes: new TranscriptPresentationController({
+      initialMode: options.transcriptDetail,
+      onModeChange: options.persistTranscriptDetail,
+    }),
     workspaceDir: options.workspaceDir,
     appendOnly: () => renderer.mode === 'regular',
     // Trailing frame for a streaming reply whose presentation is being paced.

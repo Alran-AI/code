@@ -1,6 +1,7 @@
 import { mkdirSync, readFileSync, renameSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
 import type { TuiMode } from '../tui/engine/public.js';
+import type { TranscriptMainMode } from '../tui/transcript/presentation/state.js';
 
 const TUI_SETTINGS_FILE = path.join('tui', 'tui-settings.json');
 const LEGACY_TUI_SETTINGS_FILE = 'tui-settings.json';
@@ -9,6 +10,7 @@ const THEME_ID = /^[a-z0-9][a-z0-9._-]{0,63}$/iu;
 interface TuiSettingsDocument {
   readonly tuiMode?: unknown;
   readonly theme?: unknown;
+  readonly transcriptDetail?: unknown;
 }
 
 function settingsPath(dataDir: string): string {
@@ -38,6 +40,7 @@ function writeDocument(dataDir: string, patch: TuiSettingsDocument): void {
   const next: Record<string, unknown> = { ...readDocument(dataDir), ...patch };
   if (next.tuiMode === undefined) delete next.tuiMode;
   if (next.theme === undefined) delete next.theme;
+  if (next.transcriptDetail === undefined) delete next.transcriptDetail;
   const temporaryPath = path.join(directory, `.tui-settings.json.${process.pid}.${Date.now()}.tmp`);
   writeFileSync(temporaryPath, `${JSON.stringify(next, null, 2)}\n`, {
     encoding: 'utf8',
@@ -79,4 +82,16 @@ export function writeTuiThemeSetting(dataDir: string, theme: string): void {
     throw new Error(`"${theme}" is not a valid theme id`);
   }
   writeDocument(dataDir, { theme: raw });
+}
+
+/**
+ * Main transcript display mode. `compact` is the calm grouped activity stream
+ * and the default; `detailed` shows individual technical events inline.
+ */
+export function readTranscriptDetailSetting(dataDir: string): TranscriptMainMode {
+  return readDocument(dataDir).transcriptDetail === 'detailed' ? 'detailed' : 'compact';
+}
+
+export function writeTranscriptDetailSetting(dataDir: string, mode: TranscriptMainMode): void {
+  writeDocument(dataDir, { transcriptDetail: mode });
 }

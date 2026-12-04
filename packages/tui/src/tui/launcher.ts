@@ -4,6 +4,7 @@ import { homedir } from 'node:os';
 import path from 'node:path';
 import { performance } from 'node:perf_hooks';
 import { ProcessTerminal, setKeybindings, type Terminal, type TuiMode } from './engine/public.js';
+import type { TranscriptMainMode } from './transcript/presentation/state.js';
 import { detectProcessTerminalCapabilities } from './platform/terminal-capabilities.js';
 import {
   installTuiProcessGuards,
@@ -68,8 +69,10 @@ import { markLoginRestartHandoff } from './login-restart-handoff.js';
 import {
   readTuiModeSetting,
   readTuiThemeSetting,
+  readTranscriptDetailSetting,
   writeTuiModeSetting,
   writeTuiThemeSetting,
+  writeTranscriptDetailSetting,
 } from '../host/tui-settings.js';
 import { schedulePendingAlranPrefixUpdate } from '../update/prefix-update.js';
 import {
@@ -95,6 +98,7 @@ export interface LaunchTuiOptions {
   terminal?: Terminal;
   tuiMode?: TuiMode;
   theme?: string;
+  transcriptDetail?: TranscriptMainMode;
   externalEditorCommand?: string;
   resumeDraftAfterLogin?: boolean;
   contextMode?: AlranContextMode;
@@ -158,6 +162,8 @@ export interface LaunchTuiDependencies {
   writeTuiMode?: typeof writeTuiModeSetting;
   readTuiTheme?: typeof readTuiThemeSetting;
   writeTuiTheme?: typeof writeTuiThemeSetting;
+  readTranscriptDetail?: typeof readTranscriptDetailSetting;
+  writeTranscriptDetail?: typeof writeTranscriptDetailSetting;
   createSharedAuthSession?: typeof createAlranSharedAuthSession;
   createAuthApplication?: typeof createDefaultAlranAuthApplication;
 }
@@ -207,6 +213,9 @@ export async function launchTui(
   const baseTerminal = options.terminal ?? new ProcessTerminal();
   const tuiMode = options.tuiMode ?? (dependencies.readTuiMode ?? readTuiModeSetting)(dataDir);
   const theme = options.theme ?? (dependencies.readTuiTheme ?? readTuiThemeSetting)(dataDir);
+  const transcriptDetail =
+    options.transcriptDetail ??
+    (dependencies.readTranscriptDetail ?? readTranscriptDetailSetting)(dataDir);
   const terminalCapabilities = detectProcessTerminalCapabilities();
   const authEnvironment = resolveAlranAuthEnvironment({ runtimeRegion: getRuntimeRegion() });
   const bedrockLane = resolveTuiManagedBackendLane(options.lane, authEnvironment.buildEnv);
@@ -451,6 +460,9 @@ export async function launchTui(
         ...(theme ? { theme } : {}),
         persistTheme: (value) =>
           (dependencies.writeTuiTheme ?? writeTuiThemeSetting)(dataDir, value),
+        transcriptDetail,
+        persistTranscriptDetail: (mode) =>
+          (dependencies.writeTranscriptDetail ?? writeTranscriptDetailSetting)(dataDir, mode),
         persistStatusLineItems: (items) => writeTuiStatusLineSetting(dataDir, items),
         externalEditorCommand: options.externalEditorCommand,
         observability,
