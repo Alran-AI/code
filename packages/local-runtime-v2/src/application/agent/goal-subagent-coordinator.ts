@@ -8,18 +8,17 @@ import { summarizeCommittedPiGoalUsage } from '../../service/session-system/inde
 import { renderGoalVerifierReminder } from './goal-verifier-reminder.js';
 
 /**
- * The only tools the builtin `verifier` role holds that a Goal verifier child
- * must not have. Everything else it could reach — write, edit, todowrite, the
- * whole `task*` family, memory, computer use — is already gone by the time a
- * call reaches this guard: the role asset grants five tools and the canonical
- * read-only ceiling subtracts the rest.
+ * The builtin verifier role also registers capabilities that a Goal child
+ * must not use. Goal verification blocks Bash, task cancellation, and network
+ * access here; read/grep/glob and observational task query/output remain
+ * available through the role's normal tool catalog.
  */
 const GOAL_VERIFIER_DENIED_TOOLS = new Set(['bash', 'task_stop', 'web_fetch', 'web_search']);
 
 /**
  * How many blocked network calls a run may spend on finding out it is offline. The reminder does
  * not tell every model up front, and a Goal is about the local workspace, which `read`, `grep`
- * and `bash` can still answer. Past this the child is looping, not detouring.
+ * and `glob` can still inspect the workspace. Past this the child is looping, not detouring.
  */
 const GOAL_VERIFIER_DENIED_CALL_ALLOWANCE = 2;
 

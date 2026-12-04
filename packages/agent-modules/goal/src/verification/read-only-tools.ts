@@ -90,7 +90,7 @@ export const READ_FILE_TOOL: VerifierTool<typeof ReadFileParams> = {
 export const GREP_FILE_TOOL: VerifierTool<typeof GrepFileParams> = {
   name: 'grep_file',
   description:
-    'Search file content for lines matching a regular expression pattern. ' +
+    'Search file content for lines containing literal text. ' +
     'Returns matching lines with their line numbers and file paths. ' +
     'Useful for verifying that specific code patterns, function definitions, ' +
     'imports, or other structural elements exist in workspace files.',
