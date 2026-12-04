@@ -591,7 +591,7 @@ export async function executeVerifierFileTool(
           filesScanned += 1;
           const content = await readFile(filePath, 'utf8');
           if (content.includes('\0')) return;
-          const relativePath = relative(root, filePath);
+          const relativePath = relative(root, filePath).split(sep).join('/');
           const lines = content.split(/\r?\n/u);
           for (let index = 0; index < lines.length; index += 1) {
             const line = lines[index] ?? '';
