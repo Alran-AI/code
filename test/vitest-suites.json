@@ -327,6 +327,7 @@
       "packages/tui/test/unit/tui-tool-preview-diff-omitted.test.ts",
       "packages/tui/test/unit/tui-transcript-presentation.test.ts",
       "packages/tui/test/unit/tui-transcript-view.test.ts",
+      "packages/tui/test/unit/tui-transcript-spacing.test.ts",
       "packages/tui/test/unit/tui-ui-env.test.ts",
       "packages/tui/test/unit/tui-welcome-design.test.ts",
       "packages/tui/test/unit/tui-welcome-layouts.test.ts",
