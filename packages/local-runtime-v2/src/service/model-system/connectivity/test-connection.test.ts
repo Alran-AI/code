@@ -704,6 +704,7 @@ describe('ModelConnectionTester invalid responses and concurrency', () => {
     const response = {
       ok: true,
       status: 200,
+      headers: new Headers(),
       json: vi.fn(async () => {
         throw Object.assign(new Error('The operation was aborted'), { name: 'AbortError' });
       }),

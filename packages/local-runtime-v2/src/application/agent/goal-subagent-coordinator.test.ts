@@ -66,15 +66,15 @@ describe('Goal verifier child tool guard', () => {
   });
 
   it('blocks executable and mutating tools for Goal verifier children', () => {
-    const guard = coordinator();
-
     for (const name of ['bash', 'task_query', 'task_output', 'task_stop']) {
+      const guard = coordinator();
       const blocked = guard.beforeTool('run-1', tool(name));
+
       expect(blocked?.block).toBe(true);
       expect(blocked?.reason).toContain('GOAL_VERIFIER_CAPABILITY_VIOLATION');
       expect(blocked?.reason).toContain(name);
+      expect(guard.release('run-1')?.issue).toBeUndefined();
     }
-    expect(guard.release('run-1')?.issue).toBeUndefined();
   });
 
   it('still blocks everything for a run that is no longer active', () => {
