@@ -70,6 +70,8 @@ export { ensureCurrentLocalRuntimeDataMigratedToV2OrThrow } from "./persistence/
 
 export { LocalRuntimeApiHost } from "./api/host.js";
 
+export { createLocalWebSearchAdapter } from "./web-search/index.js";
+
 export {
   createLocalRuntimeHost,
   type CreateConversationCompatibilityHostOptions,
