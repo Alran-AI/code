@@ -169,14 +169,22 @@ function resolveVisibleActivity(input: ResolveTuiVisiblePresentationInput): TuiA
   }
   if (input.activePermission || input.activeQuestionnaire) return { phase: 'idle', runId };
   if (input.snapshot.status === 'starting') {
-    return runId
-      ? { phase: 'loading', runId, ...controls }
-      : { phase: 'loading', loadingTarget: 'session' };
+    if (runId) {
+      const thinking = input.transcript.hasActiveThinking(runId);
+      return {
+        phase: 'loading',
+        runId,
+        ...(thinking ? { thinking: true } : {}),
+        ...controls,
+      };
+    }
+    return { phase: 'loading', loadingTarget: 'session' };
   }
   if (runId) {
+    const thinking = input.transcript.hasActiveThinking(runId);
     return input.transcript.hasConcreteTurnActivity(runId)
-      ? { phase: 'running', runId, ...controls }
-      : { phase: 'loading', runId, ...controls };
+      ? { phase: 'running', runId, ...(thinking ? { thinking: true } : {}), ...controls }
+      : { phase: 'loading', runId, ...(thinking ? { thinking: true } : {}), ...controls };
   }
   return { phase: 'idle' };
 }

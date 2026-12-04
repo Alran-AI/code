@@ -962,16 +962,59 @@ describe('TranscriptView', () => {
     ]);
 
     const compact = stripVTControlCharacters(view.render(90).join('\n'));
-    expect(compact).toContain('Used WebSearch (AI news today 2026-08-07)');
-    expect(compact).toContain('Used WebFetch (https://example.com/article)');
+    // Both Web tools share one wave row in compact mode; their individual
+    // summaries only appear once the wave is expanded (detailed mode).
+    expect(compact).toContain('Called 1 tool · Ran 1 tool');
+    expect(compact).not.toContain('Used WebSearch');
     expect(compact).not.toContain('matrix.web_search');
     expect(compact).not.toContain('private search result');
     expect(compact).not.toContain('private fetched body');
 
     view.toggleDetailMode();
     const detailed = stripVTControlCharacters(view.render(90).join('\n'));
+    expect(detailed).toContain('Used WebSearch (AI news today 2026-08-07)');
+    expect(detailed).toContain('Used WebFetch (https://example.com/article)');
     expect(detailed).toContain('private search result');
     expect(detailed).toContain('private fetched body');
+  });
+
+  it('groups plain web searches into their own Web part in the wave header', () => {
+    const view = new TranscriptView(() => [
+      createTranscriptCell({
+        id: 'web-1',
+        kind: 'tool',
+        status: 'succeeded',
+        title: 'web_search',
+        content: '{"query":"best way to render markdown in terminals"}',
+        createdAtMs: 1,
+      }),
+      createTranscriptCell({
+        id: 'web-2',
+        kind: 'tool',
+        status: 'succeeded',
+        title: 'web_search',
+        content: '{"query":"terminal markdown rendering 2026"}',
+        createdAtMs: 2,
+      }),
+      createTranscriptCell({
+        id: 'shell-1',
+        kind: 'tool',
+        status: 'succeeded',
+        title: 'bash',
+        content: JSON.stringify({ command: 'ls' }),
+        createdAtMs: 3,
+      }),
+    ]);
+
+    const compact = stripVTControlCharacters(view.render(90).join('\n'));
+    expect(compact).toContain('Searched the Web 2 times · Ran 1 command');
+    expect(compact).not.toContain('Searched 2 searches');
+    expect(compact).not.toContain('best way to render markdown');
+
+    view.toggleDetailMode();
+    const detailed = stripVTControlCharacters(view.render(90).join('\n'));
+    expect(detailed).toContain('Used WebSearch (best way to render markdown in terminals)');
+    expect(detailed).toContain('Used WebSearch (terminal markdown rendering 2026)');
   });
 
   it('keeps non-Web MCP identities while hiding their output in compact mode', () => {
@@ -1213,17 +1256,15 @@ describe('TranscriptView', () => {
 
     // The prompt is quoted source: its `**` markers stay literal. Assistant
     // content below still renders as Markdown, which is why `one` loses its
-    // backticks there but not here. Internal thinking renders only a status
-    // line (no reasoning text) in the detailed/verbose stream.
+    // backticks there but not here. Internal thinking renders nothing in the
+    // transcript, in any display mode (the activity line reports it instead).
     expect(rendered).toContain('› Please **inspect** this.');
     expect(rendered).not.toContain('YOU');
-    expect(rendered).toContain('├ • Thinking…');
+    expect(rendered).not.toContain('Thinking');
     expect(rendered).not.toContain('Reading the repository');
     expect(rendered).toContain('└ • Reading (README.md)');
     expect(rendered).toContain('I found one result.');
     expect(rendered).toContain('× Error  provider unavailable');
-    const thinkingIndex = lines.findIndex((line) => line.includes('Thinking…'));
-    expect(lines[thinkingIndex + 1]).toContain('Reading (README.md)');
   });
 
   it('renders user messages as a vertically padded full-width prompt band', () => {
@@ -1597,7 +1638,7 @@ describe('TranscriptView', () => {
     expect(compact[0]).toBe('└ × Invalid search pattern ((?:fork: async|fork(input))');
   });
 
-  it('hides thinking in the normal stream and shows only a status line in verbose', () => {
+  it('keeps thinking out of the transcript in every display mode', () => {
     const running = createTranscriptCell({
       id: 'thinking-running',
       kind: 'thinking',
@@ -1622,17 +1663,17 @@ describe('TranscriptView', () => {
     expect(normalSettled).not.toContain('Thought');
     expect(normalSettled).not.toContain('Inspecting the repository');
 
-    // Verbose (detailed) stream: a status line, but still none of the reasoning text.
+    // Verbose (detailed) stream: still nothing — no status line, no text.
     const verboseLive = new TranscriptView(() => [running]);
     verboseLive.toggleDetailMode();
     const live = verboseLive.render(60).join('\n');
-    expect(live).toContain('Thinking…');
+    expect(live).not.toContain('Thinking');
     expect(live).not.toContain('Inspecting the repository');
 
     const verboseSettled = new TranscriptView(() => [completed]);
     verboseSettled.toggleDetailMode();
     const settled = verboseSettled.render(60).join('\n');
-    expect(settled).toContain('Thought for 1.6s');
+    expect(settled).not.toContain('Thought');
     expect(settled).not.toContain('Inspecting the repository');
   });
 
@@ -1648,7 +1689,8 @@ describe('TranscriptView', () => {
     const view = new TranscriptView(() => [expanded]);
     view.toggleDetailMode();
     const full = view.render(60).join('\n');
-    expect(full).toContain('Thinking…');
+    expect(full).not.toContain('Thinking');
+    expect(full).not.toContain('Thought');
     expect(full).not.toContain('secret-reasoning');
     expect(full).not.toContain('one');
     expect(full).not.toContain('two');
@@ -1729,7 +1771,7 @@ describe('TranscriptView', () => {
     expect(view.render(60).join('\n')).toContain('streaming output');
   });
 
-  it('keeps completed Thinking collapsed while live Thinking remains visible', () => {
+  it('keeps thinking invisible in compact and detailed display modes', () => {
     const completed = createTranscriptCell({
       id: 'thinking-completed',
       kind: 'thinking',
@@ -1754,7 +1796,8 @@ describe('TranscriptView', () => {
     );
     completedView.toggleDetailMode();
     const detailed = completedView.render(40).join('\n');
-    expect(detailed).toContain('Thought');
+    expect(detailed).not.toContain('Thought');
+    expect(detailed).not.toContain('Thinking');
     expect(detailed).not.toContain('First decision');
     expect(detailed).not.toContain('Final detail');
   });
@@ -1836,25 +1879,24 @@ describe('TranscriptView', () => {
 
     const compact = view.render(64).join('\n');
 
-    expect(compact).toContain('Reading 3 files');
-    expect(compact).toContain('1 failed');
+    // Reads and the running shell command share one wave row; the reads keep
+    // their own part with failure and attempt counts.
+    expect(compact).toContain('Reading 3 files · 1 failed · 4 calls · Running 1 command');
     expect(compact).not.toContain('src/app.ts');
     expect(compact).not.toContain('src/runtime.ts');
     expect(compact).not.toContain('src/missing.ts');
-    expect(compact).toContain('└ • Running');
-    expect(compact).toContain('pnpm test');
+    expect(compact).not.toContain('pnpm test');
+    expect(compact).toContain('└ •');
 
     view.toggleDetailMode();
     const detailed = view.render(64).join('\n');
 
     expect(detailed).toContain('src/app.ts');
-    expect(detailed).toContain('src/runtime.ts');
-    expect(detailed).toContain('reading');
+    expect(detailed).toContain('Reading (src/runtime.ts)');
     expect(detailed).toContain('src/missing.ts');
     expect(detailed).toContain('failed');
     expect(detailed).toContain('$ pnpm test');
     expect(detailed.match(/src\/app\.ts/gu)).toHaveLength(2);
-    expect(compact).toContain('4 calls');
     expect(detailed.match(/\bRead {2}src\//gu)).toBeNull();
   });
 
@@ -1943,7 +1985,7 @@ describe('TranscriptView', () => {
 
     const compact = view.render(64).join('\n');
 
-    expect(compact).toContain('Explored 2 operations');
+    expect(compact).toContain('Searched 1 search · Listed 1 path');
     expect(compact).not.toContain('watchStream');
     expect(compact).not.toContain('**/*.ts');
     expect(compact).not.toContain('searching');
@@ -2083,12 +2125,20 @@ describe('TranscriptView', () => {
 
     const rendered = view.render(80).join('\n');
 
-    expect(rendered).toContain('Updated memory (user · append)');
-    expect(rendered).toContain('Wrote (src/app.ts)');
+    // Compact: one wave row per turn — readable category counts only, no raw
+    // JSON and no private payload.
+    expect(rendered).toContain('Ran 1 tool · Wrote 1 file · Starting 1 background task');
     expect(rendered).not.toContain('large private implementation payload');
     expect(rendered).not.toContain('{"target"');
     expect(rendered).not.toContain('Write_file');
-    expect(rendered).toContain('Delegating (verifier · Review recent CLI changes)');
+    expect(rendered).not.toContain('Updated memory (user · append)');
+
+    // Detailed: the wave expands to the readable per-tool action labels.
+    view.toggleDetailMode();
+    const detailed = view.render(80).join('\n');
+    expect(detailed).toContain('Updated memory (user · append)');
+    expect(detailed).toContain('Wrote (src/app.ts)');
+    expect(detailed).toContain('Delegating (verifier · Review recent CLI changes)');
   });
 
   it('uses blue for Ask User, gold for permission confirmation, and green after resolution', () => {
@@ -2202,8 +2252,8 @@ describe('TranscriptView', () => {
   });
 
   it('only appends to an established projection in append-only mode', () => {
-    // `deploy` has no built-in activity family, so each step stays its own row;
-    // this exercises append-only projection stability independent of tool grouping.
+    // All steps are one turn's execution wave: the summary row stays live
+    // while the turn runs, and the settled prefix stays byte-stable.
     const tool = (index: number, status: 'running' | 'succeeded' = 'succeeded') =>
       createTranscriptCell({
         id: `tool-${index}`,
@@ -2231,20 +2281,27 @@ describe('TranscriptView', () => {
 
     const first = plain();
     expect(first.join('\n')).toContain('11 earlier steps folded');
-    // The last finished tool step stays live until the next step fixes its connector.
+    expect(first.join('\n')).toContain('Ran 39 tools');
+    // The live wave row stays out of the settled prefix.
     expect(view.getStableRowCount()).toBeLessThan(first.length);
 
     cells.push(...Array.from({ length: 30 }, (_, index) => tool(50 + index)));
-    cells.push(tool(80, 'running'));
+    const live = tool(80, 'running');
+    cells.push(live);
     const grown = plain();
     const stable = view.getStableRowCount();
     expect(grown.join('\n')).toContain('11 earlier steps folded');
+    // The append-only projection keeps every row it already showed, so the
+    // wave now covers the initial 39 plus the 31 new steps; the settled
+    // prefix stays byte-identical and only the live wave row changes.
     expect(grown.slice(0, first.length - 1)).toEqual(first.slice(0, first.length - 1));
-    expect(grown.slice(stable).join('\n')).toContain('step 80');
-    expect(grown.slice(0, stable).join('\n')).toContain('step 79');
+    expect(grown.slice(stable).join('\n')).toContain('Running 70 tools');
+    expect(grown.slice(0, stable).join('\n')).toContain('11 earlier steps folded');
 
     appendOnly = false;
+    live.status = 'succeeded';
     expect(plain().join('\n')).toContain('42 earlier steps folded');
+    expect(plain().join('\n')).toContain('Ran 39 tools');
   });
 
   it('renders Todo progress as a compact read-only checklist', () => {

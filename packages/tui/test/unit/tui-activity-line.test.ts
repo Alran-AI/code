@@ -32,6 +32,27 @@ describe('TuiActivityLine', () => {
     expect(render({ phase: 'idle' })).toBe('');
   });
 
+  it('reports thinking on the active line while the model reasons', () => {
+    expect(render({ phase: 'running', runId: 'turn-1', startedAtMs: 8_000, thinking: true })).toContain(
+      'Thinking',
+    );
+    expect(render({ phase: 'loading', runId: 'turn-1', startedAtMs: 8_000, thinking: true })).toContain(
+      'Thinking',
+    );
+    // Retrying, compacting and stopping keep their own label even while a
+    // thinking cell is still in flight.
+    expect(
+      render({
+        phase: 'retrying',
+        runId: 'turn-1',
+        message: 'Retrying model request · 2/5',
+        thinking: true,
+      }),
+    ).toContain('Retrying model request · 2/5');
+    expect(render({ phase: 'compacting', runId: 'turn-1', thinking: true })).toContain('Compacting context');
+    expect(render({ phase: 'stopping', runId: 'turn-1', thinking: true })).toContain('Stopping response');
+  });
+
   it.each([
     [{ phase: 'loading', runId: 'turn-1', startedAtMs: 8_000 }, 'Loading'],
     [{ phase: 'loading', loadingTarget: 'session', startedAtMs: 8_000 }, 'Loading session'],

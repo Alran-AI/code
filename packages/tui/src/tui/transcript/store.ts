@@ -10,6 +10,8 @@ export interface TranscriptActivitySource {
   findVisibleError(error: string): { readonly turnId?: string } | undefined;
   latestSettledFailure(): { readonly turnId?: string } | undefined;
   hasConcreteTurnActivity(turnId: string): boolean;
+  /** Whether the model is thinking right now: a thinking cell still in flight. */
+  hasActiveThinking(turnId: string): boolean;
 }
 
 export class TranscriptStore implements TranscriptProjectionSource, TranscriptActivitySource {
@@ -107,6 +109,17 @@ export class TranscriptStore implements TranscriptProjectionSource, TranscriptAc
           cell.kind === 'assistant-preamble') &&
         cell.content.trim()
       ) {
+        return true;
+      }
+    }
+    return false;
+  }
+
+  hasActiveThinking(turnId: string): boolean {
+    for (let index = this.orderedIds.length - 1; index >= 0; index -= 1) {
+      const cell = this.cellAt(index);
+      if (!cell || cell.turnId !== turnId) continue;
+      if (cell.kind === 'thinking' && (cell.status === 'pending' || cell.status === 'running')) {
         return true;
       }
     }
