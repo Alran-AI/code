@@ -3314,7 +3314,9 @@ describe("createTuiApp", () => {
     try {
       await vi.waitFor(() => {
         const rendered = stripAnsi(app.tui.render(100).join("\n"));
-        expect(rendered).toContain("Running");
+        // Round 5: an active thinking cell replaces the running/loading
+        // phase label in the activity line.
+        expect(rendered).toContain("Thinking");
         expect(rendered).toContain("Ctrl+Enter queue");
         expect(rendered).not.toContain("Alt+Enter queue");
         expect(
@@ -3330,7 +3332,7 @@ describe("createTuiApp", () => {
     }
   });
 
-  it("shows running Thinking in chat and opens the full Transcript with /transcript", async () => {
+  it("shows running Thinking in the activity line and the transcript panel", async () => {
     const terminal = new FakeTerminal();
     const runtime = createRuntime();
     let finishThinking: (() => void) | undefined;
@@ -3375,18 +3377,18 @@ describe("createTuiApp", () => {
         expect(thinking?.content).toBe("Inspecting the repository");
         expect(thinking?.expanded).toBeUndefined();
         const rendered = app.tui.render(80).join("\n");
-        expect(rendered).toContain("Running");
-        expect(rendered).not.toContain("Running · 0s");
+        // Round 5: the activity line carries the "Thinking" phase label; the
+        // chat transcript renders no thinking line in any display mode.
+        expect(rendered).toContain("Thinking");
         expect(rendered).toContain(`${formatTuiShortcut("alt+enter")} queue`);
         expect(rendered).toContain("Enter steer");
         expect(rendered).not.toContain(`${formatTuiShortcut("ctrl+x")} steer`);
         expect(rendered).toContain("Ctrl+O details");
         expect(rendered).toContain("Esc stop");
-        expect(rendered).toContain("Thinking…");
+        expect(rendered).not.toContain("Thinking…");
         expect(rendered).not.toContain("Alran ·");
-        expect(rendered).not.toContain("Thinking · Inspecting the repository");
         expandedThinkingRows = countThinkingBodyRows(rendered);
-        expect(expandedThinkingRows).toBeGreaterThan(0);
+        expect(expandedThinkingRows).toBe(0);
       });
 
       await app.submit("/transcript");
@@ -3397,10 +3399,17 @@ describe("createTuiApp", () => {
           id: "transcript",
         });
         expect(rendered).toContain("Transcript");
-        expect(rendered).not.toContain("Inspecting the repository");
-        expect(countThinkingBodyRows(rendered)).toBeLessThan(
-          expandedThinkingRows,
-        );
+        // The running thinking cell is listed in the panel; its body stays
+        // folded until the detail is expanded.
+        expect(rendered).toContain("Thinking");
+        expect(countThinkingBodyRows(rendered)).toBe(0);
+      });
+
+      // Ctrl+O expands every cell detail: the reasoning becomes inspectable.
+      terminal.input?.("\x0f");
+      await vi.waitFor(() => {
+        const rendered = renderTerminalViewport(app, terminal);
+        expect(countThinkingBodyRows(rendered)).toBeGreaterThan(0);
       });
 
       terminal.input?.("\x14");
@@ -3640,7 +3649,7 @@ describe("createTuiApp", () => {
     await app.stop();
   });
 
-  it("keeps settled Thinking hidden until Ctrl+O requests transcript details", async () => {
+  it("keeps settled Thinking out of the chat transcript in every display mode", async () => {
     const terminal = new FakeTerminal();
     const app = createTuiApp({
       runtime: createRuntime(),
@@ -3660,12 +3669,14 @@ describe("createTuiApp", () => {
       updatedAtMs: 3_201,
     });
 
+    // Round 5: internal reasoning never renders in the chat transcript.
     const compact = app.tui.render(80).join("\n");
-    expect(compact).toContain("Thought for 3.2s");
+    expect(compact).not.toContain("Thought for 3.2s");
     expect(compact).not.toContain("Private settled reasoning");
 
+    // Ctrl+O (detailed) must not surface it either.
     terminal.input?.("\x0f");
-    expect(app.tui.render(80).join("\n")).toContain(
+    expect(app.tui.render(80).join("\n")).not.toContain(
       "Private settled reasoning",
     );
 
@@ -3673,6 +3684,15 @@ describe("createTuiApp", () => {
     expect(app.tui.render(80).join("\n")).not.toContain(
       "Private settled reasoning",
     );
+
+    // The store keeps the settled cell (durability); it stays inspectable
+    // via the /transcript inspector.
+    const cell = app.transcript.snapshot().find(
+      (c) => c.id === "thinking-detail-toggle",
+    );
+    expect(cell?.kind).toBe("thinking");
+    expect(cell?.content).toBe("Private settled reasoning");
+    expect(cell?.durationMs).toBe(3_200);
 
     await app.stop();
   });
@@ -4159,7 +4179,8 @@ describe("createTuiApp", () => {
     });
     const prompts = [
       "/commands",
-      "/diff",
+      // "/diff" is a registered local command since the /diff overview and
+      // must no longer appear in the literal-forwarding list.
       "/tool",
       "/tools",
       "/resumex",
@@ -15549,10 +15570,12 @@ describe("regular-mode native history during a live run", () => {
           ),
         }),
       );
-      // The running first tool keeps later rows out of history; the screen shows the latest rows.
+      // Grouped activity stream: all 20 parallel tools collapse into one
+      // row, so nothing overflows the viewport yet; the running group keeps
+      // updating in place as tools finish.
       const viewport = nonBlank(run.terminal.getViewport());
-      expect(viewport.some((line) => /↑ \d+ more lines above · still updating/u.test(line))).toBe(true);
-      expect(nonBlank(run.terminal.getScrollBuffer()).filter((line) => line.includes("still updating"))).toHaveLength(1);
+      expect(viewport.some((line) => /Running 20 commands/u.test(line))).toBe(true);
+      expect(nonBlank(run.terminal.getScrollBuffer()).filter((line) => line.includes("still updating"))).toHaveLength(0);
       await run.push(
         delta("m1", {
           toolCalls: ids.map((id) => toolCall(id, "completed", `ok ${id}\nline 2\nline 3`)),

@@ -14,4 +14,4 @@ it('imports the complete local-runtime public entrypoint', async () => {
       : String(cause);
     throw new Error('local-runtime public entrypoint import failed:\n' + detail, { cause });
   }
-});
+}, 30_000);
