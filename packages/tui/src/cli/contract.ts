@@ -25,6 +25,8 @@ export interface TuiInteractiveLaunchRequest {
   readonly contextMode?: AlranContextMode;
   /** `--ptc`: Programmatic Tool Calling for new Sessions in this process only. */
   readonly ptc?: boolean;
+  /** `--rate-limit <mode>`: rate-limit (429) behavior for this process only. */
+  readonly rateLimit?: string;
   readonly lane?: string;
   readonly systemPromptOverrides?: SystemPromptOverrides;
 }
@@ -37,8 +39,16 @@ export interface RawTuiInteractiveOptions extends RawSystemPromptOptions {
   readonly tuiMode?: TuiMode;
   readonly mode?: string;
   readonly ptc?: boolean;
+  readonly rateLimit?: string;
   readonly lane?: string;
   readonly env?: TuiBuildEnvironment;
+}
+
+export const RATE_LIMIT_CLI_MODES = ['default', 'none', 'once', 'infinite'] as const;
+
+function parseRateLimitModeOption(value: string): string {
+  if ((RATE_LIMIT_CLI_MODES as readonly string[]).includes(value)) return value;
+  throw new InvalidArgumentError(`Rate-limit mode must be one of: ${RATE_LIMIT_CLI_MODES.join(', ')}.`);
 }
 
 export function applyInteractiveCliContract(
@@ -68,6 +78,12 @@ export function applyInteractiveCliContract(
         '--ptc',
         'use Programmatic Tool Calling (run_code) for Sessions this process creates or compacts; config.yaml is unchanged',
       ),
+    )
+    .addOption(
+      new Option(
+        '--rate-limit <mode>',
+        'what happens after a rate limit (429): default, none, once, or infinite; config.yaml is unchanged'
+      ).argParser(parseRateLimitModeOption),
     )
     .addOption(new Option('--resume <id>').hideHelp());
   applySystemPromptCliOptions(configured).allowExcessArguments(false).showHelpAfterError();
@@ -127,6 +143,7 @@ export function resolveInteractiveLaunchRequest(
     ...(commandOptions.tuiMode ? { tuiMode: commandOptions.tuiMode } : {}),
     ...(commandOptions.mode === 'lightweight' ? { contextMode: 'lightweight' as const } : {}),
     ...(commandOptions.ptc === true ? { ptc: true } : {}),
+    ...(commandOptions.rateLimit ? { rateLimit: commandOptions.rateLimit } : {}),
     ...(commandOptions.lane ? { lane: commandOptions.lane } : {}),
     ...(systemPromptOverrides ? { systemPromptOverrides } : {}),
   };
@@ -162,6 +179,12 @@ export function applyExecCliContract(command: Command): Command {
         '--ptc',
         'use Programmatic Tool Calling (run_code) for Sessions this process creates or compacts; config.yaml is unchanged',
       ),
+    )
+    .addOption(
+      new Option(
+        '--rate-limit <mode>',
+        'what happens after a rate limit (429): default, none, once, or infinite; config.yaml is unchanged'
+      ).argParser(parseRateLimitModeOption),
     )
     .addOption(
       new Option('--config <path>', 'use an explicit Runtime config file for this process'),

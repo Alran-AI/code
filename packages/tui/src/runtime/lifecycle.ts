@@ -10,6 +10,7 @@ import {
   getRuntimeRegion,
   readExplicitBetaFeatureFromFile,
   resolveBetaFeature,
+  type RateLimitMode,
 } from '@alran/config';
 import {
   AuthSessionChangedError,
@@ -82,6 +83,8 @@ export interface CreateTuiRuntimeOptions {
   promptMode?: CreateLocalRuntimeHostOptions['promptMode'];
   systemPromptOverrides?: CreateLocalRuntimeHostOptions['systemPromptOverrides'];
   surface?: TuiObservabilitySurface;
+  /** `--rate-limit <mode>`: rate-limit (429) behavior for this process only. */
+  rateLimitLaunchOverride?: string;
   /**
    * `--ptc`: new Sessions in this process use PTC regardless of `beta.ptc`.
    * Held in memory only; config.yaml is never rewritten by the flag.
@@ -402,6 +405,15 @@ export async function createTuiRuntime(
           alranTools: effectiveAlranTools,
           ...(options.ptcLaunchOverride ? { ptc: true } : {}),
         },
+        ...(options.rateLimitLaunchOverride
+          ? {
+              rateLimit: {
+                ...config.rateLimit,
+                // The flag is validated against the mode list at the CLI boundary.
+                mode: options.rateLimitLaunchOverride as RateLimitMode,
+              },
+            }
+          : {}),
       };
     },
     configSource: dependencies.configSource,

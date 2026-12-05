@@ -123,6 +123,7 @@ export async function runTuiCli(dependencies: RunTuiCliDependencies = {}): Promi
         tuiMode,
         contextMode,
         ptc,
+        rateLimit,
         lane,
         systemPromptOverrides,
       }) => {
@@ -138,6 +139,7 @@ export async function runTuiCli(dependencies: RunTuiCliDependencies = {}): Promi
           ...(tuiMode ? { tuiMode } : {}),
           ...(contextMode ? { contextMode } : {}),
           ...(ptc ? { ptc: true } : {}),
+          ...(rateLimit ? { rateLimit } : {}),
           ...(lane ? { lane } : {}),
           ...(systemPromptOverrides ? { systemPromptOverrides } : {}),
           ...(resumeDraftAfterLogin ? { resumeDraftAfterLogin: true } : {}),

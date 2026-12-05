@@ -87,6 +87,7 @@
       "packages/config/test/private-config-file.test.ts",
       "packages/config/test/prompt-suggestion-config.test.ts",
       "packages/config/test/ptc-turn.test.ts",
+      "packages/config/test/rate-limit-config.test.ts",
       "packages/config/test/request-media-config.test.ts",
       "packages/config/test/retry-config.test.ts",
       "packages/config/test/web-search-config.test.ts",
@@ -369,7 +370,10 @@
       "packages/tui/test/unit/wsl-attachment-paths.test.ts",
       "test/history-processing.test.ts",
       "test/sqlite-immediate-retry.test.ts",
-      "test/sqlite-message-contention.test.ts"
+      "test/sqlite-message-contention.test.ts",
+      "packages/local-runtime/test/config-rate-limit-update.test.ts",
+      "packages/tui/test/unit/tui/features/settings/rate-limit-picker.test.ts",
+      "packages/tui/test/unit/tui/features/settings/settings-picker-choice.test.ts"
     ],
     "status-contract": [
       "packages/tui/test/unit/tui-build-mode-contract.test.ts"

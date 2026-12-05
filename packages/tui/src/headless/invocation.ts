@@ -46,6 +46,7 @@ export interface RawTuiExecOptions extends RawSystemPromptOptions {
   outputLastMessage?: string;
   diagnosticsDir?: string;
   ptc?: boolean;
+  rateLimit?: string;
 }
 
 export interface ResolvedTuiExecInvocation {
@@ -57,6 +58,8 @@ export interface ResolvedTuiExecInvocation {
   contextMode?: AlranContextMode;
   /** `--ptc`: PTC for a Session this Run creates; config.yaml is unchanged. */
   ptc?: boolean;
+  /** `--rate-limit <mode>`: rate-limit (429) behavior for this Run; config.yaml is unchanged. */
+  rateLimit?: string;
   promptMode?: 'tui' | 'coding' | 'work';
   sessionId?: string;
   continueSession: boolean;
@@ -202,6 +205,7 @@ export async function resolveTuiExecInvocation(
     ...(effort === undefined ? {} : { effort }),
     ...(contextMode === 'lightweight' ? { contextMode } : {}),
     ...(options.ptc === true ? { ptc: true } : {}),
+    ...(options.rateLimit ? { rateLimit: options.rateLimit } : {}),
     ...(options.session?.trim() ? { sessionId: options.session.trim() } : {}),
     continueSession: options.continue === true,
     ...(configPath ? { configPath } : {}),

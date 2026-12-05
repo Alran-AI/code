@@ -1412,3 +1412,154 @@ describe('oversized request retry regression', () => {
     expect(error?.type === "error" ? error.error.errorMessage : undefined).toBe(message);
   });
 });
+
+describe("withLLMRetry rate-limit override (`rateLimit.mode`)", () => {
+  // The general policy below retries a 429 five times; the override narrows or widens only that.
+  const general = {
+    maxRetries: 5,
+    baseDelayMs: 1_000,
+    maxDelayMs: 30_000,
+    maxRetryElapsedMs: 120_000,
+  };
+
+  it("`none` fails a 429 at once, with no retry", async () => {
+    let attempts = 0;
+    const sleep = vi.fn(async () => {});
+    const inner = (async () => {
+      attempts += 1;
+      return errorStream("[Error] 429 Too Many Requests");
+    }) as StreamFn;
+    const wrapped = withLLMRetry(
+      inner,
+      retryOptions({
+        sleep,
+        policy: { ...general, rateLimit: { maxRetries: 0, baseDelayMs: 0, maxDelayMs: 0, maxRetryElapsedMs: 0 } },
+      }),
+    );
+
+    const events = await collectEvents(await wrapped(fakeModel(), CONTEXT, {}));
+
+    expect(attempts).toBe(1);
+    expect(sleep).not.toHaveBeenCalled();
+    expect(events.find((e) => e.type === "error")?.type).toBe("error");
+  });
+
+  it("`once` retries a 429 exactly one more time, then recovers", async () => {
+    let attempts = 0;
+    const sleep = vi.fn(async () => {});
+    const inner = (async () => {
+      attempts += 1;
+      return attempts === 1
+        ? errorStream("[Error] 429 Too Many Requests")
+        : successStream("ok");
+    }) as StreamFn;
+    const wrapped = withLLMRetry(
+      inner,
+      retryOptions({
+        sleep,
+        policy: {
+          ...general,
+          rateLimit: { maxRetries: 1, baseDelayMs: 1_000, maxDelayMs: 30_000, maxRetryElapsedMs: 120_000 },
+        },
+      }),
+    );
+
+    await collectEvents(await wrapped(fakeModel(), CONTEXT, {}));
+
+    expect(attempts).toBe(2);
+    expect(sleep).toHaveBeenCalledTimes(1);
+  });
+
+  it("`once` still gives up after the single retry when the 429 persists", async () => {
+    let attempts = 0;
+    const inner = (async () => {
+      attempts += 1;
+      return errorStream("[Error] 429 Too Many Requests");
+    }) as StreamFn;
+    const wrapped = withLLMRetry(
+      inner,
+      retryOptions({
+        sleep: vi.fn(async () => {}),
+        policy: {
+          ...general,
+          rateLimit: { maxRetries: 1, baseDelayMs: 1_000, maxDelayMs: 30_000, maxRetryElapsedMs: 120_000 },
+        },
+      }),
+    );
+
+    const events = await collectEvents(await wrapped(fakeModel(), CONTEXT, {}));
+
+    expect(attempts).toBe(2);
+    expect(events.find((e) => e.type === "error")?.type).toBe("error");
+  });
+
+  it("`infinite` (bounded) retries a 429 up to its own count, ignoring the general budget", async () => {
+    let attempts = 0;
+    const inner = (async () => {
+      attempts += 1;
+      return errorStream("[Error] 429 Too Many Requests");
+    }) as StreamFn;
+    const wrapped = withLLMRetry(
+      inner,
+      retryOptions({
+        sleep: vi.fn(async () => {}),
+        policy: {
+          ...general,
+          rateLimit: { maxRetries: 3, baseDelayMs: 1_000, maxDelayMs: 30_000, maxRetryElapsedMs: 1_000_000_000 },
+        },
+      }),
+    );
+
+    const events = await collectEvents(await wrapped(fakeModel(), CONTEXT, {}));
+
+    expect(attempts).toBe(4); // initial + 3 retries
+    expect(events.find((e) => e.type === "error")?.type).toBe("error");
+  });
+
+  it("an override can widen a 429 retry beyond a zeroed general budget", async () => {
+    let attempts = 0;
+    const inner = (async () => {
+      attempts += 1;
+      return attempts === 1
+        ? errorStream("[Error] 429 Too Many Requests")
+        : successStream("ok");
+    }) as StreamFn;
+    const wrapped = withLLMRetry(
+      inner,
+      retryOptions({
+        sleep: vi.fn(async () => {}),
+        policy: {
+          ...general,
+          maxRetries: 0,
+          rateLimit: { maxRetries: 1, baseDelayMs: 1_000, maxDelayMs: 30_000, maxRetryElapsedMs: 120_000 },
+        },
+      }),
+    );
+
+    await collectEvents(await wrapped(fakeModel(), CONTEXT, {}));
+
+    expect(attempts).toBe(2);
+  });
+
+  it("leaves non-rate-limited retries governed by the general policy when `none` is set", async () => {
+    let attempts = 0;
+    const inner = (async () => {
+      attempts += 1;
+      return attempts === 1
+        ? errorStream("ECONNRESET")
+        : successStream("ok");
+    }) as StreamFn;
+    const wrapped = withLLMRetry(
+      inner,
+      retryOptions({
+        sleep: vi.fn(async () => {}),
+        policy: { ...general, maxRetries: 1, rateLimit: { maxRetries: 0, baseDelayMs: 0, maxDelayMs: 0, maxRetryElapsedMs: 0 } },
+      }),
+    );
+
+    await collectEvents(await wrapped(fakeModel(), CONTEXT, {}));
+
+    // The network error is not a rate limit, so the general budget still retries it.
+    expect(attempts).toBe(2);
+  });
+});

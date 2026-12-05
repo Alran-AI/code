@@ -375,6 +375,11 @@ const COMMAND_SOURCES: readonly TuiCommandSource[] = [
     category: 'Application',
   },
   {
+    name: 'ratelimit',
+    description: 'Choose what happens after a rate limit (429)',
+    category: 'Application',
+  },
+  {
     name: 'suggestions',
     description: 'Turn next-message suggestions on or off',
     category: 'Application',

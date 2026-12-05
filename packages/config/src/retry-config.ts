@@ -134,6 +134,18 @@ export function parseRetryConfig(raw: unknown): RetryConfigParseResult {
   return { config: { maxRetries, initialDelayMs, maxDelayMs, maxElapsedMs, retryOn }, warnings };
 }
 
+/**
+ * The retry-loop parameters that apply specifically to a rate-limited (429) failure. It only
+ * overrides what a rate limit does: the general `RetryPolicyForRuntime` still governs every other
+ * retryable reason. `maxRetries` may be `Infinity` for an uncapped "keep going" mode.
+ */
+export interface RateLimitRetryPolicy {
+  maxRetries: number;
+  baseDelayMs: number;
+  maxDelayMs: number;
+  maxRetryElapsedMs: number;
+}
+
 /** The shape the retry loop of `@alran/agent-core` takes (`LLMRetryPolicy`), without importing it. */
 export interface RetryPolicyForRuntime {
   maxRetries: number;
@@ -141,6 +153,8 @@ export interface RetryPolicyForRuntime {
   maxDelayMs: number;
   maxRetryElapsedMs: number;
   retryReasons: readonly RetryReason[];
+  /** Present only when `rateLimit.mode` is not `default`; overrides rate-limited retries. */
+  rateLimit?: RateLimitRetryPolicy;
 }
 
 /** The retry loop's policy for a configuration. */
@@ -154,3 +168,5 @@ export function retryPolicyFromConfig(config: RetryConfig | undefined): RetryPol
     retryReasons: effective.retryOn,
   };
 }
+
+

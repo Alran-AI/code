@@ -91,6 +91,8 @@ export interface LocalRuntimeConfig {
   asr?: Partial<AsrConfig>;
   contentReview?: Config['contentReview'];
   review?: Config['review'];
+  /** What happens after a rate limit (429) (`rateLimit:` in config.yaml). */
+  rateLimit?: Partial<Config['rateLimit']>;
   worktreeRefreshBeforeCreate?: boolean;
   /** Read-only projection. Sandbox writes use the dedicated transaction endpoint. */
   sandbox?: Config['sandbox'];
