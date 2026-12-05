@@ -21,6 +21,7 @@
     "packages/browser-core",
     "packages/ci-fix",
     "packages/config",
+    "packages/link",
     "packages/local-runtime",
     "packages/local-runtime-v2",
     "packages/alran-tools-host",
