@@ -93,6 +93,8 @@
       "packages/local-runtime-v2/src/application/agent/attribution-reminder.test.ts",
       "packages/local-runtime-v2/src/application/agent/goal-final-reply.test.ts",
       "packages/local-runtime-v2/src/application/agent/goal-subagent-coordinator.test.ts",
+      "packages/local-runtime-v2/src/application/agent/goal-verifier-file-tools.test.ts",
+      "packages/local-runtime-v2/src/application/agent/goal-verifier-tool-loop.test.ts",
       "packages/local-runtime-v2/src/application/conversation/conversation-application-resume.test.ts",
       "packages/local-runtime-v2/src/application/session/content-timing.test.ts",
       "packages/local-runtime-v2/src/application/session/plugin-agent-capture.test.ts",
