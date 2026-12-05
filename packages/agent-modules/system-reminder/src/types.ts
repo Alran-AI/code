@@ -120,6 +120,17 @@ export interface PeerInfo {
   status?: string;
 }
 
+/** A live Link peer session (another alran session on this machine). */
+export interface LinkPeerInfo {
+  /** Registry display name (disambiguated when names collide). */
+  name: string;
+  /** Last 4 alphanumerics of the session id — also usable with link_send. */
+  shortId: string;
+  state: 'idle' | 'busy';
+  cwd: string;
+  gitBranch?: string | null;
+}
+
 export interface AgentEnv {
   /** The host supplies stable environment facts in the System Prompt. */
   environmentInSystemPrompt?: boolean | undefined;
@@ -400,6 +411,14 @@ export interface SystemReminderInput {
    * `findReminderPolicy` helper in `providers.ts`).
    */
   systemReminders?: ReadonlyArray<ReminderPolicyEntry> | undefined;
+  /**
+   * Live Link peer sessions — other alran sessions on this machine reachable
+   * via the link_list/link_send tools. Populated by the local collector only
+   * when this session itself is Link-enabled (it has a Link registry entry)
+   * and is a root session. Cloud/daemon paths and subagent branches leave it
+   * undefined, so the provider stays silent for them.
+   */
+  linkPeers?: readonly LinkPeerInfo[] | undefined;
 }
 
 // ─── Reminder Policy Entry ─────────────────────────────────────────────────

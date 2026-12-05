@@ -90,6 +90,11 @@ import {
   parseWebSearchConfig,
   type WebSearchConfig,
 } from "./web-search-config.js";
+import {
+  LINK_CONFIG_DEFAULTS,
+  parseLinkConfig,
+  type LinkConfig,
+} from "./link-config.js";
 
 export type { TuiConfig, TuiCustomStatusLineConfig } from "./tui-config.js";
 
@@ -1106,6 +1111,10 @@ export interface Config {
   webSearch: WebSearchConfig;
   /** Non-fatal corrections made while parsing the web search block. */
   webSearchWarnings: readonly string[];
+  /** Inter-session messaging (`link:` in config.yaml). */
+  link: LinkConfig;
+  /** Non-fatal corrections made while parsing the Link block. */
+  linkWarnings: readonly string[];
 }
 
 // --- Modality & Status ---
@@ -1889,6 +1898,8 @@ const DEFAULTS: Omit<
   goalWarnings: [],
   webSearch: { ...WEB_SEARCH_CONFIG_DEFAULTS },
   webSearchWarnings: [],
+  link: { ...LINK_CONFIG_DEFAULTS },
+  linkWarnings: [],
 };
 
 function ensureConfigFile(): void {
@@ -2079,6 +2090,7 @@ export function resolveConfigFromRaw(
   const goalParsed = parseGoalConfig(raw.goal);
   const retryParsed = parseRetryConfig(raw.retry);
   const webSearchParsed = parseWebSearchConfig(raw.webSearch);
+  const linkParsed = parseLinkConfig(raw.link);
   const managedProvider = applyRequiredProviderOverrides(
     {
       provider:
@@ -2251,6 +2263,8 @@ export function resolveConfigFromRaw(
     sandbox: parseSandboxConfig(raw.sandbox),
     webSearch: webSearchParsed.config,
     webSearchWarnings: webSearchParsed.warnings,
+    link: linkParsed.config,
+    linkWarnings: linkParsed.warnings,
   };
 }
 

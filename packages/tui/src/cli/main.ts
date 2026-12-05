@@ -125,6 +125,7 @@ export async function runTuiCli(dependencies: RunTuiCliDependencies = {}): Promi
         ptc,
         lane,
         systemPromptOverrides,
+        linkName,
       }) => {
         const launchTui = dependencies.launchTui ?? defaultLaunchTui;
         await launchTui({
@@ -140,6 +141,7 @@ export async function runTuiCli(dependencies: RunTuiCliDependencies = {}): Promi
           ...(ptc ? { ptc: true } : {}),
           ...(lane ? { lane } : {}),
           ...(systemPromptOverrides ? { systemPromptOverrides } : {}),
+          ...(linkName ? { linkName } : {}),
           ...(resumeDraftAfterLogin ? { resumeDraftAfterLogin: true } : {}),
         });
         completedCommandExitMode = 'force';

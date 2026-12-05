@@ -279,6 +279,15 @@ const COMMAND_SOURCES: readonly TuiCommandSource[] = [
     runAvailability: 'idle',
   },
   {
+    name: 'link',
+    description:
+      'Inter-session messaging: list peers, send a message, review held messages, set name or inbound policy',
+    category: 'Session',
+    discoverability: 'primary',
+    visibleWhen: (context) => context.hasSession,
+    argumentHint: '[list|send <session> <text>|held|approve <id>|deny <id>|name <name>|inbound <policy>|log]',
+  },
+  {
     name: 'archive',
     description: 'Archive the active session',
     category: 'Session',

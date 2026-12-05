@@ -100,6 +100,7 @@ export async function runTuiExecCommand(
         ...(invocation.sessionId ? { sessionId: invocation.sessionId } : {}),
         continueSession: invocation.continueSession,
         permission: invocation.permission,
+        ...(invocation.linkName ? { linkName: invocation.linkName } : {}),
         ...(invocation.diagnosticsDir ? { diagnosticsDir: invocation.diagnosticsDir } : {}),
         ...(invocation.timeoutMs !== undefined ? { timeoutMs: invocation.timeoutMs } : {}),
         ...(invocation.maxSteps !== undefined ? { maxSteps: invocation.maxSteps } : {}),

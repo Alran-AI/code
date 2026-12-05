@@ -20,6 +20,7 @@
     "@alran/context-manager": "workspace:^",
     "@alran/cron": "workspace:^",
     "@alran/goal": "workspace:^",
+    "@alran/link": "workspace:^",
     "@alran/mcp": "workspace:^",
     "@alran/permission": "workspace:^",
     "@alran/protocol": "workspace:*",

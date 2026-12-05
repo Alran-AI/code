@@ -12,6 +12,11 @@ export {
 } from './web-search-config.js';
 export type { WebSearchConfig, WebSearchConfigParseResult } from './web-search-config.js';
 export {
+  LINK_CONFIG_DEFAULTS,
+  parseLinkConfig,
+} from './link-config.js';
+export type { LinkConfig, LinkInboundPolicy } from './link-config.js';
+export {
   parsePromptSuggestionRemotePolicy,
   resolvePromptSuggestionEnabled,
   withEffectivePromptSuggestion,

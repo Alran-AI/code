@@ -98,6 +98,7 @@ export interface TuiCommandFlowOptions {
   >;
   readonly updateFlow: TuiUpdateFlow;
   readonly goalFlow?: Pick<TuiGoalFlow, 'execute' | 'resumeBlocked'>;
+  readonly linkFlow?: { handle(args: string): Promise<void> };
   readonly planModeFlow?: TuiPlanModeFlow;
   readonly permissionModeFlow?: TuiPermissionModeFlow;
   /**
@@ -1155,6 +1156,13 @@ export class TuiCommandFlow {
           return 'retained';
         }
         return this.options.goalFlow.execute(args);
+      },
+      link: async ({ args }) => {
+        if (!this.options.linkFlow) {
+          this.options.append('Link is unavailable in this host.', 'warning');
+          return;
+        }
+        await this.options.linkFlow.handle(args ?? '');
       },
       plan: async ({ args }) => {
         const action = args.trim().toLocaleLowerCase();

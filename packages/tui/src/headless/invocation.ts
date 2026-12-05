@@ -46,6 +46,7 @@ export interface RawTuiExecOptions extends RawSystemPromptOptions {
   outputLastMessage?: string;
   diagnosticsDir?: string;
   ptc?: boolean;
+  linkName?: string;
 }
 
 export interface ResolvedTuiExecInvocation {
@@ -70,6 +71,8 @@ export interface ResolvedTuiExecInvocation {
   reviewRequest?: { readonly scope: 'local_changes' };
   diagnosticsDir?: string;
   systemPromptOverrides?: SystemPromptOverrides;
+  /** Link display name for this run (--link-name); overrides config. */
+  linkName?: string;
 }
 
 const MIME_BY_EXTENSION: Readonly<Record<string, string>> = {
@@ -213,6 +216,7 @@ export async function resolveTuiExecInvocation(
     ...(outputLastMessagePath === undefined ? {} : { outputLastMessagePath }),
     ...(diagnosticsDir === undefined ? {} : { diagnosticsDir }),
     ...(systemPromptOverrides ? { systemPromptOverrides } : {}),
+    ...(options.linkName?.trim() ? { linkName: options.linkName.trim() } : {}),
   };
 }
 
