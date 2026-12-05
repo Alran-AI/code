@@ -82,6 +82,13 @@ paths = ['''(^|/)packages/local-runtime/assets/skills/lark-tools/cli-skills/lark
 regexTarget = "match"
 regexes = ['''^page_token": "YhljsPiGfUgnVAg9urvRFd-BvSqRLxxxx"$''']
 
+[[rules.allowlists]]
+description = "Fake 12-char hex token in the Link redaction unit test, including the historical commit that introduced the file"
+condition = "AND"
+paths = ['''(^|/)packages/link/test/unit/redact\.test\.ts$''']
+regexTarget = "match"
+regexes = ['''^token: abcdef123456'$''']
+
 # Fake Stripe-style tokens in the CI Fixer tests (61e0c19), used to check that
 # secrets are masked before a prompt or a log line. They are 12 characters of
 # lowercase letters and digits; a live key is longer and mixes cases.
@@ -96,3 +103,19 @@ paths = [
   '''(^|/)packages/ci-fix/test/unit/logs\.test\.ts$''',
 ]
 regexes = ['''^sk_live_[a-z0-9]{12}$''']
+
+# Synthetic GitHub-PAT-shaped fixture in the Link redaction unit test, kept
+# secret-looking on purpose because the test verifies secret redaction. The
+# 40-character form only exists in the historical commit that introduced the
+# file; the current tree carries a shortened 32-character form that no rule
+# matches. The allowlist regex is a character class (not the literal fixture)
+# so this config file itself stays free of secret-looking strings.
+[[rules]]
+id = "github-pat"
+
+[[rules.allowlists]]
+description = "Fake ghp_ test fixture in the Link redaction unit test"
+condition = "AND"
+paths = ['''(^|/)packages/link/test/unit/redact\.test\.ts$''']
+regexTarget = "match"
+regexes = ['''^ghp_[a-z]{26}[0-9]{10}$''']
