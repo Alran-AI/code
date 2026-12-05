@@ -17,6 +17,7 @@ import {
   buildAgentContextBlock,
   buildSlimAgentContextBlock,
   buildPeersUpdateBlock,
+  buildLinkPeersBlock,
   buildCliSunsetMemoryNoticeBlock,
   buildMemorySkillReminder,
   buildProactiveMemoryBlock,
@@ -204,6 +205,47 @@ export const peersUpdateProvider: ReminderProviderFn = (input) => {
   if (!input.peersChanged || !input.env?.peers?.length) return undefined;
   return buildPeersUpdateBlock(input.env.peers);
 };
+
+/**
+ * Inject <link-peers> with the live Link peer list so an agent can
+ * spontaneously coordinate with other sessions on this machine without the
+ * user having to name them.
+ *
+ * Schedule: turn 1 and whenever the peer MEMBERSHIP (name + short id)
+ * changes. Peer state (idle/busy) is rendered at injection time but does not
+ * drive re-injection, so busy/idle flapping does not spam the context.
+ *
+ * Silent when `linkPeers` is undefined/empty — cloud/daemon paths, subagent
+ * branches, and Link-off sessions never get the block.
+ */
+export const linkPeersProvider: ReminderProviderFn = (input) => {
+  const peers = input.linkPeers;
+  if (!peers || peers.length === 0) return undefined;
+
+  const sessionId = input.env?.sessionId ?? 'unknown';
+  const hash = djb2Hash(peers.map((p) => `${p.name}:${p.shortId}`).join('|'));
+  const state = linkPeersState.get(sessionId);
+  const turn = input.turnCount ?? 0;
+  const firstTurn = turn <= 1 || !state;
+  const membershipChanged = !!state && state.hash !== hash;
+  if (!firstTurn && !membershipChanged) return undefined;
+
+  linkPeersState.set(sessionId, { hash });
+  boundMap(linkPeersState);
+  return buildLinkPeersBlock(peers);
+};
+
+interface LinkPeersState {
+  /** djb2 hash of the `name:shortId` membership at last injection. */
+  hash: number;
+}
+
+const linkPeersState = new Map<string, LinkPeersState>();
+
+/** Test helper — clear link-peers state across all sessions. */
+export function _resetLinkPeersStateForTests(): void {
+  linkPeersState.clear();
+}
 
 /**
  * Inject <active-plan-reminder> for orchestrators who own one or more active
@@ -825,6 +867,7 @@ export function createDefaultRegistry(formatLocalDateTime: DateFormatter): Syste
     new SystemReminderRegistry()
       .append('agentContextProvider', agentContextProvider)
       .append('peersUpdateProvider', peersUpdateProvider)
+      .append('linkPeersProvider', linkPeersProvider)
       .append('activePlanReminderProvider', activePlanReminderProvider)
       .append('memorySkillReminderProvider', memorySkillReminderProvider)
       .append('proactiveMemoryProvider', proactiveMemoryProvider)

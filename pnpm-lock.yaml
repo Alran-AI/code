@@ -629,6 +629,9 @@ importers:
       '@alran/goal':
         specifier: workspace:^
         version: link:../agent-modules/goal
+      '@alran/link':
+        specifier: workspace:^
+        version: link:../link
       '@alran/mcp':
         specifier: workspace:^
         version: link:../agent-modules/mcp

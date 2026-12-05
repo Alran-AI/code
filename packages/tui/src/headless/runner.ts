@@ -237,6 +237,10 @@ export async function runTuiExec(
             permissionMode: policy,
             // 'full' means the session acts without per-action consent.
             permissionClass: policy === "full" ? "bypass" : "asks",
+            // One-shot exec runs do not wake every peer about their arrival;
+            // interactive TUI sessions do (that is how spontaneous
+            // coordination starts from either side).
+            sendJoinNotices: false,
           });
           await linkHost.bindSession(session.sessionId);
         }

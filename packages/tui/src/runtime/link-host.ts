@@ -19,6 +19,7 @@ import {
   LinkRegistry,
   LinkServer,
   LoopGuard,
+  buildPeerJoinNoticeText,
   disambiguateName,
   formatPeerList,
   generateLinkName,
@@ -50,11 +51,13 @@ export interface TuiLinkHostOptions {
   readonly dataDir: string;
   /** Steer-capable runtime; inbound messages become `source: 'link'` steers. */
   readonly runtime: TuiLinkSteerPort;
-  /** `link:` config block (enabled, name, inbound). */
+  /** `link:` config block (enabled, name, inbound, peerJoinNotice). */
   readonly linkConfig: {
     readonly enabled: boolean;
     readonly name?: string;
     readonly inbound?: InboundPolicy;
+    /** Tell live peers about this session on first registration. Default true. */
+    readonly peerJoinNotice?: boolean;
   };
   cwd?: string;
   gitBranch?: string | null;
@@ -67,6 +70,12 @@ export interface TuiLinkHostOptions {
    * more.
    */
   readonly permissionClass?: 'asks' | 'bypass';
+  /**
+   * Send a join notice to live peers when the session first registers.
+   * Default true for interactive sessions; one-shot exec runs pass false so
+   * a short-lived `alran send` does not wake every peer.
+   */
+  readonly sendJoinNotices?: boolean;
 }
 
 function newToken(): string {
@@ -205,6 +214,18 @@ export class TuiLinkHost {
     this.registry.writeEntry(next);
     this.entry = next;
 
+    // First registration: let live peers know a new session joined, so
+    // coordination can start from either side without the user telling
+    // anyone to look. Best effort — on failure the peers still find out via
+    // the <link-peers> block on their next turn.
+    if (
+      !existing &&
+      this.opts.sendJoinNotices !== false &&
+      this.opts.linkConfig.peerJoinNotice !== false
+    ) {
+      void this.sendJoinNotices(next);
+    }
+
     this.server = new LinkServer({
       entry: () => this.currentEntry(),
       registry: this.registry,
@@ -270,6 +291,48 @@ export class TuiLinkHost {
       state: (this.knownBusy ? 'busy' : 'idle') as 'idle' | 'busy',
       updatedAt: Date.now(),
     };
+  }
+
+  /**
+   * Tell every live peer that this session joined. One short message each;
+   * the text explicitly caps the expected response so the loop guard stays
+   * the safety net, not the normal path. Failures are fine by design.
+   */
+  private async sendJoinNotices(entry: LinkSessionEntry): Promise<void> {
+    let peers: LinkSessionEntry[];
+    try {
+      peers = this.registry
+        .list()
+        .filter(
+          (e) =>
+            e.sessionId !== entry.sessionId && e.kind === 'session' && !this.registry.isStale(e),
+        );
+    } catch {
+      return;
+    }
+    const text = buildPeerJoinNoticeText(entry);
+    for (const peer of peers) {
+      try {
+        const result = await sendToSession({
+          registry: this.registry,
+          targetQuery: peer.sessionId,
+          sender: entry,
+          text,
+          timeoutMs: 3000,
+        });
+        this.logger.append({
+          kind: 'message',
+          from: entry.sessionId,
+          fromName: entry.displayName,
+          to: peer.sessionId,
+          toName: peer.displayName,
+          outcome: result.outcome,
+          text,
+        });
+      } catch {
+        // best effort; the peer still sees the new session in its own block
+      }
+    }
   }
 
   private currentEntry(): LinkSessionEntry {

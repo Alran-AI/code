@@ -113,6 +113,8 @@ without a real socket.
   therefore always from connection + registry, never from message fields.
 - `client.ts` — connect, authenticate, `send` with result, transient
   sender registration for the `alran send` CLI (kind `cli`, never a user).
+- `peers.ts` — peer snapshot for the `<link-peers>` system-reminder block
+  and the one-line join notice text.
 - `log.ts` — append-only redacted JSONL at
   `<dataDir>/v2/link/messages.jsonl` (0600); every message gets a row:
   time, sender, receiver, outcome, redacted text. `alran link log` reads it.
@@ -174,6 +176,32 @@ so a different transport can be added per OS.
   for user approval), `refused` (policy), or `unreachable` (dead pid / no
   socket). Never "sent" without one of those.
 
+### Spontaneous coordination (no user prompt needed)
+
+Link sessions find and talk to each other without the user telling them to:
+
+- **`<link-peers>` system-reminder block.** Every root/main session that has
+  a registry entry gets the current peer list in its system reminders,
+  injected on turn 1 and whenever the peer membership changes (not on
+  idle/busy flapping). The block tells the model it may contact peers
+  proactively when its task may depend on their work, with the same
+  untrusted-content caveats as delivered messages.
+- **Join notice.** When a TUI session registers for the first time, it sends
+  every live peer one short message ("new session `<name>` joined, workdir
+  `…`, branch `…`; contact it proactively if useful; keep any response to a
+  single short message"). This is what lets an *existing* peer act first —
+  e.g. the backend agent can greet the just-started frontend agent.
+  One-shot exec runs (`alran send`) do not send join notices. The peer's
+  own inbound policy still applies (an `ignore`/`hold` policy can keep it
+  quiet). The loop guard remains the last line of defense if a model
+  responds anyway.
+- **Tool nudge.** The `link_list`/`link_send` descriptions explicitly say to
+  use them proactively instead of waiting for the user.
+
+Cost: a join notice starts one short turn in each live peer, and the block
+reappears only on membership changes. Disable per config with
+`link.peerJoinNotice: false` (or `ALRAN_LINK_OFF=1` for everything).
+
 ### Config (`config.yaml`)
 
 ```yaml
@@ -182,6 +210,7 @@ link:
   name: my-agent                    # optional display name for this session
   inbound: accept                   # accept | hold | refuse; unset → table
   idleNoticeAfterMinutes: 12        # one-shot notice for unread held messages
+  peerJoinNotice: true              # default: true; notify live peers on join
 ```
 
 Invalid values are non-fatal warnings (same pattern as `retry:`). The

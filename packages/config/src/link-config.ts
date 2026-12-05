@@ -7,6 +7,7 @@
  *   name: my-agent              # optional display name for this session
  *   inbound: accept             # accept | hold | refuse — default by session kind
  *   idleNoticeAfterMinutes: 12  # one-shot notice if a held message was never read
+ *   peerJoinNotice: true        # default: true; notify live peers when this session joins
  * ```
  */
 
@@ -21,6 +22,13 @@ export interface LinkConfig {
   inbound?: LinkInboundPolicy;
   /** Minutes of inactivity after which held messages get a one-shot notice. */
   idleNoticeAfterMinutes?: number;
+  /**
+   * When this session first registers, tell the already-live peers about it
+   * (one short message each) so spontaneous peer-to-peer coordination does
+   * not depend on the user telling anyone to look around. Default true;
+   * set false to stay quiet on join.
+   */
+  peerJoinNotice?: boolean;
 }
 
 export const LINK_CONFIG_DEFAULTS: LinkConfig = {
@@ -82,6 +90,12 @@ export function parseLinkConfig(raw: unknown): LinkConfigParseResult {
     } else {
       warnings.push('link.idleNoticeAfterMinutes must be a positive number; using default (12)');
     }
+  }
+
+  if (rec.peerJoinNotice !== undefined && typeof rec.peerJoinNotice !== 'boolean') {
+    warnings.push('link.peerJoinNotice must be a boolean; using default (true)');
+  } else if (typeof rec.peerJoinNotice === 'boolean') {
+    config.peerJoinNotice = rec.peerJoinNotice;
   }
 
   return { config, warnings };

@@ -41,6 +41,7 @@ export {
   // Individual providers (re-exported for test harnesses)
   agentContextProvider,
   peersUpdateProvider,
+  linkPeersProvider,
   activePlanReminderProvider,
   memorySkillReminderProvider,
   proactiveMemoryProvider,
@@ -71,6 +72,7 @@ export {
   // Test helpers (intentionally underscored)
   _resetColdStartCooldownForTests,
   _resetMemorySkillReminderStateForTests,
+  _resetLinkPeersStateForTests,
   _resetAsyncAuditStateForTests,
   _resetMediaOutputStateForTests,
   _resetSecretEnvReminderStateForTests,
@@ -102,6 +104,7 @@ export {
   buildAgentContextBlock,
   buildSlimAgentContextBlock,
   buildPeersUpdateBlock,
+  buildLinkPeersBlock,
   buildActivePlanReminderBlock,
   buildPersonaMissingBlock,
   buildBootstrapBlock,
@@ -132,6 +135,7 @@ export type {
   SkillEntry,
   AgentEnv,
   PeerInfo,
+  LinkPeerInfo,
   AgentIdentity,
   ActivePlanSummary,
   MemoryDirSnapshot,

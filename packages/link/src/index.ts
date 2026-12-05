@@ -12,6 +12,7 @@ export * from './names.js';
 export * from './policy.js';
 export * from './limits.js';
 export * from './loop-guard.js';
+export * from './peers.js';
 export * from './redact.js';
 export * from './protocol.js';
 export * from './registry.js';
