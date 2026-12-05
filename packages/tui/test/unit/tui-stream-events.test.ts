@@ -220,7 +220,7 @@ describe("Alran Code stream event projection", () => {
       new TranscriptView(transcript).render(100).join('\n'),
     );
     expect(rendered).toContain('Code failed · Scan the repo · 2 calls · 1 interrupted');
-    expect(rendered).toContain('⊘ Reading src/b.ts · interrupted');
+    expect(rendered).toContain('Reading src/b.ts · interrupted');
     expect(rendered).not.toContain('Read 2 files');
   });
 

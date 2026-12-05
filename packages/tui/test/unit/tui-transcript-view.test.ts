@@ -416,7 +416,7 @@ describe('TranscriptView', () => {
       }),
     ]);
 
-    expect(view.render(60).join('\n')).toContain(`└ Completed in ${expected}`);
+    expect(view.render(60).join('\n')).toContain(`  Completed in ${expected}`);
   });
 
   it('distinguishes an interrupted Run from a completed response', () => {
@@ -431,16 +431,16 @@ describe('TranscriptView', () => {
       }),
     ]);
 
-    expect(view.render(60).join('\n')).toContain('└ Interrupted after 1s');
+    expect(view.render(60).join('\n')).toContain('  Interrupted after 1s');
   });
 
   it.each([
-    ['running', 'Compacting context', '•'],
-    ['succeeded', 'Context compacted', '•'],
-    ['failed', 'Context compaction failed', '×'],
+    ['running', 'Compacting context'],
+    ['succeeded', 'Context compacted'],
+    ['failed', 'Context compaction failed'],
   ] as const)(
     'renders Runtime-owned compaction %s as a title-only state row',
-    (status, title, marker) => {
+    (status, title) => {
       const view = new TranscriptView(() => [
         createTranscriptCell({
           id: 'compaction-1',
@@ -453,8 +453,7 @@ describe('TranscriptView', () => {
       ]);
 
       const rendered = view.render(60).join('\n');
-      expect(rendered).toContain(marker);
-      expect(rendered).toContain(title);
+      expect(rendered).toContain(`  ${title}`);
       expect(rendered).not.toContain('summary must stay hidden');
     },
   );
@@ -472,7 +471,7 @@ describe('TranscriptView', () => {
       }),
     ]);
 
-    expect(view.render(60).join('\n')).toContain('• Context compacted · 14.2k → 5.1k tokens');
+    expect(view.render(60).join('\n')).toContain('  Context compacted · 14.2k → 5.1k tokens');
   });
 
   it('reuses an unchanged transcript frame and invalidates it when a cell changes', () => {
@@ -1038,7 +1037,7 @@ describe('TranscriptView', () => {
     expect(stripVTControlCharacters(view.render(72).join('\n'))).toContain('issue-123');
   });
 
-  it('keeps failed Web Tool errors hidden until detailed mode is requested', () => {
+  it('renders a failed Web Tool as one red line with its cause', () => {
     const view = new TranscriptView(() => [
       createTranscriptCell({
         id: 'web-fetch-failed',
@@ -1051,9 +1050,8 @@ describe('TranscriptView', () => {
       }),
     ]);
 
-    const compact = stripVTControlCharacters(view.render(72).join('\n'));
-    expect(compact).toContain('WebFetch failed (https://example.com/missing)');
-    expect(compact).not.toContain('HTTP 404 response body');
+    const compact = stripVTControlCharacters(view.render(120).join('\n'));
+    expect(compact).toContain('✕ WebFetch failed (https://example.com/missing) · HTTP 404 response body');
 
     view.toggleDetailMode();
     expect(stripVTControlCharacters(view.render(72).join('\n'))).toContain(
@@ -1262,7 +1260,7 @@ describe('TranscriptView', () => {
     expect(rendered).not.toContain('YOU');
     expect(rendered).not.toContain('Thinking');
     expect(rendered).not.toContain('Reading the repository');
-    expect(rendered).toContain('└ • Reading (README.md)');
+    expect(rendered).toContain('  Reading (README.md)');
     expect(rendered).toContain('I found one result.');
     expect(rendered).toContain('× Error  provider unavailable');
   });
@@ -1384,7 +1382,7 @@ describe('TranscriptView', () => {
     const lines = view.render(40);
     const rendered = lines.join('\n');
 
-    expect(rendered).toContain('└ • Ran  pnpm test · 4 output lines');
+    expect(rendered).toContain('  Ran  pnpm test · 4 output lines');
     expect(rendered).toContain('$ pnpm test');
     expect(rendered).toContain('114 tests passed');
     expect(rendered).toContain('1 line hidden');
@@ -1480,13 +1478,13 @@ describe('TranscriptView', () => {
 
     const compact = view.render(80).map(stripVTControlCharacters);
 
-    expect(compact).toEqual(["└ • Ran  git commit -q -F - <<'EOF'… · no output"]);
+    expect(compact).toEqual(["  Ran  git commit -q -F - <<'EOF'… · no output"]);
     expect(compact.join('\n')).not.toContain('fix(tui): keep execution rows aligned');
 
     view.toggleDetailMode();
     const detailed = view.render(80).map(stripVTControlCharacters);
 
-    expect(detailed[0]).toBe("└ • Ran  git commit -q -F - <<'EOF'… · no output");
+    expect(detailed[0]).toBe("  Ran  git commit -q -F - <<'EOF'… · no output");
     expect(detailed[1]).toBe("    $ git commit -q -F - <<'EOF'");
     expect(detailed[2]).toBe('      fix(tui): keep execution rows aligned');
   });
@@ -1506,7 +1504,7 @@ describe('TranscriptView', () => {
 
     const rendered = view.render(80).map(stripVTControlCharacters);
 
-    expect(rendered[0]).toBe('└ • Ran  git merge origin/preview_train · 2 output lines');
+    expect(rendered[0]).toBe('  Ran  git merge origin/preview_train · 2 output lines');
   });
 
   it('syntax-highlights executable commands on the collapsed shell row', () => {
@@ -1532,7 +1530,7 @@ describe('TranscriptView', () => {
       const rendered = view.render(140)[0] ?? '';
       const ansi = createTuiChalk({ colorLevel: 3 });
 
-      expect(stripVTControlCharacters(rendered)).toBe(`└ • Ran  ${command} · 2 output lines`);
+      expect(stripVTControlCharacters(rendered)).toBe(`  Ran  ${command} · 2 output lines`);
       expect(rendered).toContain(ansi.bold.hex(tuiColors.accent)('ls'));
       expect(rendered).toContain(ansi.bold.hex(tuiColors.accent)('echo'));
     } finally {
@@ -1565,7 +1563,7 @@ describe('TranscriptView', () => {
         const rendered = view.render(120);
         const ansi = createTuiChalk({ colorLevel: 3 });
         expect(stripVTControlCharacters(rendered[0]!)).toBe(
-          `└ • Ran  ${description} · 2 output lines`,
+          `  Ran  ${description} · 2 output lines`,
         );
         expect(rendered[0]).toContain(ansi.hex(tuiColors.text)(description));
         expect(rendered[0]).not.toContain(
@@ -1615,7 +1613,7 @@ describe('TranscriptView', () => {
 
     const compact = view.render(80).map(stripVTControlCharacters);
 
-    expect(compact[0]).toBe('└ × Search failed (compact",)');
+    expect(compact[0]).toBe('  ✕ Search failed (compact",) · No matches found');
     expect(compact[0]).not.toContain('\n');
   });
 
@@ -1635,7 +1633,7 @@ describe('TranscriptView', () => {
 
     const compact = view.render(100).map(stripVTControlCharacters);
 
-    expect(compact[0]).toBe('└ × Invalid search pattern ((?:fork: async|fork(input))');
+    expect(compact[0]).toBe('  ✕ Invalid search pattern ((?:fork: async|fork(input)) · Invalid search pattern: unclosed group.');
   });
 
   it('keeps thinking out of the transcript in every display mode', () => {
@@ -1881,12 +1879,11 @@ describe('TranscriptView', () => {
 
     // Reads and the running shell command share one wave row; the reads keep
     // their own part with failure and attempt counts.
-    expect(compact).toContain('Reading 3 files · 1 failed · 4 calls · Running 1 command');
+    expect(compact).toContain('Reading 2 files · 3 calls · Running 1 command');
     expect(compact).not.toContain('src/app.ts');
     expect(compact).not.toContain('src/runtime.ts');
-    expect(compact).not.toContain('src/missing.ts');
+    expect(compact).toContain('✕ Read failed (src/missing.ts)');
     expect(compact).not.toContain('pnpm test');
-    expect(compact).toContain('└ •');
 
     view.toggleDetailMode();
     const detailed = view.render(64).join('\n');
@@ -2412,8 +2409,8 @@ describe('TranscriptView PTC programs', () => {
     expect(rendered).toContain('… 2 earlier calls');
     expect(rendered).not.toContain('src/file-1.ts');
     expect(rendered).not.toContain('src/file-2.ts');
-    expect(rendered).toContain('× Read src/file-3.ts · ENOENT: missing file-3');
-    expect(rendered).toContain('✓ Read src/file-4.ts');
+    expect(rendered).toContain('✕ Read src/file-3.ts · ENOENT: missing file-3');
+    expect(rendered).toContain('Read src/file-4.ts');
     expect(rendered).toContain('… Reading src/file-5.ts');
     expect(rendered).not.toContain('Read (src/file-');
     expect(rendered).not.toContain('"code"');
@@ -2433,7 +2430,7 @@ describe('TranscriptView PTC programs', () => {
     const rendered = plain(view);
 
     expect(rendered).toContain('Ran code · Count TypeScript files · 3 calls · 1 failed · 2.5s');
-    expect(rendered).toContain('× Read src/file-2.ts · ENOENT: missing file-2');
+    expect(rendered).toContain('✕ Read src/file-2.ts · ENOENT: missing file-2');
     expect(rendered).not.toContain('src/file-1.ts');
     expect(rendered).not.toContain('src/file-3.ts');
     expect(rendered).toContain('line 3');
@@ -2508,7 +2505,7 @@ describe('TranscriptView PTC programs', () => {
 
     expect(rendered).not.toMatch(/Read(ing)? \d+ files/u);
     expect(rendered).toContain('Read (README.md)');
-    expect(rendered).toContain('✓ Read src/file-1.ts');
+    expect(rendered).toContain('Read src/file-1.ts');
     expect(rendered).toContain('… Reading src/file-2.ts');
     expect(rendered.indexOf('src/file-2.ts')).toBeLessThan(rendered.indexOf('README.md'));
   });
@@ -2543,11 +2540,11 @@ describe('TranscriptView PTC programs', () => {
     expect(liveRendered).toContain(
       'Code interrupted · Count TypeScript files · 2 calls · 1 interrupted',
     );
-    expect(liveRendered).toContain('⊘ Reading src/file-2.ts · interrupted');
+    expect(liveRendered).toContain('Reading src/file-2.ts · interrupted');
     expect(historyRendered).toContain(
       'Code failed · Count TypeScript files · 2 calls · 1 interrupted',
     );
-    expect(historyRendered).toContain('⊘ Reading src/file-2.ts · interrupted');
+    expect(historyRendered).toContain('Reading src/file-2.ts · interrupted');
     expect(historyRendered).not.toContain('… Reading src/file-2.ts');
   });
 
@@ -2584,7 +2581,7 @@ describe('TranscriptView PTC programs', () => {
     expect(plain(view)).toContain('… Reading src/file-1.ts');
     store.upsert({ id: 'tool:turn-1:child-1', status: 'succeeded' });
 
-    expect(plain(view)).toContain('✓ Read src/file-1.ts');
+    expect(plain(view)).toContain('Read src/file-1.ts');
   });
 
   it('keeps the program of visible children when a long turn is folded', () => {
@@ -2625,7 +2622,7 @@ describe('TranscriptView PTC programs', () => {
 
       expect(plain(full)).toContain('Ran code · Count TypeScript files · 8 calls · 1 failed');
       expect(rendered).toContain('Ran code · Count TypeScript files · 8 calls · 1 failed');
-      expect(rendered).toContain('× Read src/file-1.ts');
+      expect(rendered).toContain('✕ Read src/file-1.ts');
       expect(rendered).not.toContain('Read (src/file-');
     },
   );
@@ -2641,7 +2638,7 @@ describe('TranscriptView PTC programs', () => {
     const rendered = plain(view);
 
     expect(rendered).toContain('8 calls · 1 interrupted');
-    expect(rendered).toContain('⊘ Reading src/file-2.ts');
+    expect(rendered).toContain('Reading src/file-2.ts');
   });
 
   it('never trims scrollback between a program and a child that sits after other rows', () => {
@@ -2705,7 +2702,7 @@ describe('TranscriptView PTC programs', () => {
     }
 
     expect(frames.some((frame) => !frame.includes('go'))).toBe(true);
-    // An orphaned child would render as its own top-level row: `└ • Read (src/late.ts)`.
+    // An orphaned child would render as its own top-level row: `  Read (src/late.ts)`.
     for (const frame of frames) expect(frame).not.toMatch(/^[├└] \S+ Read \(?src\/late\.ts/mu);
   });
 
@@ -2717,5 +2714,77 @@ describe('TranscriptView PTC programs', () => {
     view.toggleDetailMode();
 
     expect(plain(view)).toMatch(/… \d+ earlier calls folded/u);
+  });
+});
+
+describe('calm transcript format', () => {
+  const waveCells = () => [
+    createTranscriptCell({
+      id: 'c1',
+      kind: 'tool',
+      status: 'succeeded',
+      title: 'read',
+      content: JSON.stringify({ path: 'src/a.ts' }),
+      createdAtMs: 1,
+      turnId: 't1',
+    }),
+    createTranscriptCell({
+      id: 'c2',
+      kind: 'tool',
+      status: 'failed',
+      title: 'read',
+      content: JSON.stringify({ path: 'src/b.ts' }),
+      detail: 'Error: ENOENT: no such file or directory, open /very/long/path/src/b.ts',
+      createdAtMs: 2,
+      turnId: 't1',
+    }),
+    createTranscriptCell({
+      id: 'c3',
+      kind: 'tool',
+      status: 'running',
+      title: 'bash',
+      content: 'npm test',
+      createdAtMs: 3,
+      turnId: 't1',
+    }),
+  ];
+
+  const render = (width: number) =>
+    stripVTControlCharacters(new TranscriptView(() => waveCells()).render(width).join('\n'));
+
+  it('shows a muted wave summary plus one red failed line at 80 and 140 columns', () => {
+    for (const width of [80, 140] as const) {
+      const lines = render(width).split('\n');
+      expect(lines[0]).toBe('  Read 1 file · Running 1 command');
+      expect(lines[1]?.startsWith('  ✕ Read failed (src/b.ts) · Error: ENOENT')).toBe(true);
+      expect(lines[2]).toBeUndefined();
+      expect(lines.join('\n')).not.toMatch(/└|├|│|✓/u);
+    }
+  });
+
+  it('keeps the failed line stable across resizes', () => {
+    const narrow = render(80).split('\n');
+    const wide = render(140).split('\n');
+    expect(narrow[0]).toBe(wide[0]);
+    expect(narrow[1]?.endsWith('…')).toBe(true);
+    expect(wide[1]).toBe(
+      '  ✕ Read failed (src/b.ts) · Error: ENOENT: no such file or directory, open /very/long/path/src/b.ts',
+    );
+  });
+
+  it('renders plain text when color is disabled (NO_COLOR)', () => {
+    const originalCapabilities = getCapabilities();
+    const originalTheme = getTuiThemeSnapshot();
+    const palette =
+      originalTheme.appearance === 'light' ? ALRAN_CODE_LIGHT_THEME : ALRAN_CODE_DARK_THEME;
+    // NO_COLOR resolves to color level 0 in the terminal capabilities.
+    setCapabilities({ ...originalCapabilities, colorLevel: 0 });
+    applyTuiRenderTheme(palette, 0);
+    try {
+      expect(new TranscriptView(() => waveCells()).render(80).join('\n')).not.toContain('[');
+    } finally {
+      setCapabilities(originalCapabilities);
+      applyTuiRenderTheme(palette, originalTheme.colorLevel);
+    }
   });
 });
