@@ -27,6 +27,7 @@ const LOCAL_CONFIG_MUTABLE_FIELDS = new Set([
   'review',
   'worktreeRefreshBeforeCreate',
   'agents',
+  'rateLimit',
 ]);
 
 const LOCAL_CONFIG_DOTTED_MUTABLE_ROOTS = new Set([
@@ -335,6 +336,7 @@ function applyLocalConfigUpdate(raw: Record<string, unknown>, body: Record<strin
     if (Object.prototype.hasOwnProperty.call(body, 'put')) {
       if (
         field === 'review.mode' ||
+        field === 'rateLimit.mode' ||
         field === 'permission.nativeDelete' ||
         field === 'worktreeRefreshBeforeCreate' ||
         field === 'promptSuggestion.enabled'
@@ -384,7 +386,11 @@ function assertMutableConfigField(field: string): void {
     parts.some((part) => !part || DANGEROUS_CONFIG_PATH_SEGMENTS.has(part)) ||
     !LOCAL_CONFIG_MUTABLE_FIELDS.has(root) ||
     (children.length > 0 &&
-      (root === 'review' ? field !== 'review.mode' : !LOCAL_CONFIG_DOTTED_MUTABLE_ROOTS.has(root)))
+      (root === 'review'
+        ? field !== 'review.mode'
+        : root === 'rateLimit'
+          ? field !== 'rateLimit.mode'
+          : !LOCAL_CONFIG_DOTTED_MUTABLE_ROOTS.has(root)))
   ) {
     throw new LocalConfigValidationError(`Local runtime cannot update config field "${field}"`);
   }
@@ -429,6 +435,15 @@ function validateLocalConfigValue(field: string, value: unknown): unknown {
     }
     return validateReviewConfigRecord(value);
   }
+  if (field === 'rateLimit.mode') {
+    return validateRateLimitMode(value);
+  }
+  if (field === 'rateLimit') {
+    if (!isPlainRecord(value)) {
+      throw new LocalConfigValidationError('Invalid rateLimit config');
+    }
+    return validateRateLimitConfigRecord(value);
+  }
   if (field === 'defaultModelVariant' && typeof value !== 'string') {
     throw new LocalConfigValidationError(`Invalid defaultModelVariant "${String(value)}"`);
   }
@@ -451,6 +466,53 @@ function validateReviewConfigRecord(value: Record<string, unknown>): Record<stri
 function validateReviewMode(value: unknown): 'inline' | 'subagent' {
   if (value === 'inline' || value === 'subagent') return value;
   throw new LocalConfigValidationError(`Invalid review.mode "${String(value)}"`);
+}
+
+const LOCAL_RATE_LIMIT_MODES = new Set(['default', 'none', 'once', 'infinite']);
+const LOCAL_RATE_LIMIT_NUMBER_LIMITS = {
+  maxRetries: { min: 0, max: 1_000 },
+  initialDelayMs: { min: 100, max: 600_000 },
+  maxDelayMs: { min: 100, max: 3_600_000 },
+  maxElapsedMs: { min: 0, max: 86_400_000 },
+} as const;
+
+function validateRateLimitMode(value: unknown): string {
+  if (typeof value === 'string' && LOCAL_RATE_LIMIT_MODES.has(value)) return value;
+  throw new LocalConfigValidationError(`Invalid rateLimit.mode "${String(value)}"`);
+}
+
+function validateRateLimitNumber(value: unknown, key: keyof typeof LOCAL_RATE_LIMIT_NUMBER_LIMITS): number {
+  const { min, max } = LOCAL_RATE_LIMIT_NUMBER_LIMITS[key];
+  const number = typeof value === 'number' ? value : Number(value);
+  if (!Number.isInteger(number) || number < min || number > max) {
+    throw new LocalConfigValidationError(
+      `Invalid rateLimit.${key} (whole number between ${min} and ${max})`,
+    );
+  }
+  return number;
+}
+
+function validateRateLimitConfigRecord(value: Record<string, unknown>): Record<string, unknown> {
+  const keys = Object.keys(value);
+  const invalidKey = keys.find(
+    (key) =>
+      key !== 'mode' && !(key in LOCAL_RATE_LIMIT_NUMBER_LIMITS),
+  );
+  if (invalidKey) {
+    throw new LocalConfigValidationError(
+      `Local runtime cannot update config field "rateLimit.${invalidKey}"`,
+    );
+  }
+  const out: Record<string, unknown> = {};
+  if (Object.prototype.hasOwnProperty.call(value, 'mode')) {
+    out.mode = validateRateLimitMode(value.mode);
+  }
+  for (const key of Object.keys(LOCAL_RATE_LIMIT_NUMBER_LIMITS) as Array<keyof typeof LOCAL_RATE_LIMIT_NUMBER_LIMITS>) {
+    if (Object.prototype.hasOwnProperty.call(value, key)) {
+      out[key] = validateRateLimitNumber(value[key], key);
+    }
+  }
+  return out;
 }
 
 function deepMergeRecord(

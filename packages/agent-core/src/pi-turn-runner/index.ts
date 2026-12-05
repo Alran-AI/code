@@ -57,6 +57,7 @@ export {
   type LLMRetryOptions,
   type LLMRetryPolicy,
   type LLMRetryStatus,
+  type RateLimitRetryPolicy,
 } from './llm-retry.js';
 export type { LlmCaptureAgentEventSource, LlmCaptureRecorder } from './turn.js';
 export { createPiTurnHistogramBucketsByName, recordPiLLMCallMetrics } from './metrics.js';

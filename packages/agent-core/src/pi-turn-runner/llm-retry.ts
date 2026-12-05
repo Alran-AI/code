@@ -36,17 +36,34 @@ export const LLM_RETRY_REQUEST_SETTLED_OBSERVER: unique symbol = Symbol(
   'alran.llmRetryRequestSettledObserver',
 );
 
+/**
+ * The retry parameters that apply to provider throttling (429) and transient server failures (5xx). They
+ * override only those provider-error budgets; every other retryable reason remains governed by `LLMRetryPolicy`. `maxRetries` may be
+ * `Infinity` for an uncapped "keep going" mode.
+ */
+export interface RateLimitRetryPolicy {
+  maxRetries: number;
+  baseDelayMs: number;
+  maxDelayMs: number;
+  maxRetryElapsedMs: number;
+}
+
 export interface LLMRetryPolicy {
   maxRetries: number;
   baseDelayMs: number;
   maxDelayMs: number;
   maxRetryElapsedMs: number;
   /**
-   * The error categories that may be retried. Absent means all five (`LLM_RETRY_REASONS`). It can only narrow:
+   * The error categories that may be retried. Absent means all supported categories (`LLM_RETRY_REASONS`). It can only narrow:
    * a permanent failure (invalid key, empty balance, usage limit, content filter) is never retryable, whatever
    * this list says.
    */
   retryReasons?: readonly LLMRetryReason[];
+  /**
+   * Present only when the host's `rateLimit` mode is not `default`. Overrides how 429 and 5xx provider
+   * errors are retried — the count, the waits and the time cap — without touching the general policy.
+   */
+  rateLimit?: RateLimitRetryPolicy;
 }
 
 export const DEFAULT_LLM_RETRY_POLICY: Readonly<LLMRetryPolicy> = {
@@ -209,8 +226,12 @@ export function withLLMRetry(inner: StreamFn, input: LLMRetryOptions): StreamFn 
     let retryStartedAtMs: number | undefined;
     let requestAttempt = 1;
     let lastFailure: RetryableFailure | undefined;
+    // The loop must stay open as long as any possible reason could still be retried: the provider-error
+    // override may allow more attempts than the general policy (or none). The per-attempt decision
+    // below is what actually stops the call.
+    const loopCap = retryLoopCap(policy);
 
-    while (requestAttempt <= policy.maxRetries + 1) {
+    while (requestAttempt <= loopCap) {
       if (options?.signal?.aborted) {
         const error = abortError(options.signal);
         notifyCallSettled(
@@ -232,7 +253,7 @@ export function withLLMRetry(inner: StreamFn, input: LLMRetryOptions): StreamFn 
       );
       callState.requestAttempts = requestAttempt;
       if (preflight.kind === 'committed') {
-        if (requestAttempt > 1) {
+        if (requestAttempt > 1 && lastFailure) {
           await notify(input.observer, {
             sessionId: input.sessionId,
             turnId: input.turnId,
@@ -240,7 +261,8 @@ export function withLLMRetry(inner: StreamFn, input: LLMRetryOptions): StreamFn 
             scope: input.scope,
             status: 'recovered',
             retryAttempt: requestAttempt - 1,
-            maxRetries: policy.maxRetries,
+            // Report the budget that actually applied to the reason that was retried.
+            maxRetries: effectiveRetryParams(policy, lastFailure.retryReason).maxRetries,
             requestAttempt,
           });
         }
@@ -282,16 +304,18 @@ export function withLLMRetry(inner: StreamFn, input: LLMRetryOptions): StreamFn 
 
       lastFailure = preflight.failure;
       const retryAttempt = requestAttempt;
-      const delayMs = retryDelayMs(lastFailure.retryAfterMs, retryAttempt, policy, random);
+      // Provider throttling and server failures use the `rateLimit` override when one is set; every
+      // other reason falls back to the general policy.
+      const params = effectiveRetryParams(policy, lastFailure.retryReason);
+      const delayMs = retryDelayMs(lastFailure.retryAfterMs, retryAttempt, params, random);
       const failureAtMs = nowMs();
       retryStartedAtMs ??= failureAtMs;
-      const retryDeadlineExceeded =
-        failureAtMs + delayMs - retryStartedAtMs > policy.maxRetryElapsedMs;
+      const retryDeadlineExceeded = failureAtMs + delayMs - retryStartedAtMs > params.maxRetryElapsedMs;
       // The person may narrow what is worth retrying (`retry.retryOn`): a category outside the list ends the
       // call at once, with the error it had, exactly like an exhausted budget.
       const reasonNotRetried =
         policy.retryReasons !== undefined && !policy.retryReasons.includes(lastFailure.retryReason);
-      if (requestAttempt > policy.maxRetries || retryDeadlineExceeded || reasonNotRetried) {
+      if (requestAttempt > params.maxRetries || retryDeadlineExceeded || reasonNotRetried) {
         await notify(input.observer, {
           sessionId: input.sessionId,
           turnId: input.turnId,
@@ -299,7 +323,7 @@ export function withLLMRetry(inner: StreamFn, input: LLMRetryOptions): StreamFn 
           scope: input.scope,
           status: 'exhausted',
           retryAttempt: requestAttempt - 1,
-          maxRetries: policy.maxRetries,
+          maxRetries: params.maxRetries,
           requestAttempt,
           error: lastFailure.error,
         });
@@ -322,7 +346,7 @@ export function withLLMRetry(inner: StreamFn, input: LLMRetryOptions): StreamFn 
         scope: input.scope,
         status: 'waiting',
         retryAttempt,
-        maxRetries: policy.maxRetries,
+        maxRetries: params.maxRetries,
         requestAttempt: requestAttempt + 1,
         delayMs,
         nextRetryAtMs: failureAtMs + delayMs,
@@ -338,7 +362,7 @@ export function withLLMRetry(inner: StreamFn, input: LLMRetryOptions): StreamFn 
           scope: input.scope,
           status: 'cancelled',
           retryAttempt,
-          maxRetries: policy.maxRetries,
+          maxRetries: params.maxRetries,
           requestAttempt: requestAttempt + 1,
           error: lastFailure.error,
         });
@@ -914,14 +938,50 @@ function resolvePolicy(policy: Partial<LLMRetryPolicy> | undefined): LLMRetryPol
   return { ...DEFAULT_LLM_RETRY_POLICY, ...(policy ?? {}) };
 }
 
+/** Provider throttling and transient server failures governed by the `rateLimit` override. */
+function isProviderErrorReason(reason: LLMRetryReason): boolean {
+  return (
+    reason === 'rate_limited' ||
+    reason === 'tpm_rate_limited' ||
+    reason === 'overloaded' ||
+    reason === 'server_error'
+  );
+}
+
+/**
+ * The retry count and waits that apply to one failure. Provider throttling and server failures use
+ * the `rateLimit` override when one is set; every other reason uses the general policy.
+ */
+function effectiveRetryParams(policy: LLMRetryPolicy, reason: LLMRetryReason): RateLimitRetryPolicy {
+  if (isProviderErrorReason(reason) && policy.rateLimit) return policy.rateLimit;
+  return {
+    maxRetries: policy.maxRetries,
+    baseDelayMs: policy.baseDelayMs,
+    maxDelayMs: policy.maxDelayMs,
+    maxRetryElapsedMs: policy.maxRetryElapsedMs,
+  };
+}
+
+/**
+ * The ceiling on physical attempts for the retry loop: the larger of the general count and the
+ * provider-error override count (the override may be larger, or `Infinity`), plus one for the initial attempt. The
+ * per-attempt decision is what actually stops the call, so this must never be tighter than either.
+ */
+function retryLoopCap(policy: LLMRetryPolicy): number {
+  const maxRetries = policy.rateLimit
+    ? Math.max(policy.maxRetries, policy.rateLimit.maxRetries)
+    : policy.maxRetries;
+  return maxRetries + 1;
+}
+
 function retryDelayMs(
   retryAfterMs: number | undefined,
   retryAttempt: number,
-  policy: LLMRetryPolicy,
+  params: RateLimitRetryPolicy,
   random: () => number,
 ): number {
-  if (retryAfterMs !== undefined) return Math.min(policy.maxDelayMs, Math.max(0, retryAfterMs));
-  const exponential = Math.min(policy.maxDelayMs, policy.baseDelayMs * 2 ** (retryAttempt - 1));
+  if (retryAfterMs !== undefined) return Math.min(params.maxDelayMs, Math.max(0, retryAfterMs));
+  const exponential = Math.min(params.maxDelayMs, params.baseDelayMs * 2 ** (retryAttempt - 1));
   return Math.floor(exponential / 2 + (clampRandom(random()) * exponential) / 2);
 }
 

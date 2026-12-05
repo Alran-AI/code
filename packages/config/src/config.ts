@@ -66,6 +66,11 @@ import {
   type RetryConfig,
 } from "./retry-config.js";
 import {
+  RATE_LIMIT_CONFIG_DEFAULTS,
+  parseRateLimitConfig,
+  type RateLimitConfig,
+} from "./rate-limit-config.js";
+import {
   TOOL_RESULT_COMPACTION_DEFAULTS,
   parseToolResultCompactionConfig,
   type ToolResultCompactionSettings,
@@ -1103,6 +1108,10 @@ export interface Config {
   retry: RetryConfig;
   /** Non-fatal corrections made while parsing the retry policy. */
   retryWarnings: readonly string[];
+  /** Behavior after provider throttling (429) or transient server errors (5xx). */
+  rateLimit: RateLimitConfig;
+  /** Non-fatal corrections made while parsing the provider-error retry policy. */
+  rateLimitWarnings: readonly string[];
   /** Process sandbox product policy. Runtime-only fields are derived elsewhere. */
   sandbox: SandboxConfig;
   /** Non-fatal corrections made while parsing Goal policy. */
@@ -1894,6 +1903,8 @@ const DEFAULTS: Omit<
   goal: structuredClone(GOAL_CONFIG_DEFAULTS),
   retry: structuredClone(RETRY_CONFIG_DEFAULTS) as RetryConfig,
   retryWarnings: [],
+  rateLimit: structuredClone(RATE_LIMIT_CONFIG_DEFAULTS) as RateLimitConfig,
+  rateLimitWarnings: [],
   sandbox: structuredClone(SANDBOX_CONFIG_DEFAULTS),
   goalWarnings: [],
   webSearch: { ...WEB_SEARCH_CONFIG_DEFAULTS },
@@ -2089,6 +2100,7 @@ export function resolveConfigFromRaw(
   }
   const goalParsed = parseGoalConfig(raw.goal);
   const retryParsed = parseRetryConfig(raw.retry);
+  const rateLimitParsed = parseRateLimitConfig(raw.rateLimit);
   const webSearchParsed = parseWebSearchConfig(raw.webSearch);
   const linkParsed = parseLinkConfig(raw.link);
   const managedProvider = applyRequiredProviderOverrides(
@@ -2260,6 +2272,8 @@ export function resolveConfigFromRaw(
     goalWarnings: goalParsed.warnings,
     retry: retryParsed.config,
     retryWarnings: retryParsed.warnings,
+    rateLimit: rateLimitParsed.config,
+    rateLimitWarnings: rateLimitParsed.warnings,
     sandbox: parseSandboxConfig(raw.sandbox),
     webSearch: webSearchParsed.config,
     webSearchWarnings: webSearchParsed.warnings,

@@ -73,6 +73,7 @@ export async function runTuiExecCommand(
         ...(invocation.configPath ? { configPath: invocation.configPath } : {}),
         surface: 'headless',
         ...(invocation.ptc ? { ptcLaunchOverride: true } : {}),
+        ...(invocation.rateLimit ? { rateLimitLaunchOverride: invocation.rateLimit } : {}),
         promptMode: invocation.promptMode ?? 'tui',
         ...(invocation.systemPromptOverrides
           ? { systemPromptOverrides: invocation.systemPromptOverrides }

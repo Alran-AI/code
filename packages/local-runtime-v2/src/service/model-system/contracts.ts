@@ -132,6 +132,8 @@ export interface LocalConversationRuntimeConfig extends LocalRuntimeConfig {
   readonly goal?: Config['goal'];
   /** How a model request that failed before the first token is retried (`retry:` in config.yaml). */
   readonly retry?: Config['retry'];
+  /** What happens after a rate limit (429) (`rateLimit:` in config.yaml). */
+  readonly rateLimit?: Partial<Config['rateLimit']>;
   readonly memory?: Partial<Config['memory']>;
   /** Session title auto-generation flag — see @alran/config SessionTitleConfig. */
   readonly sessionTitle?: Config['sessionTitle'];
