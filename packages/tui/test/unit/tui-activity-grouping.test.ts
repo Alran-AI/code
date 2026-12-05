@@ -369,7 +369,7 @@ describe('Case 16 — execution wave across thinking and categories', () => {
     expect(out).toContain('✕ Search failed (ai.?sdk|aisdk)');
     expect(out).not.toMatch(/Thinking|Thought/i);
     const waveLine = out.split('\n').find((line) => line.includes('Ran 5 commands'));
-    expect(waveLine).toMatch(/^  Ran 5 commands/u);
+    expect(waveLine).toMatch(/^ {2}Ran 5 commands/u);
 
     // Expansion restores every original step in order.
     view.toggleDetailMode();
