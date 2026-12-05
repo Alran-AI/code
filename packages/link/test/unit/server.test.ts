@@ -70,7 +70,13 @@ let logger: LinkLogger;
 const servers: TestServer[] = [];
 
 beforeEach(() => {
-  tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'link-test-'));
+  // Unix socket paths are capped at 104 characters (sun_path) on macOS.
+  // CI runners nest TMPDIR (/var/folders/.../T) so deep that session socket
+  // paths built on it overflow, so prefer the short always-writable /tmp
+  // root there.
+  const tmpRoot =
+    process.platform === 'darwin' && fs.existsSync('/tmp') ? '/tmp' : os.tmpdir();
+  tmpDir = fs.mkdtempSync(path.join(tmpRoot, 'link-test-'));
   root = path.join(tmpDir, 'v2', 'link');
   registry = new LinkRegistry(root, nodeFs);
   logger = new LinkLogger(path.join(root, 'messages.jsonl'), nodeFs);
