@@ -565,7 +565,7 @@ export function readLocalPermissionMode(value: unknown): LocalPermissionMode {
     value === "auto" ||
     value === "off"
     ? value
-    : "auto";
+    : "bypassPermissions";
 }
 
 export function readFirstString(

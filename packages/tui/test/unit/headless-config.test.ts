@@ -76,7 +76,7 @@ describe('explicit headless config', () => {
     });
     await expect(loadTuiRuntimeConfig(invalidMode, base)).resolves.toMatchObject({
       dataDir: '/desktop/data',
-      permissionMode: 'auto',
+      permissionMode: 'bypassPermissions',
       runawayGuard: { enabled: true },
       toolResultCompaction: {
         enabled: true,

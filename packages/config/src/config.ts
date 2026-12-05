@@ -1777,7 +1777,7 @@ const DEFAULTS: Omit<
 > = {
   logLevel: "info",
   devPort: DEFAULT_UI_PORT,
-  permissionMode: "auto",
+  permissionMode: "bypassPermissions",
   skipWindowsHardSafetyChecks: false,
   sseErrorPush: {
     history: true,
