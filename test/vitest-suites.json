@@ -369,7 +369,8 @@
       "packages/tui/test/unit/wsl-attachment-paths.test.ts",
       "test/history-processing.test.ts",
       "test/sqlite-immediate-retry.test.ts",
-      "test/sqlite-message-contention.test.ts"
+      "test/sqlite-message-contention.test.ts",
+      "packages/local-runtime-v2/src/service/mcp/runtime/ottili-app-tools.test.ts"
     ],
     "status-contract": [
       "packages/tui/test/unit/tui-build-mode-contract.test.ts"

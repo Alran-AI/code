@@ -1039,6 +1039,8 @@
     "packages/local-runtime-v2/src/service/mcp/runtime/configuration.repository.ts",
     "packages/local-runtime-v2/src/service/mcp/runtime/local-mcp.service.ts",
     "packages/local-runtime-v2/src/service/mcp/runtime/native-tool-projection.ts",
+    "packages/local-runtime-v2/src/service/mcp/runtime/ottili-app-tools.test.ts",
+    "packages/local-runtime-v2/src/service/mcp/runtime/ottili-app-tools.ts",
     "packages/local-runtime-v2/src/service/mcp/runtime/retired-cu.ts",
     "packages/local-runtime-v2/src/service/mcp/runtime/routing-context.ts",
     "packages/local-runtime-v2/src/service/mcp/runtime/session-servers.ts",
