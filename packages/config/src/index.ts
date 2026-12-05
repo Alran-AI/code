@@ -353,3 +353,17 @@ export type {
   RetryPolicyForRuntime,
   RetryReason,
 } from './retry-config.js';
+export {
+  RATE_LIMIT_CONFIG_DEFAULTS,
+  RATE_LIMIT_CONFIG_LIMITS,
+  RATE_LIMIT_MODES,
+  combinedRetryPolicy,
+  parseRateLimitConfig,
+  rateLimitPolicyFromConfig,
+} from './rate-limit-config.js';
+export type {
+  PartialRateLimitConfig,
+  RateLimitConfig,
+  RateLimitConfigParseResult,
+  RateLimitMode,
+} from './rate-limit-config.js';

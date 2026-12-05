@@ -498,6 +498,14 @@ export class TuiRuntimeAdapter implements TuiRuntime {
     return this.projectPtcSetting(await this.productAccess.setPtcEnabled(enabled));
   }
 
+  getRateLimitMode(): Promise<string | undefined> {
+    return this.productAccess.getRateLimitMode();
+  }
+
+  setRateLimitMode(mode: string): Promise<string | undefined> {
+    return this.productAccess.setRateLimitMode(mode);
+  }
+
   private projectPtcSetting(enabled: boolean | undefined): TuiPtcSetting | undefined {
     if (enabled === undefined) return undefined;
     if (!this.ptcLaunchOverride) return { enabled, saved: enabled, launchOverride: false };

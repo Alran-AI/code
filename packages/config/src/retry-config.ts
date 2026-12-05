@@ -9,13 +9,13 @@
 //     initialDelayMs: 2000   # the first wait; every later wait doubles, with jitter
 //     maxDelayMs: 20000      # the longest single wait (a provider's Retry-After is capped by it too)
 //     maxElapsedMs: 60000    # stop retrying when the waits would take longer than this
-//     retryOn: [network, timeout, rate_limited, overloaded]
+//     retryOn: [network, timeout, rate_limited, overloaded, server_error]
 //
 // What can never be set: an invalid key, an empty balance, a used-up plan or a content refusal is not
 // retried, whatever `retryOn` says — a retry cannot change the answer and may bill the same request again.
 
 /** The categories of failure that can be retried (the permanent ones are not on the list on purpose). */
-export const RETRY_REASONS = ['timeout', 'network', 'rate_limited', 'tpm_rate_limited', 'overloaded'] as const;
+export const RETRY_REASONS = ['timeout', 'network', 'rate_limited', 'tpm_rate_limited', 'overloaded', 'server_error'] as const;
 export type RetryReason = (typeof RETRY_REASONS)[number];
 
 export interface RetryConfig {
@@ -134,6 +134,18 @@ export function parseRetryConfig(raw: unknown): RetryConfigParseResult {
   return { config: { maxRetries, initialDelayMs, maxDelayMs, maxElapsedMs, retryOn }, warnings };
 }
 
+/**
+ * The retry-loop parameters that apply to provider throttling (429) and transient server failures
+ * (5xx). The general `RetryPolicyForRuntime` still governs other retryable reasons.
+ * `maxRetries` may be `Infinity` for an uncapped "keep going" mode.
+ */
+export interface RateLimitRetryPolicy {
+  maxRetries: number;
+  baseDelayMs: number;
+  maxDelayMs: number;
+  maxRetryElapsedMs: number;
+}
+
 /** The shape the retry loop of `@alran/agent-core` takes (`LLMRetryPolicy`), without importing it. */
 export interface RetryPolicyForRuntime {
   maxRetries: number;
@@ -141,6 +153,8 @@ export interface RetryPolicyForRuntime {
   maxDelayMs: number;
   maxRetryElapsedMs: number;
   retryReasons: readonly RetryReason[];
+  /** Present only when `rateLimit.mode` is not `default`; overrides 429 and 5xx retries. */
+  rateLimit?: RateLimitRetryPolicy;
 }
 
 /** The retry loop's policy for a configuration. */
@@ -154,3 +168,5 @@ export function retryPolicyFromConfig(config: RetryConfig | undefined): RetryPol
     retryReasons: effective.retryOn,
   };
 }
+
+

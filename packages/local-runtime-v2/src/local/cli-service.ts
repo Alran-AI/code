@@ -80,6 +80,7 @@ import {
   QuestionnaireSelectionMode,
   QuestionnaireStatus,
 } from "@alran/protocol/local";
+import type { RateLimitMode } from "@alran/config";
 import type { ConversationSteerInput } from "@alran/conversation-contract";
 import type {
   ProcessLocalContext,
@@ -659,6 +660,16 @@ export class CliService {
   /** Undefined when this host cannot persist the PTC switch. */
   setPtcEnabled(enabled: boolean): Promise<boolean> | undefined {
     return this.options.application.configuration?.setPtcEnabled?.({ enabled });
+  }
+
+  /** Undefined when this host cannot read the rate-limit behavior. */
+  getRateLimitMode(): Promise<RateLimitMode | undefined> | undefined {
+    return this.options.application.configuration?.getRateLimitMode?.();
+  }
+
+  /** Undefined when this host cannot persist the rate-limit behavior. */
+  setRateLimitMode(mode: RateLimitMode): Promise<RateLimitMode | undefined> | undefined {
+    return this.options.application.configuration?.setRateLimitMode?.({ mode });
   }
 
   listModels(input?: Parameters<NonNullable<LocalRuntimeApplication['models']>['list']>[0]) {
