@@ -218,6 +218,25 @@ function buildStatusSegment(
       return createStatusSegment([renderStatusMode(state), renderStatusMode(state, true)], {
         shrinkPriority: 60,
       });
+    case 'run-hints': {
+      const hints = (state.runHints ?? [])
+        .map((hint) => hint.trim())
+        .filter((hint) => hint.length > 0)
+        .slice(0, 2);
+      if (hints.length === 0) return undefined;
+      const muted = (text: string) => chalk.hex(colors.muted)(text);
+      const both =
+        hints.length > 1
+          ? `${muted(hints[0])}${chalk.hex(colors.dim)(' · ')}${muted(hints[1])}`
+          : muted(hints[0]);
+      // Shrink last (the second hint yields before any segment drops) and drop
+      // last of all (the first hint is the footer's most useful content, so it
+      // outlives model, quota and context segments).
+      return createStatusSegment([both, muted(hints[0])], {
+        shrinkPriority: 80,
+        dropPriority: 90,
+      });
+    }
     case 'model-with-reasoning':
       return createStatusSegment(
         [

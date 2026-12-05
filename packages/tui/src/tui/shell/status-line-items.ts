@@ -27,6 +27,7 @@ export const TUI_STATUS_LINE_ITEMS = [
   'review-link',
   'plan-mode',
   'approval-mode',
+  'run-hints',
   'model-with-reasoning',
   'model',
   'context-window',
@@ -114,12 +115,13 @@ export function parseTuiStatusLineItems(values: readonly string[]): readonly Tui
  * names `build-mode` explicitly.
  */
 export const TUI_STATUS_LINE_DEFAULT_ITEMS: readonly TuiStatusLineItem[] = [
+  'approval-mode',
+  'run-hints',
   'current-dir',
   'session-title',
   'git-branch',
   'review-link',
   'plan-mode',
-  'approval-mode',
   'model-with-reasoning',
   'context-window',
   'subagent',

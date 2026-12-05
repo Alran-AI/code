@@ -75,7 +75,7 @@ describe('TuiStatusLine default items', () => {
     const standard = render(BASE_STATE);
     expect(stripAnsi(standard)).toMatchInlineSnapshot(`
       "
-      ~/repo │ ◇ Ship status line │ ⎇ feat/status-line │ Auto │ ✦ m2 · Thinking On"
+      Auto │ ~/repo │ ◇ Ship status line │ ⎇ feat/status-line │ ✦ m2 · Thinking On"
     `);
     expect(render({ ...BASE_STATE, lightweightMode: false })).toBe(standard);
 
@@ -608,9 +608,9 @@ describe('context meter item', () => {
 
   it('stays out of the default status line', () => {
     expect(TUI_STATUS_LINE_DEFAULT_ITEMS).toEqual([
-      'current-dir', 'session-title', 'git-branch', 'review-link', 'plan-mode',
-      'approval-mode', 'model-with-reasoning', 'context-window', 'subagent',
-      'token-quota', 'context-remaining',
+      'approval-mode', 'run-hints', 'current-dir', 'session-title', 'git-branch',
+      'review-link', 'plan-mode', 'model-with-reasoning', 'context-window',
+      'subagent', 'token-quota', 'context-remaining',
     ]);
     const state = {
       ...BASE_STATE,

@@ -25,6 +25,7 @@ const descriptions: Record<Exclude<TuiStatusLineItem, 'build-mode'>, string> = {
   'review-link': 'Current branch PR / MR link',
   'plan-mode': 'Plan mode',
   'approval-mode': 'Current permission mode',
+  'run-hints': 'Key hints for the active run (steer, queue, stop)',
   'model-with-reasoning': 'Model and reasoning',
   model: 'Model name',
   'context-window': 'Context window capacity',

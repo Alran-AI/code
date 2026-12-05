@@ -3263,7 +3263,6 @@ describe("createTuiApp", () => {
       expect(rendered).not.toContain("Running · 0s");
       expect(rendered).not.toContain("Running · Read");
       expect(rendered).not.toContain("Alran · Running");
-      expect(rendered).toContain("Ctrl+O details");
       expect(rendered).toContain("Esc stop");
       expect(rendered).not.toContain("Enter run next");
       expect(rendered).not.toContain("Message · Enter send");
@@ -3300,9 +3299,10 @@ describe("createTuiApp", () => {
         yield { type: "done", turnId: "turn-custom-queue" };
       },
     );
+    const terminal = new FakeTerminal();
     const app = createTuiApp({
       runtime,
-      terminal: new FakeTerminal(),
+      terminal,
       version: "0.1.0",
       workspaceDir: "/workspace",
       keybindings: keybindings.registry,
@@ -3310,13 +3310,15 @@ describe("createTuiApp", () => {
     await app.ready;
     keybindings.manager.setUserBindings({ "run.queue-draft": "ctrl+enter" });
     const submission = app.submit("Inspect the repository");
+    for (const character of "Check the edge cases") app.editor.handleInput(character);
 
     try {
       await vi.waitFor(() => {
         const rendered = stripAnsi(app.tui.render(100).join("\n"));
         // Round 5: an active thinking cell replaces the running/loading
-        // phase label in the activity line.
+        // phase label in the activity line; the footer carries the run hints.
         expect(rendered).toContain("thinking");
+        expect(rendered).toContain("Enter steer");
         expect(rendered).toContain("Ctrl+Enter queue");
         expect(rendered).not.toContain("Alt+Enter queue");
         expect(
@@ -3377,14 +3379,13 @@ describe("createTuiApp", () => {
         expect(thinking?.content).toBe("Inspecting the repository");
         expect(thinking?.expanded).toBeUndefined();
         const rendered = app.tui.render(80).join("\n");
-        // Round 5: the activity line carries the "Thinking" phase label; the
-        // chat transcript renders no thinking line in any display mode.
+        // Round 5: the activity line carries the "thinking" state word; the
+        // chat transcript renders no thinking line in any display mode. The
+        // footer carries the run hint for the empty composer.
         expect(rendered).toContain("thinking");
-        expect(rendered).toContain(`${formatTuiShortcut("alt+enter")} queue`);
-        expect(rendered).toContain("Enter steer");
         expect(rendered).not.toContain(`${formatTuiShortcut("ctrl+x")} steer`);
-        expect(rendered).toContain("Ctrl+O details");
         expect(rendered).toContain("Esc stop");
+        expect(rendered).not.toContain("queue");
         expect(rendered).not.toContain("Thinking…");
         expect(rendered).not.toContain("Alran ·");
         expandedThinkingRows = countThinkingBodyRows(rendered);
@@ -4687,7 +4688,7 @@ describe("createTuiApp", () => {
       expect.any(AbortSignal),
     );
     expect(app.tui.render(100).join("\n")).toContain(
-      "/workspace │ PLAN │ Auto",
+      "Auto │ /workspace │ PLAN",
     );
 
     await app.submit("/plan off");
@@ -4758,7 +4759,7 @@ describe("createTuiApp", () => {
 
     expect(runtime.getSession).toHaveBeenCalledWith("session-1");
     expect(app.tui.render(100).join("\n")).toContain(
-      "/workspace │ PLAN │ Auto",
+      "Auto │ /workspace │ PLAN",
     );
     expect(app.tui.render(100).join("\n")).not.toContain("PLAN next");
     await app.stop();
@@ -4997,9 +4998,7 @@ describe("createTuiApp", () => {
     await app.submit("/plan on");
     const planTurn = app.submit("Draft a plan");
     await vi.waitFor(() =>
-      expect(app.tui.render(100).join("\n")).toContain(
-        "/workspace │ PLAN │ Auto",
-      ),
+      expect(app.tui.render(100).join("\n")).toContain("▎ running"),
     );
     await app.submit("/plan off");
 
@@ -5073,7 +5072,7 @@ describe("createTuiApp", () => {
 
     expect(app.interaction.isActive()).toBe(true);
     expect(app.tui.render(100).join("\n")).toContain(
-      "/workspace │ PLAN │ Auto",
+      "Auto │ /workspace │ PLAN",
     );
     expect(app.tui.render(100).join("\n")).not.toContain("DEFAULT next");
 
@@ -5081,7 +5080,7 @@ describe("createTuiApp", () => {
 
     expect(app.interaction.isActive()).toBe(true);
     expect(app.tui.render(100).join("\n")).toContain(
-      "/workspace │ PLAN │ Auto",
+      "Auto │ /workspace │ PLAN",
     );
     expect(app.tui.render(100).join("\n")).not.toContain("DEFAULT next");
     expect(runtime.sendMessage).toHaveBeenCalledTimes(1);
@@ -5101,7 +5100,7 @@ describe("createTuiApp", () => {
     );
     await vi.waitFor(() => expect(app.interaction.isActive()).toBe(false));
     expect(app.tui.render(100).join("\n")).toContain(
-      "/workspace │ PLAN │ Auto",
+      "Auto │ /workspace │ PLAN",
     );
     await app.stop();
   });

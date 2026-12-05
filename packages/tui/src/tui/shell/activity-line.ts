@@ -1,10 +1,8 @@
 import type { ChalkInstance } from 'chalk';
 import { renderLiveAgentLine, type LiveAgentRowModel } from '../agent-team/live-agent-area.js';
 import type { Component } from '../rendering/component.js';
-import { truncateToWidth, visibleWidth } from '../rendering/text.js';
+import { truncateToWidth } from '../rendering/text.js';
 import { tuiChalk, tuiColors as colors } from '../theme/runtime.js';
-import { sanitizeTerminalText } from '../rendering/terminal-text.js';
-import { formatTuiKeybinding, type TuiKeybindingRegistry } from './keybindings.js';
 
 export type TuiActivityPhase =
   | 'idle'
@@ -42,8 +40,9 @@ export interface TuiActivityLineState {
   thinking?: boolean;
   controls?: readonly TuiActivityControl[];
   /**
-   * What Enter does with the composer draft while this run is in flight. The activity line
-   * absorbs the composer header row so the two never explain the same moment on two rows.
+   * What Enter does with the composer draft while this run is in flight. The
+   * footer (status line run hints) carries these keys, so the header row is
+   * suppressed while the run is visible.
    */
   draftLabel?: string;
 }
@@ -53,7 +52,6 @@ export interface TuiActivityLineOptions {
   now?: () => number;
   requestRender?: () => void;
   chalk?: ChalkInstance;
-  keybindings?: TuiKeybindingRegistry;
 }
 
 const ACTIVITY_TICK_INTERVAL_MS = 1_000;
@@ -61,36 +59,12 @@ const ACTIVITY_TICK_INTERVAL_MS = 1_000;
 /** Elapsed time is noise before the user's natural patience starts to drain. */
 const ELAPSED_REVEAL_AFTER_MS = 1_500;
 
-/** Widest-first render order; interrupt is the last control to survive a narrow terminal. */
-const CONTROL_ORDER = [
-  'guide',
-  'details',
-  'interrupt',
-] as const satisfies readonly TuiActivityControl[];
-
-const CONTROL_KEYBINDINGS: Record<TuiActivityControl, string> = {
-  guide: 'run.submit-guidance',
-  details: 'composer.toggle-details',
-  interrupt: 'app.interrupt',
-};
-
-/**
- * One verb per control. The row carries a shortcut, a draft label and three controls, so the
- * verbs stay short enough to keep the whole line inside a standard 80-column terminal.
- */
-const CONTROL_VERBS: Record<TuiActivityControl, string> = {
-  guide: 'steer',
-  details: 'details',
-  interrupt: 'stop',
-};
-
 export class TuiActivityLine implements Component {
   private state: TuiActivityLineState = { phase: 'idle' };
   private readonly animate: boolean;
   private readonly now: () => number;
   private readonly requestRender: () => void;
   private readonly chalk: ChalkInstance;
-  private readonly keybindings?: TuiKeybindingRegistry;
   private activeStartedAtMs: number | undefined;
   private animationTimer: ReturnType<typeof setInterval> | undefined;
   private animationPaused = false;
@@ -100,7 +74,6 @@ export class TuiActivityLine implements Component {
     this.now = options.now ?? Date.now;
     this.requestRender = options.requestRender ?? (() => undefined);
     this.chalk = options.chalk ?? tuiChalk;
-    this.keybindings = options.keybindings;
     this.setState(state);
   }
 
@@ -146,21 +119,8 @@ export class TuiActivityLine implements Component {
     }
 
     // The main agent's live row shares the live agent area's grammar: rail,
-    // state word, action, elapsed. The draft label and the run controls trail
-    // it; they are the first thing to yield when the line runs out of room.
-    const draft = this.state.draftLabel?.trim()
-      ? ` ${this.chalk.hex(colors.dim)('· ')}${this.chalk.hex(colors.muted)(
-          oneLine(this.state.draftLabel),
-        )}`
-      : '';
-    const controls = CONTROL_ORDER.filter((control) => this.state.controls?.includes(control));
-    for (let start = 0; start <= controls.length; start += 1) {
-      const suffix = `${draft}${this.renderControls(controls.slice(start))}`;
-      const available = safeWidth - visibleWidth(suffix);
-      if (available < 16) continue;
-      const line = `${renderLiveAgentLine(this.mainRow(), available, this.now())}${suffix}`;
-      if (visibleWidth(line) <= safeWidth) return [line];
-    }
+    // state word, action, elapsed. The footer (status line) carries the run
+    // hints, so this row only reports what the agent is doing right now.
     return [
       truncateToWidth(
         renderLiveAgentLine(this.mainRow(), safeWidth, this.now()),
@@ -235,21 +195,6 @@ export class TuiActivityLine implements Component {
     this.stopAnimation();
   }
 
-  /**
-   * Run controls are the first thing to go when the line gets tight: the state and elapsed
-   * time describe what is happening, the controls only offer what you may do about it.
-   */
-  private renderControls(controls: readonly TuiActivityControl[]): string {
-    return controls
-      .map(
-        (control) =>
-          `${this.chalk.hex(colors.dim)(' · ')}${this.chalk.hex(colors.muted)(
-            `${formatTuiKeybinding(CONTROL_KEYBINDINGS[control], this.keybindings)} ${CONTROL_VERBS[control]}`,
-          )}`,
-      )
-      .join('');
-  }
-
   private startAnimation(): void {
     if (this.animationTimer) return;
     // The row has no spinner: the second clock is what keeps it alive, so the
@@ -282,10 +227,6 @@ function activityKey(state: TuiActivityLineState): string {
   return `${state.phase}\u001F${state.loadingTarget ?? ''}\u001F${state.message ?? ''}\u001F${
     state.thinking === true ? 'thinking' : ''
   }`;
-}
-
-function oneLine(value: string): string {
-  return sanitizeTerminalText(value).replace(/\s+/gu, ' ').trim();
 }
 
 function normalizeWidth(width: number): number {

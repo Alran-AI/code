@@ -61,6 +61,13 @@ export interface TuiShellState {
    * run deliberately blanked the item.
    */
   customStatusText?: string;
+  /**
+   * Pre-formatted run hints for the footer (keybinding + verb, e.g.
+   * `enter steer`). Absent while the run offers nothing worth hinting at.
+   * The status line renders at most two of them; when space runs out the
+   * second hint shrinks away and the first is the last segment to drop.
+   */
+  runHints?: readonly string[];
 }
 
 /** Minimal context usage projection the status line needs. */

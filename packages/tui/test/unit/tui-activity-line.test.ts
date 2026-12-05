@@ -6,8 +6,6 @@ import {
   type TuiActivityLineState,
 } from '../../src/tui/shell/activity-line.js';
 import { tuiColors } from '../../src/tui/theme/runtime.js';
-import { formatTuiShortcut } from '../../src/tui/shell/shortcut-labels.js';
-import { createDefaultTuiKeybindingRegistry } from '../../src/tui/shell/keybindings.js';
 
 function render(state: TuiActivityLineState, width = 80): string {
   const component = new TuiActivityLine(state, {
@@ -143,35 +141,21 @@ describe('TuiActivityLine', () => {
     },
   );
 
-  it('offers the run controls next to the run they act on', () => {
+  it('keeps the row free of run hints: the footer owns the key hints', () => {
     const output = stripAnsi(
       render({
         phase: 'running',
         runId: 'turn-1',
         startedAtMs: 8_000,
-        controls: ['guide', 'interrupt'],
+        controls: ['guide', 'details', 'interrupt'],
+        draftLabel: 'Alt+Enter queue',
       }),
     );
 
     expect(output).toContain('▎ running · 2s');
-    expect(output).toContain(`${formatTuiShortcut('enter')} steer`);
-    expect(output).toContain('Esc stop');
-  });
-
-  it('renders controls from the active host keybinding registry', () => {
-    const keybindings = createDefaultTuiKeybindingRegistry().withOverrides({
-      'run.submit-guidance': 'ctrl+y',
-    });
-    const component = new TuiActivityLine(
-      {
-        phase: 'running',
-        runId: 'turn-1',
-        controls: ['guide'],
-      },
-      { animate: false, keybindings },
-    );
-
-    expect(stripAnsi(component.render(80).join('\n'))).toContain('Ctrl+Y steer');
+    expect(output).not.toContain('steer');
+    expect(output).not.toContain('queue');
+    expect(output).not.toContain('Esc stop');
   });
 
   it('shows the provider output throughput muted, only on wide terminals', () => {
@@ -215,7 +199,7 @@ describe('TuiActivityLine', () => {
     },
   );
 
-  it('drops steer before interrupt when the line runs out of room', () => {
+  it('fits the plain status row in a narrow terminal without any hint fallback', () => {
     const state: TuiActivityLineState = {
       phase: 'running',
       runId: 'turn-1',
@@ -223,16 +207,12 @@ describe('TuiActivityLine', () => {
       controls: ['guide', 'interrupt'],
     };
     const full = visibleWidth(render(state, 200));
+    expect(full).toBeGreaterThan(0);
 
-    const withoutGuide = render(state, full - 1);
-    expect(withoutGuide).not.toContain('steer');
-    expect(withoutGuide).toContain('Esc stop');
-    expect(visibleWidth(withoutGuide)).toBeLessThanOrEqual(full - 1);
-
-    const bare = render(state, 20);
+    const bare = render(state, 16);
     expect(bare).toContain('running');
     expect(bare).not.toContain('stop');
-    expect(visibleWidth(bare)).toBeLessThanOrEqual(20);
+    expect(visibleWidth(bare)).toBeLessThanOrEqual(16);
   });
 
   it('reveals elapsed time after the initial 1.5 s window', () => {
