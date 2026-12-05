@@ -693,6 +693,12 @@ export function createTuiApp(options: CreateTuiAppOptions): TuiApp {
     readPtcSetting && writePtcSetting
       ? { read: () => readPtcSetting(), write: (enabled: boolean) => writePtcSetting(enabled) }
       : undefined;
+  const readRateLimitMode = options.runtime.getRateLimitMode?.bind(options.runtime);
+  const writeRateLimitMode = options.runtime.setRateLimitMode?.bind(options.runtime);
+  const rateLimitSetting =
+    readRateLimitMode && writeRateLimitMode
+      ? { read: () => readRateLimitMode(), write: (mode: string) => writeRateLimitMode(mode) }
+      : undefined;
   commandFlow = new TuiCommandFlow({
     bashFlow,
     workspaceDir: options.workspaceDir,
@@ -723,6 +729,7 @@ export function createTuiApp(options: CreateTuiAppOptions): TuiApp {
         }
       : {}),
     ...(ptcSetting ? { ptcSetting } : {}),
+    ...(rateLimitSetting ? { rateLimitSetting } : {}),
     ...(options.auth ? { auth: options.auth } : {}),
     openExternalTarget: options.openExternalTarget,
     interactionFlow,

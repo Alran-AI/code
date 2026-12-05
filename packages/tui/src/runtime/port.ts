@@ -299,6 +299,13 @@ export interface TuiConfigurationPort extends AlranProviderRuntimePort {
    * Runtime cannot persist it.
    */
   setPtcEnabled?(enabled: boolean): Promise<TuiPtcSetting | undefined>;
+  /** Effective `rateLimit.mode` — what happens after a rate limit (429). */
+  getRateLimitMode?(): Promise<string | undefined>;
+  /**
+   * Persists `rateLimit.mode`; resolves the effective mode, or undefined when
+   * the Runtime cannot persist it.
+   */
+  setRateLimitMode?(mode: string): Promise<string | undefined>;
   listModels(sessionId?: string): Promise<TuiModel[]>;
   selectModel(model: TuiModelSelection, sessionId?: string): Promise<boolean>;
   selectSessionModel(model: TuiModelSelection, sessionId: string): Promise<boolean>;

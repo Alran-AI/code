@@ -26,7 +26,7 @@ describe("retry config (`retry:` in config.yaml)", () => {
       initialDelayMs: 2_000,
       maxDelayMs: 20_000,
       maxElapsedMs: 60_000,
-      retryOn: ["network", "timeout", "overloaded"],
+      retryOn: ["network", "timeout", "overloaded", "server_error"],
     });
     expect(warnings).toEqual([]);
     expect(config).toEqual({
@@ -34,7 +34,7 @@ describe("retry config (`retry:` in config.yaml)", () => {
       initialDelayMs: 2_000,
       maxDelayMs: 20_000,
       maxElapsedMs: 60_000,
-      retryOn: ["network", "timeout", "overloaded"],
+      retryOn: ["network", "timeout", "overloaded", "server_error"],
     });
   });
 
@@ -66,7 +66,7 @@ describe("retry config (`retry:` in config.yaml)", () => {
     expect(warnings.join("\n")).toMatch(/retry\.maxDelayMs \(1000\) is below retry\.initialDelayMs \(4000\)/);
   });
 
-  it("accepts only the categories that can be retried, and keeps the two rate-limit kinds together", () => {
+  it("accepts retryable provider errors and keeps the two rate-limit kinds together", () => {
     const { config, warnings } = parseRetryConfig({ retryOn: ["rate_limited", "auth", "Network", "network", "credits_exhausted"] });
     expect(config.retryOn).toEqual(["rate_limited", "network", "tpm_rate_limited"]);
     expect(warnings.join("\n")).toMatch(/"auth" is not a category that can be retried/);

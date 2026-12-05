@@ -19,9 +19,15 @@ import {
 import { TuiPermissionModePicker } from '../../features/interaction/permission-mode-picker.js';
 import {
   TuiSettingsPicker,
+  type TuiSettingsChoice,
   type TuiSettingsSwitch,
   type TuiSettingsSwitchState,
 } from '../../features/settings/picker.js';
+import {
+  TUI_RATE_LIMIT_MODE_LABELS,
+  TUI_RATE_LIMIT_MODES,
+  TuiRateLimitPicker,
+} from '../../features/settings/rate-limit-picker.js';
 import { TuiHotkeysPicker } from '../../features/settings/hotkeys-picker.js';
 import { submittedEditorContent, submittedEditorTransport, type Editor } from '../../widgets/editor/editor.js';
 import type { TuiInteractionSurface } from '../../shell/interaction-surface.js';
@@ -117,6 +123,11 @@ export interface TuiCommandFlowOptions {
     read(): Promise<TuiPtcSetting | undefined>;
     write(enabled: boolean): Promise<TuiPtcSetting | undefined>;
   };
+  /** Provider retry behavior; absent when this host cannot read or persist it. */
+  readonly rateLimitSetting?: {
+    read(): Promise<string | undefined>;
+    write(mode: string): Promise<string | undefined>;
+  };
   readonly auth?: AlranAuthPort;
   readonly openExternalTarget?: TuiExternalTargetOpener;
   readonly interactionFlow: TuiInteractionFlow;
@@ -207,6 +218,7 @@ export class TuiCommandFlow {
   private apiKeyInput: TuiApiKeyInput | undefined;
   private permissionModePicker: TuiPermissionModePicker | undefined;
   private settingsPicker: TuiSettingsPicker | undefined;
+  private rateLimitPicker: TuiRateLimitPicker | undefined;
   private hotkeysPicker: TuiHotkeysPicker | undefined;
   private submissionCounter = 0;
   private preparingMessages = 0;
@@ -1415,6 +1427,7 @@ export class TuiCommandFlow {
       feedback: async ({ args }) => this.options.feedbackFlow.show(args),
       ci: async ({ args }) => this.options.ciFlow?.show(args),
       settings: () => this.showSettingsPicker(),
+      ratelimit: () => this.showRateLimitPicker(),
       statusline: () => this.options.showStatusLine?.(),
       theme: () => this.options.showTheme?.(),
       mascot: () => this.options.showMascot?.(),
@@ -1826,11 +1839,39 @@ export class TuiCommandFlow {
       },
       {
         switches: this.settingsSwitches(),
+        choices: this.settingsChoices(),
         onChanged: () => this.options.onChanged(),
         onClosedFailure: (message) => this.options.append(message, 'warning'),
       },
     );
     this.settingsPicker = picker;
+    this.options.surface.show(picker);
+  }
+
+  private showRateLimitPicker(): void {
+    const setting = this.options.rateLimitSetting;
+    if (!setting) {
+      this.options.append('Provider retry options are not available in this host.', 'warning');
+      return;
+    }
+    if (this.rateLimitPicker) {
+      this.options.surface.close(this.rateLimitPicker);
+      this.rateLimitPicker = undefined;
+    }
+    const picker = new TuiRateLimitPicker({
+      read: () => setting.read(),
+      save: async (mode) => {
+        const effective = await setting.write(mode);
+        if (effective === undefined) throw new Error('provider retry setting unavailable');
+        this.options.setHint(`Provider errors: ${TUI_RATE_LIMIT_MODE_LABELS[mode]}`);
+      },
+      onClose: () => {
+        this.options.surface.close(picker);
+        if (this.rateLimitPicker === picker) this.rateLimitPicker = undefined;
+      },
+      requestRender: this.options.onChanged,
+    });
+    this.rateLimitPicker = picker;
     this.options.surface.show(picker);
   }
 
@@ -1865,6 +1906,33 @@ export class TuiCommandFlow {
       });
     }
     return switches;
+  }
+
+  /** Fixed-list preferences owned by the Runtime; a host without one leaves its row out. */
+  private settingsChoices(): TuiSettingsChoice[] {
+    const choices: TuiSettingsChoice[] = [];
+    const rateLimit = this.options.rateLimitSetting;
+    if (rateLimit) {
+      const project = (mode: string | undefined) =>
+        mode === undefined
+          ? undefined
+          : { value: mode, note: 'Applies to new model requests after HTTP 429 or 5xx responses.' };
+      choices.push({
+        id: 'rate-limit',
+        label: 'Provider errors (429 / 5xx)',
+        description:
+          'What happens after provider throttling or a server error; Enter cycles the behavior. /ratelimit opens the picker.',
+        values: TUI_RATE_LIMIT_MODES.map((mode) => ({
+          value: mode,
+          label: TUI_RATE_LIMIT_MODE_LABELS[mode],
+        })),
+        read: async () => project(await rateLimit.read()),
+        write: async (mode) => project(await rateLimit.write(mode)),
+        describeFailure: (action) =>
+          `Couldn't ${action === 'read' ? 'read' : 'save'} this setting. Check config.yaml, then retry.`,
+      });
+    }
+    return choices;
   }
 
   private showHotkeysPicker(): void {

@@ -867,6 +867,16 @@ function createPeripheralApplication(
         });
         return host.apiHost.configGetter().promptSuggestion?.enabled === true;
       },
+      getRateLimitMode: async () =>
+        host.apiHost.configGetter().rateLimit?.mode,
+      setRateLimitMode: async ({ mode }) => {
+        // Only the mode is persisted here; the backoff numbers stay in config.yaml.
+        await host.apiHost.updateConfig({
+          field: "rateLimit.mode",
+          set: mode,
+        });
+        return host.apiHost.configGetter().rateLimit?.mode;
+      },
     },
     backgroundTasks: {
       list: async ({

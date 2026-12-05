@@ -106,6 +106,8 @@ export interface LaunchTuiOptions {
   contextMode?: AlranContextMode;
   /** `--ptc`: Programmatic Tool Calling for new Sessions in this process only. */
   ptc?: boolean;
+  /** `--rate-limit <mode>`: provider throttling (429) and server errors (5xx) for this process. */
+  rateLimit?: string;
   lane?: string;
   systemPromptOverrides?: SystemPromptOverrides;
   /** Link display name for this session (--link-name); overrides config. */
@@ -131,6 +133,7 @@ interface RuntimeLifecycleModule {
       version: string;
       surface: 'tui';
       ptcLaunchOverride?: boolean;
+      rateLimitLaunchOverride?: string;
       observability: TuiObservability;
       contextMode?: AlranContextMode;
       lane?: string;
@@ -389,6 +392,7 @@ export async function launchTui(
           version: options.version,
           surface: 'tui',
           ...(options.ptc ? { ptcLaunchOverride: true } : {}),
+          ...(options.rateLimit ? { rateLimitLaunchOverride: options.rateLimit } : {}),
           observability,
           ...(options.contextMode ? { contextMode: options.contextMode } : {}),
           ...(bedrockLane ? { lane: bedrockLane } : {}),

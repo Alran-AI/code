@@ -8,9 +8,9 @@ import type {
   RunawayGuardOverride,
 } from "@alran/config";
 import {
+  combinedRetryPolicy,
   getRuntimeRegion,
   isLocalSourceProvenanceEnabled,
-  retryPolicyFromConfig,
 } from "@alran/config";
 import type { RuntimeConversation } from "@alran/conversation-contract";
 import type {
@@ -1004,8 +1004,9 @@ async function initializeRuntimeTurnSystem(
         // takes effect on the next request without a restart.
         resolveLlmRetry: () => ({
           observer: llmRetryObserver,
-          policy: retryPolicyFromConfig(
+          policy: combinedRetryPolicy(
             input.product.preparation.configBuilder.config().retry,
+            input.product.preparation.configBuilder.config().rateLimit,
           ),
         }),
         normalExtensions: [

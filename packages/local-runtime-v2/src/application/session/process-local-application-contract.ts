@@ -2,6 +2,7 @@ import type {
   GlobalEvent,
   GlobalThreadGoal,
 } from "@alran/shared/global-events";
+import type { RateLimitMode } from "@alran/config";
 import type { ThreadGoalAttachment, ThreadGoalPatchInput } from "@alran/goal";
 import type {
   AskQuestionnaireReplyAnswer,
@@ -263,6 +264,10 @@ export interface LocalRuntimeApplication {
     getPtcEnabled?(): Promise<boolean>;
     /** Persists `beta.ptc` in config.yaml and returns the effective value. */
     setPtcEnabled?(input: { enabled: boolean }): Promise<boolean>;
+    /** Effective `rateLimit.mode` — what happens after a rate limit (429). */
+    getRateLimitMode?(): Promise<RateLimitMode | undefined>;
+    /** Persists `rateLimit.mode` in config.yaml and returns the effective value. */
+    setRateLimitMode?(input: { mode: RateLimitMode }): Promise<RateLimitMode | undefined>;
   };
   readonly models?: {
     list(input?: { sessionId?: string }): Promise<readonly unknown[]>;

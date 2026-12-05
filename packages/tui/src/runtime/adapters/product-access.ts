@@ -1,4 +1,4 @@
-import { isLegacyManagedAlranProvider } from "@alran/config";
+import { isLegacyManagedAlranProvider, type RateLimitMode } from "@alran/config";
 import {
   normalizeTuiPermissionMode,
   type TuiPermissionMode,
@@ -110,6 +110,17 @@ export class TuiProductAccess {
   /** Undefined when this Runtime cannot persist the switch. */
   async setPtcEnabled(enabled: boolean): Promise<boolean | undefined> {
     return this.context.service('config.ptc.write').setPtcEnabled(enabled);
+  }
+
+  /** Undefined when this Runtime cannot read the rate-limit behavior. */
+  async getRateLimitMode(): Promise<string | undefined> {
+    return this.context.service('config.rate-limit.read').getRateLimitMode();
+  }
+
+  /** Undefined when this Runtime cannot persist the rate-limit behavior. */
+  async setRateLimitMode(mode: string): Promise<string | undefined> {
+    // The CLI/TUI boundary only carries strings; the mode is validated at the flag.
+    return this.context.service('config.rate-limit.write').setRateLimitMode(mode as RateLimitMode);
   }
 
   async listModels(sessionId?: string): Promise<TuiModel[]> {

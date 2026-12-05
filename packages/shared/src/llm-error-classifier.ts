@@ -45,6 +45,7 @@ export const LLM_RETRY_REASONS = [
   'rate_limited',
   'tpm_rate_limited',
   'overloaded',
+  'server_error',
 ] as const;
 export type LLMRetryReason = (typeof LLM_RETRY_REASONS)[number];
 
@@ -401,8 +402,8 @@ export function toLLMMetricErrorKind(facts: LLMErrorFacts): LLMMetricErrorKind {
  * Strict transport-retry policy shared by all hosts that opt into framework retry.
  *
  * Product quota, credits, auth and explicit cancellation always win over an outer
- * transient-looking HTTP status. Only the bounded allowlist below is retryable;
- * generic 5xx and unknown failures deliberately fail closed.
+ * transient-looking HTTP status. The explicit retry allowlist includes provider
+ * throttling, overload and HTTP 5xx; unknown failures still fail closed.
  */
 export function toLLMRetryDecision(normalized: NormalizedLLMError): LLMRetryDecision {
   const { facts } = normalized;
@@ -448,6 +449,9 @@ export function toLLMRetryDecision(normalized: NormalizedLLMError): LLMRetryDeci
     };
   }
   if (status === 529) return { retryable: true, reason: 'overloaded' };
+  if (status !== undefined && status >= 500) {
+    return { retryable: true, reason: 'server_error' };
+  }
   return { retryable: false, reason: metricKind };
 }
 
