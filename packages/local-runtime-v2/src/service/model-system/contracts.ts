@@ -428,6 +428,8 @@ export interface ModelConnectionTestResult {
   errorMessage?: string;
   /** Vision input capability observed while testing the model, when probed. */
   vision?: VisionProbeState;
+  /** Human-readable probe outcome (e.g. the provider's rejection message), when probed. */
+  visionDetail?: string;
 }
 
 export class LocalModelProviderError extends Error {
@@ -472,6 +474,8 @@ export interface ModelProviderTestOutcome {
   status: ModelCacheStatusView;
   /** Vision input capability observed while testing the model, when probed. */
   vision?: VisionProbeState;
+  /** Human-readable probe outcome (e.g. the provider's rejection message), when probed. */
+  visionDetail?: string;
 }
 
 export interface UserModelProviderCandidateView {

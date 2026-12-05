@@ -42,6 +42,7 @@ interface PreparedCandidateTest {
   entry?: ModelCacheStatusEntry;
   status?: ModelCacheStatusView;
   vision?: VisionProbeState;
+  visionDetail?: string;
   failed: boolean;
 }
 
@@ -104,6 +105,7 @@ export async function testUserModelCandidate(
     ok: result.ok,
     status: requireCacheStatusView(context.toCacheEntry(result, target.fingerprint)),
     ...(result.vision ? { vision: result.vision } : {}),
+    ...(result.visionDetail ? { visionDetail: result.visionDetail } : {}),
   };
 }
 
@@ -177,6 +179,7 @@ async function prepareCandidateTest(
     entry,
     status: requireCacheStatusView(entry),
     ...(result.vision ? { vision: result.vision } : {}),
+    ...(result.visionDetail ? { visionDetail: result.visionDetail } : {}),
     failed: !result.ok,
   };
 }

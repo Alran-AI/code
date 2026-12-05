@@ -78,8 +78,12 @@ export class ModelConnectionTester {
   ): Promise<ModelConnectionTestResult> {
     if (this.skipVisionProbe || target.api !== 'openai-completions') return result;
     try {
-      const { state } = await probeModelVision(target, { fetchImpl: this.fetchImpl });
-      return { ...result, vision: state };
+      const { state, detail } = await probeModelVision(target, { fetchImpl: this.fetchImpl });
+      return {
+        ...result,
+        vision: state,
+        ...(detail ? { visionDetail: detail } : {}),
+      };
     } catch {
       return result;
     }

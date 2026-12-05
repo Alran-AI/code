@@ -65,6 +65,7 @@ async function testModelNow(
     ok: result.ok,
     status: requireCacheStatusView(entry),
     ...(result.vision ? { vision: result.vision } : {}),
+    ...(result.visionDetail ? { visionDetail: result.visionDetail } : {}),
   };
 }
 

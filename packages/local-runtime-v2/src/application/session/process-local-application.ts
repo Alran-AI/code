@@ -178,6 +178,7 @@ export function createProcessLocalApplication(
           success: outcome.ok,
           status: outcome.status,
           ...(outcome.vision ? { vision: outcome.vision } : {}),
+          ...(outcome.visionDetail ? { visionDetail: outcome.visionDetail } : {}),
         };
       },
       testModel: async ({ providerId, modelId }) => {
@@ -186,6 +187,7 @@ export function createProcessLocalApplication(
           success: outcome.ok,
           status: outcome.status,
           ...(outcome.vision ? { vision: outcome.vision } : {}),
+          ...(outcome.visionDetail ? { visionDetail: outcome.visionDetail } : {}),
         };
       },
     },

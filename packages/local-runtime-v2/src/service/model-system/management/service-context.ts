@@ -170,13 +170,23 @@ async function runConnectionTestCases(
 ): Promise<ModelConnectionTestResult> {
   const failures: Array<{ label: string; result: ModelConnectionTestResult }> = [];
   let successVision: VisionProbeState | undefined;
+  let successVisionDetail: string | undefined;
   for (const testCase of cases) {
     const result = await tester.test(testCase.dedupKey, testCase.target);
     if (!result.ok) failures.push({ label: testCase.label, result });
-    else if (result.vision) successVision = result.vision;
+    else if (result.vision) {
+      successVision = result.vision;
+      successVisionDetail = result.visionDetail;
+    }
   }
   const firstFailure = failures[0];
-  if (!firstFailure) return { ok: true, ...(successVision ? { vision: successVision } : {}) };
+  if (!firstFailure) {
+    return {
+      ok: true,
+      ...(successVision ? { vision: successVision } : {}),
+      ...(successVisionDetail ? { visionDetail: successVisionDetail } : {}),
+    };
+  }
   return {
     ok: false,
     ...(firstFailure.result.errorCode ? { errorCode: firstFailure.result.errorCode } : {}),
