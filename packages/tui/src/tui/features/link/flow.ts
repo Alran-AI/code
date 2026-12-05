@@ -128,9 +128,10 @@ export class TuiLinkFlow {
     }
   }
 
-  private async send(host: TuiLinkHost, rest: string[]): Promise<void> {
+  private async send(host: TuiLinkHost, rawArgs: string[]): Promise<void> {
     const append = (text: string, kind?: 'final-summary' | 'warning' | 'error') =>
       this.opts.append(text, kind);
+    let rest = rawArgs;
     if (rest.length < 2) {
       append('Usage: /link send <session> <text…> [--notify-idle]', 'warning');
       return;

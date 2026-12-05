@@ -205,37 +205,36 @@ export class TuiLinkHost {
     this.registry.writeEntry(next);
     this.entry = next;
 
-    const self = this;
     this.server = new LinkServer({
-      entry: () => self.currentEntry(),
+      entry: () => this.currentEntry(),
       registry: this.registry,
       logger: this.logger,
       limits: LINK_LIMITS_DEFAULTS,
       inbound: () => this.inboundOverride ?? this.opts.linkConfig.inbound,
-      permissionClass: () => self.currentEntry().permissionClass,
+      permissionClass: () => this.currentEntry().permissionClass,
       // The host counts the turns (deliver port); the server refuses while
       // the same guard is stopped.
-      loopGuard: self.loopGuard,
+      loopGuard: this.loopGuard,
       ports: {
         deliver: async (args) => {
-          await self.opts.runtime.steer({
+          await this.opts.runtime.steer({
             sessionId,
             source: 'link',
             message: { content: args.envelope },
             producerId: 'link',
             idempotencyKey: `link-${randomBytes(6).toString('hex')}`,
           });
-          self.notices.push({ kind: 'delivered', fromName: args.fromName, text: args.text });
+          this.notices.push({ kind: 'delivered', fromName: args.fromName, text: args.text });
           // Count the message-triggered turn; announce exactly once when the
           // guard trips so the session stops answering Link messages.
-          const wasStopped = self.loopGuard.isStopped();
-          self.loopGuard.noteMessageTriggeredTurn();
-          if (!wasStopped && self.loopGuard.isStopped()) {
-            self.notices.push({ kind: 'loop-stopped', turns: self.loopGuard.count });
+          const wasStopped = this.loopGuard.isStopped();
+          this.loopGuard.noteMessageTriggeredTurn();
+          if (!wasStopped && this.loopGuard.isStopped()) {
+            this.notices.push({ kind: 'loop-stopped', turns: this.loopGuard.count });
           }
         },
         onHeld: (held) => {
-          self.notices.push({
+          this.notices.push({
             kind: 'held',
             heldId: held.id,
             fromName: held.fromName,
@@ -243,7 +242,7 @@ export class TuiLinkHost {
           });
         },
         onLoopStopped: (turns) => {
-          self.notices.push({ kind: 'loop-stopped', turns });
+          this.notices.push({ kind: 'loop-stopped', turns });
         },
         onEntryUpdate: (patch) => {
           if (this.entry) {
