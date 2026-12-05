@@ -10,11 +10,14 @@ import {
   type ModelProviderTestOutcome,
   type SaveUserModelProviderCandidateOutcome,
   type UserModelProviderCandidateView,
+  type VisionProbeState,
 } from '../contracts.js';
 import type { DiscoveredModel } from '../connectivity/discover-models.js';
 import { modelConfigFingerprint, type ModelCacheStatusEntry } from '../catalog/model-cache.js';
 import {
   ModelProviderServiceContext,
+  hasVisionInputCapability,
+  withVisionInputCapability,
   type ResolvedConnectionTestTarget,
   type ResolvedUserProviderCandidate,
 } from './service-context.js';
@@ -38,6 +41,7 @@ interface PreparedCandidateTest {
   target?: ResolvedConnectionTestTarget;
   entry?: ModelCacheStatusEntry;
   status?: ModelCacheStatusView;
+  vision?: VisionProbeState;
   failed: boolean;
 }
 
@@ -99,6 +103,7 @@ export async function testUserModelCandidate(
   return {
     ok: result.ok,
     status: requireCacheStatusView(context.toCacheEntry(result, target.fingerprint)),
+    ...(result.vision ? { vision: result.vision } : {}),
   };
 }
 
@@ -171,6 +176,7 @@ async function prepareCandidateTest(
     target,
     entry,
     status: requireCacheStatusView(entry),
+    ...(result.vision ? { vision: result.vision } : {}),
     failed: !result.ok,
   };
 }
@@ -194,6 +200,7 @@ async function persistCandidate(
       transaction.commit.blocked = 'config_changed';
       return;
     }
+    applyCandidateVisionCapability(transaction);
     if (!(await persistCandidateCache(context, transaction))) return;
     tree[transaction.resolved.providerKey] = transaction.resolved.provider;
     draft.custom_provider = tree as Record<string, unknown>;
@@ -213,6 +220,22 @@ function candidateRevisionChanged(
   if (!resolved.expectedRevision) return tree[resolved.providerKey] !== undefined;
   const latest = currentConfig.custom_provider?.[resolved.providerKey];
   return !latest || modelConfigFingerprint(latest) !== resolved.expectedRevision;
+}
+
+/**
+ * Persists a verified vision capability on the candidate being saved: when the
+ * connection test probed the tested model as vision-capable, mark it so that
+ * new sessions can attach images. `unknown`/`unsupported` leave the model as is.
+ */
+function applyCandidateVisionCapability(transaction: CandidateSaveTransaction): void {
+  if (transaction.test.vision !== 'supported' || !transaction.modelId) return;
+  const provider = transaction.resolved.provider;
+  const model = provider.models?.[transaction.modelId];
+  if (!model || hasVisionInputCapability(model)) return;
+  provider.models = {
+    ...provider.models,
+    [transaction.modelId]: withVisionInputCapability(model),
+  };
 }
 
 async function persistCandidateCache(

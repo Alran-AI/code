@@ -174,11 +174,19 @@ export function createProcessLocalApplication(
         options.modelProvider.providers.deleteUserProvider({ providerId }),
       testProvider: async ({ providerId }) => {
         const outcome = await options.modelProvider.providers.testProvider(providerId);
-        return { success: outcome.ok, status: outcome.status };
+        return {
+          success: outcome.ok,
+          status: outcome.status,
+          ...(outcome.vision ? { vision: outcome.vision } : {}),
+        };
       },
       testModel: async ({ providerId, modelId }) => {
         const outcome = await options.modelProvider.providers.testModel(providerId, modelId);
-        return { success: outcome.ok, status: outcome.status };
+        return {
+          success: outcome.ok,
+          status: outcome.status,
+          ...(outcome.vision ? { vision: outcome.vision } : {}),
+        };
       },
     },
     workspace: options.workspace,

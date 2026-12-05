@@ -8,6 +8,7 @@ import { completeSimple, type ThinkingLevel } from '@earendil-works/pi-ai';
 import { withOpenCodeGoHeaders } from '@alran/shared';
 
 import { buildProviderHeaders, providerCompletionUrl } from './provider-request.js';
+import { probeModelVision } from './vision-probe.js';
 import {
   isThinkingEffortDisabled,
   resolveAlranM3ThinkingProtocol,
@@ -23,6 +24,8 @@ import type {
 export interface ModelConnectionTesterOptions {
   fetchImpl?: typeof fetch;
   timeoutMs?: number;
+  /** Skip the post-ping vision capability probe (adds one tiny image request). */
+  skipVisionProbe?: boolean;
 }
 
 const DEFAULT_TIMEOUT_MS = 10_000;
@@ -31,11 +34,13 @@ const MAX_UPSTREAM_ERROR_CHARS = 1_200;
 export class ModelConnectionTester {
   private readonly fetchImpl: typeof fetch;
   private readonly timeoutMs: number | undefined;
+  private readonly skipVisionProbe: boolean;
   private readonly inFlight = new Map<string, Promise<ModelConnectionTestResult>>();
 
   constructor(options: ModelConnectionTesterOptions = {}) {
     this.fetchImpl = options.fetchImpl ?? fetch;
     this.timeoutMs = options.timeoutMs;
+    this.skipVisionProbe = options.skipVisionProbe === true;
   }
 
   // One in-flight test per dedup key (provider or provider/model): concurrent
@@ -53,9 +58,30 @@ export class ModelConnectionTester {
     target: ModelConnectionTestTarget,
   ): Promise<ModelConnectionTestResult> {
     try {
-      return await this.runTest(target);
+      const result = await this.runTest(target);
+      if (!result.ok) return result;
+      return await this.attachVisionProbe(result, target);
     } finally {
       this.inFlight.delete(dedupKey);
+    }
+  }
+
+  /**
+   * After a successful ping, probe vision input support for OpenAI-compatible
+   * models: `/v1/models` does not expose input modalities, so discovered models
+   * would otherwise be treated as text-only even when the model supports images.
+   * The probe never fails the test; any error yields `vision: 'unknown'`.
+   */
+  private async attachVisionProbe(
+    result: ModelConnectionTestResult,
+    target: ModelConnectionTestTarget,
+  ): Promise<ModelConnectionTestResult> {
+    if (this.skipVisionProbe || target.api !== 'openai-completions') return result;
+    try {
+      const { state } = await probeModelVision(target, { fetchImpl: this.fetchImpl });
+      return { ...result, vision: state };
+    } catch {
+      return result;
     }
   }
 

@@ -14,6 +14,7 @@ import {
   type ModelConnectionTestResult,
   type ModelConnectionTestTarget,
   type UserModelProviderCandidateView,
+  type VisionProbeState,
 } from '../contracts.js';
 import type { ModelDiscoveryTarget } from '../connectivity/discover-models.js';
 import { modelConnectionTestFingerprint } from '../catalog/config-fingerprint.js';
@@ -168,12 +169,14 @@ async function runConnectionTestCases(
   cases: readonly ConnectionTestCase[],
 ): Promise<ModelConnectionTestResult> {
   const failures: Array<{ label: string; result: ModelConnectionTestResult }> = [];
+  let successVision: VisionProbeState | undefined;
   for (const testCase of cases) {
     const result = await tester.test(testCase.dedupKey, testCase.target);
     if (!result.ok) failures.push({ label: testCase.label, result });
+    else if (result.vision) successVision = result.vision;
   }
   const firstFailure = failures[0];
-  if (!firstFailure) return { ok: true };
+  if (!firstFailure) return { ok: true, ...(successVision ? { vision: successVision } : {}) };
   return {
     ok: false,
     ...(firstFailure.result.errorCode ? { errorCode: firstFailure.result.errorCode } : {}),
@@ -182,6 +185,28 @@ async function runConnectionTestCases(
       .join('; ')
       .slice(0, 500),
   };
+}
+
+/**
+ * Marks a model config as vision-capable: adds `image` to its input modalities
+ * (plus `attachment`) without touching anything else. Idempotent.
+ */
+export function withVisionInputCapability(model: LocalModelConfig): LocalModelConfig {
+  const input = model.modalities?.input ?? ['text'];
+  if (input.includes('image')) return model;
+  return {
+    ...model,
+    attachment: true,
+    modalities: {
+      ...model.modalities,
+      input: [...input, 'image'],
+      output: model.modalities?.output ?? ['text'],
+    },
+  };
+}
+
+export function hasVisionInputCapability(model: LocalModelConfig | undefined): boolean {
+  return (model?.modalities?.input ?? []).includes('image');
 }
 
 function connectionTestFailureMessage(result: ModelConnectionTestResult): string {
@@ -450,6 +475,43 @@ export class ModelProviderServiceContext {
       ...(result.errorCode ? { last_error_code: result.errorCode } : {}),
       ...(result.errorMessage ? { last_error_message: result.errorMessage } : {}),
     };
+  }
+
+  /**
+   * Persists a vision capability verified by a connection test into the saved
+   * custom-provider model config so that new sessions can attach images. No-op
+   * unless the probe says `supported` and the saved config still lacks the
+   * image input modality. Returns true when the config was updated.
+   */
+  async applyVerifiedVisionCapability(
+    providerId: string,
+    modelId: string,
+    vision: VisionProbeState | undefined,
+  ): Promise<boolean> {
+    if (vision !== 'supported') return false;
+    const parsed = parseProviderId(providerId);
+    if (parsed?.source !== 'custom_provider') return false;
+    const current = this.deps.configGetter().custom_provider?.[parsed.providerKey];
+    if (!current?.models?.[modelId] || hasVisionInputCapability(current.models[modelId])) {
+      return false;
+    }
+    try {
+      await this.deps.updateByokConfig((draft) => {
+        const tree = (draft.custom_provider ?? {}) as Record<string, unknown>;
+        const live = tree[parsed.providerKey] as LocalCustomProviderConfig | undefined;
+        const liveModel = live?.models?.[modelId];
+        if (!live || !liveModel || hasVisionInputCapability(liveModel)) return;
+        tree[parsed.providerKey] = {
+          ...live,
+          models: { ...live.models, [modelId]: withVisionInputCapability(liveModel) },
+        };
+        draft.custom_provider = tree;
+      });
+      return true;
+    } catch {
+      // A concurrent config write won the race; leave the capability untouched.
+      return false;
+    }
   }
 
   /** Accepts `custom_provider:<key>` or a bare key; 404 when not configured. */

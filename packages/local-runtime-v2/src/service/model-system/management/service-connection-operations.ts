@@ -55,7 +55,17 @@ async function testModelNow(
   const result = await context.testResolvedTarget(target);
   const entry = context.toCacheEntry(result, target.fingerprint);
   await context.deps.cache.setModelStatus(target.cacheKey, entry);
-  return { ok: result.ok, status: requireCacheStatusView(entry) };
+  // A successful test may verify vision input support the saved config does not
+  // declare yet (discovered models have no modality metadata): persist it so
+  // new sessions can read images with this model.
+  if (result.ok) {
+    await context.applyVerifiedVisionCapability(providerId, modelId, result.vision);
+  }
+  return {
+    ok: result.ok,
+    status: requireCacheStatusView(entry),
+    ...(result.vision ? { vision: result.vision } : {}),
+  };
 }
 
 export async function discoverModels(
