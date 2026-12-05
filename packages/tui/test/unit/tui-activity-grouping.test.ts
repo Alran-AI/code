@@ -133,17 +133,19 @@ describe('Case 3 — file edit grouping', () => {
   });
 });
 
-/** 4. Diff statistics match the actual diff. */
+/** 4. Diff statistics live in the expanded preview, not the summary header. */
 describe('Case 4 — diff statistics accuracy', () => {
-  it('aggregates +/− across the edits to match the real diffs', () => {
+  it('keeps the summary to the edit count and reveals per-file targets in details', () => {
     const view = new TranscriptView(() => [
       edit('e1', 'src/a.ts', 48, 8),
       edit('e2', 'src/b.ts', 0, 4),
     ]);
     const out = render(view);
     expect(out).toContain('Edited 2 files');
-    expect(out).toContain('+48');
-    expect(out).toContain('-12');
+    view.toggleDetailMode();
+    const detailed = render(view);
+    expect(detailed).toContain('src/a.ts');
+    expect(detailed).toContain('src/b.ts');
   });
 });
 
@@ -198,15 +200,15 @@ describe('Case 7 — live output updates', () => {
 
 /** 8. Failed commands are immediately recognizable. */
 describe('Case 8 — failed commands are visible', () => {
-  it('flags a failed command in the group header', () => {
+  it('flags a failed command with its own red line', () => {
     const view = new TranscriptView(() => [
       shell('s1', 'pnpm install'),
       shell('s2', 'pnpm build', 'failed'),
       shell('s3', 'pnpm test'),
     ]);
     const out = render(view);
-    expect(out).toContain('Ran 3 commands');
-    expect(out).toContain('1 failed');
+    expect(out).toContain('Ran 2 commands');
+    expect(out).toContain('✕ pnpm build');
   });
 });
 
@@ -361,11 +363,13 @@ describe('Case 16 — execution wave across thinking and categories', () => {
       read('r5', 'src/f.ts'),
     ]);
     const out = render(view);
-    // One row, categories in first-appearance order, failures riding their part.
-    expect(out).toContain('Ran 5 commands · Searched 2 searches · failed · Read 5 files');
+    // One row, categories in first-appearance order; failures get their own red lines.
+    expect(out).toContain('Ran 5 commands · Read 5 files');
+    expect(out).toContain('✕ Search failed (AI SDK|ai-sdk|aisdk)');
+    expect(out).toContain('✕ Search failed (ai.?sdk|aisdk)');
     expect(out).not.toMatch(/Thinking|Thought/i);
     const waveLine = out.split('\n').find((line) => line.includes('Ran 5 commands'));
-    expect(waveLine).toMatch(/^└ ! /);
+    expect(waveLine).toMatch(/^ {2}Ran 5 commands/u);
 
     // Expansion restores every original step in order.
     view.toggleDetailMode();

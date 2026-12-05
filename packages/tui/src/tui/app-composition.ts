@@ -344,7 +344,6 @@ export function createTuiApplicationWidgets(options: {
     { phase: 'idle' },
     {
       requestRender: () => options.tui.requestRender(),
-      keybindings: options.app.keybindings,
     },
   );
   const imagePreview = new TuiComposerImagePreview({

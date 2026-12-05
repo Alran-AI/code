@@ -163,7 +163,9 @@ function finalizeTruncatedResult(
 	maxWidth: number,
 	pad: boolean,
 ): string {
-	const reset = "\x1b[0m";
+	// Plain input (NO_COLOR, non-TTY) must stay plain: a stray SGR reset would
+	// leak escape sequences into a terminal that asked for no color.
+	const reset = prefix.includes("\x1b") || ellipsis.includes("\x1b") ? "\x1b[0m" : "";
 	const hyperlinkClose = getActiveOsc8Close(prefix);
 	const visibleWidth = prefixWidth + ellipsisWidth;
 	let result: string;

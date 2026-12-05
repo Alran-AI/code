@@ -1,8 +1,14 @@
 import type { TuiBackgroundTask } from '../../runtime/port.js';
-import type { TuiAgentTeamSnapshot } from '../agent-team/model.js';
+import {
+  renderLiveAgentArea,
+  type LiveAgentRowModel,
+} from '../agent-team/live-agent-area.js';
+import {
+  tuiAgentTeamMemberLabel,
+  type TuiAgentTeamMember,
+  type TuiAgentTeamSnapshot,
+} from '../agent-team/model.js';
 import type { Component } from '../rendering/component.js';
-import { truncateToWidth } from '../rendering/text.js';
-import { tuiChalk as chalk, tuiColors as colors } from '../theme/runtime.js';
 import type { TuiTodoItem } from '../todo/model.js';
 import type { TuiKeybindingRegistry } from './keybindings.js';
 import { TuiTodoPanel } from './todo-panel.js';
@@ -73,11 +79,72 @@ export class TuiTaskPanel implements Component {
 
   private renderWorkSummary(width: number): string[] {
     const team = this.agentTeam;
-    const activeTeam = team !== undefined && hasActiveAgent(team) ? team : undefined;
-    const tasksRequiringAttention = this.backgroundTasks.filter(isTaskVisibleInSummary);
-    if (!activeTeam && tasksRequiringAttention.length === 0) return [];
-    return [renderWorkHeader(activeTeam, tasksRequiringAttention, width)];
+    const rows: LiveAgentRowModel[] = [];
+    if (team) {
+      for (const member of team.members) {
+        if (!isLiveTeamMember(member)) continue;
+        rows.push(teamMemberRow(member, team));
+      }
+    }
+    for (const task of this.backgroundTasks) {
+      if (!isTaskVisibleInSummary(task)) continue;
+      rows.push(backgroundTaskRow(task));
+    }
+    if (rows.length === 0) return [];
+    return renderLiveAgentArea(rows, width);
   }
+}
+
+/** Active or failed members are live rows; settled, delivered work is not. */
+function isLiveTeamMember(member: TuiAgentTeamMember): boolean {
+  return (
+    member.status === 'queued' ||
+    member.status === 'running' ||
+    member.status === 'waiting' ||
+    member.status === 'failed'
+  );
+}
+
+function teamMemberRow(
+  member: TuiAgentTeamMember,
+  snapshot: TuiAgentTeamSnapshot,
+): LiveAgentRowModel {
+  const state =
+    member.status === 'waiting'
+      ? 'approval'
+      : member.status === 'failed'
+        ? 'failed'
+        : member.status === 'queued'
+          ? 'queued'
+          : 'running';
+  return {
+    name: tuiAgentTeamMemberLabel(member, snapshot),
+    state,
+    ...(member.activity ? { action: member.activity } : {}),
+    startedAtMs: member.startedAtMs,
+    updatedAtMs: member.updatedAtMs,
+  };
+}
+
+function backgroundTaskRow(task: TuiBackgroundTask): LiveAgentRowModel {
+  const state =
+    task.status === 'queued'
+      ? 'queued'
+      : task.status === 'running' || task.status === 'stopping'
+        ? 'running'
+        : task.status === 'failed' || task.status === 'lost'
+          ? 'failed'
+          : task.status === 'succeeded'
+            ? 'done'
+            : 'stopped';
+  return {
+    name: task.description?.trim() || 'Background task',
+    state,
+    ...(task.kind === 'bash' && task.command?.trim() ? { action: task.command } : {}),
+    startedAtMs: task.startedAtMs ?? task.createdAtMs,
+    updatedAtMs: task.updatedAtMs,
+    ...(task.endedAtMs !== undefined ? { finishedAtMs: task.endedAtMs } : {}),
+  };
 }
 
 function allocateSectionRows(lengths: readonly number[], height: number): number[] {
@@ -116,56 +183,6 @@ function fitTaskSection(
   if (!summary) return [];
   if (height === 1) return [summary];
   return [...section.lines.slice(0, height - 1), summary];
-}
-
-function hasActiveAgent(snapshot: TuiAgentTeamSnapshot): boolean {
-  return snapshot.members.some(
-    (member) =>
-      member.status === 'queued' || member.status === 'running' || member.status === 'waiting',
-  );
-}
-
-function renderWorkHeader(
-  team: TuiAgentTeamSnapshot | undefined,
-  tasks: readonly TuiBackgroundTask[],
-  width: number,
-): string {
-  const agentActive = (team?.summary.running ?? 0) + (team?.summary.queued ?? 0);
-  const agentWaiting = team?.summary.waiting ?? 0;
-  const backgroundActive = tasks.filter((task) => isActiveTask(task.status)).length;
-  const failed =
-    (team?.summary.failed ?? 0) +
-    tasks.filter((task) => task.status === 'failed' || task.status === 'lost').length;
-  const ready = tasks.filter((task) => task.status === 'succeeded').length;
-  const cancelled =
-    (team?.summary.stopped ?? 0) + tasks.filter((task) => task.status === 'canceled').length;
-  const counts = [
-    failed > 0 ? `${String(failed)} failed` : undefined,
-    agentWaiting > 0
-      ? `${String(agentWaiting)} agent${agentWaiting === 1 ? '' : 's'} waiting`
-      : undefined,
-    agentActive > 0
-      ? `${String(agentActive)} agent${agentActive === 1 ? '' : 's'} active`
-      : undefined,
-    backgroundActive > 0 ? `${String(backgroundActive)} background active` : undefined,
-    ready > 0 ? `${String(ready)} result${ready === 1 ? '' : 's'} ready` : undefined,
-    cancelled > 0 ? `${String(cancelled)} cancelled` : undefined,
-  ].filter((value): value is string => Boolean(value));
-  const marker =
-    failed > 0
-      ? chalk.hex(colors.error)('×')
-      : agentWaiting > 0 || tasks.some((task) => task.status === 'stopping')
-        ? chalk.hex(colors.warning)('◉')
-        : agentActive > 0 || backgroundActive > 0
-          ? chalk.hex(colors.accent)('◐')
-          : cancelled > 0 && ready === 0
-            ? chalk.hex(colors.muted)('■')
-            : chalk.hex(colors.success)('✓');
-  return truncateToWidth(
-    `${marker} ${chalk.bold.hex(colors.text)('Tasks')}${chalk.hex(colors.muted)(` · ${counts.join(' · ')} · /tasks details`)}`,
-    width,
-    '',
-  );
 }
 
 function isActiveTask(status: TuiBackgroundTask['status']): boolean {

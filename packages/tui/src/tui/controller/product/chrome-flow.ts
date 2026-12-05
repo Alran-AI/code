@@ -20,6 +20,8 @@ import type { TuiAgentInteractionReadback } from '../interaction/interaction-flo
 import { TuiAutomationStatusStore } from '../../automation/status-store.js';
 import type { TuiTip } from '../../shell/tips.js';
 import type { TuiKeybindingRegistry } from '../../shell/keybindings.js';
+import { formatTuiKeybinding } from '../../shell/keybindings.js';
+import type { TuiActivityLineState } from '../../shell/activity-line.js';
 import type { TuiComposerState } from '../../shell/composer.js';
 import {
   isTuiCommandDiscoverable,
@@ -254,6 +256,7 @@ export class TuiChromeFlow {
       agentActiveCount: automationStatus.activeAgents,
       agentTotalCount: automationStatus.totalAgents,
       agentBackgroundCount: automationStatus.backgroundTasks,
+      ...resolveRunHints(presentation.activity, presentation.composer, this.options.keybindings),
     };
     // The welcome header remains visible above the conversation transcript.
     this.options.welcome.setState(shell);
@@ -290,4 +293,29 @@ function withoutPromptSuggestion(composer: TuiComposerState): TuiComposerState {
   if (!composer.promptSuggestion) return composer;
   const { promptSuggestion: _suggestion, placeholder: _placeholder, ...rest } = composer;
   return rest;
+}
+
+/**
+ * The footer's run hints. While a turn is in flight and the user is typing a
+ * follow-up, the useful keys are steer and queue; while it is in flight with an
+ * empty composer, the useful key is stop. The controls projected by the run
+ * decide what is actually available, so a disabled queue never gets a hint.
+ */
+function resolveRunHints(
+  activity: TuiActivityLineState,
+  composer: TuiComposerState,
+  keybindings: TuiKeybindingRegistry | undefined,
+): { runHints?: readonly string[] } {
+  if (activity.phase === 'idle' || activity.phase === 'error') return {};
+  const canGuide = activity.controls?.includes('guide') ?? false;
+  const canInterrupt = activity.controls?.includes('interrupt') ?? false;
+  const hasDraft = (composer.draftCharacterCount ?? 0) > 0;
+  const hints: string[] = [];
+  if (hasDraft && canGuide) {
+    hints.push(`${formatTuiKeybinding('run.submit-guidance', keybindings)} steer`);
+    hints.push(`${formatTuiKeybinding('run.queue-draft', keybindings)} queue`);
+  } else if (canInterrupt) {
+    hints.push(`${formatTuiKeybinding('app.interrupt', keybindings)} stop`);
+  }
+  return hints.length > 0 ? { runHints: hints.slice(0, 2) } : {};
 }
