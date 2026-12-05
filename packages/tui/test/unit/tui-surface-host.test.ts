@@ -237,16 +237,16 @@ describe('TuiSurfaceHost', () => {
       );
       const panel = component(['question']);
 
-      vi.advanceTimersByTime(160);
+      vi.advanceTimersByTime(2_000);
       expect(requestActivityRender).toHaveBeenCalledTimes(2);
 
       interaction.show(panel);
       requestActivityRender.mockClear();
-      vi.advanceTimersByTime(320);
+      vi.advanceTimersByTime(2_000);
       expect(requestActivityRender).not.toHaveBeenCalled();
 
       interaction.close(panel);
-      vi.advanceTimersByTime(80);
+      vi.advanceTimersByTime(1_000);
       expect(requestActivityRender).toHaveBeenCalledOnce();
 
       activity.dispose();

@@ -1,6 +1,5 @@
-import { formatTokensPerSecond } from '../rendering/output-rate.js';
 import type { ChalkInstance } from 'chalk';
-import { formatTuiDuration } from '../rendering/duration.js';
+import { renderLiveAgentLine, type LiveAgentRowModel } from '../agent-team/live-agent-area.js';
 import type { Component } from '../rendering/component.js';
 import { truncateToWidth, visibleWidth } from '../rendering/text.js';
 import { tuiChalk, tuiColors as colors } from '../theme/runtime.js';
@@ -57,8 +56,7 @@ export interface TuiActivityLineOptions {
   keybindings?: TuiKeybindingRegistry;
 }
 
-const ACTIVITY_ANIMATION_INTERVAL_MS = 80;
-const ACTIVITY_SPINNER_FRAMES = ['⠋', '⠙', '⠹', '⠸', '⠼', '⠴', '⠦', '⠧', '⠇', '⠏'] as const;
+const ACTIVITY_TICK_INTERVAL_MS = 1_000;
 
 /** Elapsed time is noise before the user's natural patience starts to drain. */
 const ELAPSED_REVEAL_AFTER_MS = 1_500;
@@ -93,7 +91,6 @@ export class TuiActivityLine implements Component {
   private readonly requestRender: () => void;
   private readonly chalk: ChalkInstance;
   private readonly keybindings?: TuiKeybindingRegistry;
-  private frameIndex = 0;
   private activeStartedAtMs: number | undefined;
   private animationTimer: ReturnType<typeof setInterval> | undefined;
   private animationPaused = false;
@@ -116,15 +113,12 @@ export class TuiActivityLine implements Component {
       isActive && (!wasActive || (state.runId !== undefined && state.runId !== this.state.runId));
 
     this.state = state;
-    if (activityChanged) this.frameIndex = 0;
     if (state.startedAtMs !== undefined) {
       this.activeStartedAtMs = state.startedAtMs;
     } else if (newRun && !continuesRun) {
       this.activeStartedAtMs = this.now();
-      this.frameIndex = 0;
     } else if (!isActive && !continuesRun) {
       this.activeStartedAtMs = undefined;
-      this.frameIndex = 0;
     }
 
     if (isActive && this.animate && !this.animationPaused) this.startAnimation();
@@ -151,42 +145,90 @@ export class TuiActivityLine implements Component {
       return [];
     }
 
-    const phase = renderPhase(this.state);
-    const timed = isTimedPhase(this.state.phase);
-    const glyph =
-      this.animate && timed
-        ? (ACTIVITY_SPINNER_FRAMES[this.frameIndex] ?? ACTIVITY_SPINNER_FRAMES[0])
-        : phase.icon;
-    const primary = `${this.chalk.hex(colors.dim)('  ')}${this.chalk.bold.hex(phase.color)(
-      glyph,
-    )} ${this.chalk.bold.hex(phase.color)(phase.label)}`;
-
-    const elapsedMs = timed ? this.now() - (this.activeStartedAtMs ?? this.now()) : 0;
-    // Bound to the phase word rather than separated by a dot: the elapsed time qualifies the
-    // phase, and the row needs the width for the draft label and controls that follow.
-    const elapsed =
-      timed && elapsedMs >= ELAPSED_REVEAL_AFTER_MS
-        ? ` ${this.chalk.hex(colors.muted)(formatTuiDuration(elapsedMs / 1_000))}`
-        : '';
-    const draftLabel = this.state.draftLabel?.trim()
-      ? `${this.chalk.hex(colors.dim)(' · ')}${this.chalk.hex(colors.muted)(
+    // The main agent's live row shares the live agent area's grammar: rail,
+    // state word, action, elapsed. The draft label and the run controls trail
+    // it; they are the first thing to yield when the line runs out of room.
+    const draft = this.state.draftLabel?.trim()
+      ? ` ${this.chalk.hex(colors.dim)('· ')}${this.chalk.hex(colors.muted)(
           oneLine(this.state.draftLabel),
         )}`
       : '';
-    const outputRate = formatOutputRate(
-      this.state.outputTokensPerSecond,
-      this.state.outputTokensPerSecondEstimated === true,
-      this.chalk,
-    );
-
-    const rendered = `${primary}${elapsed}${outputRate}${draftLabel}`;
+    const controls = CONTROL_ORDER.filter((control) => this.state.controls?.includes(control));
+    for (let start = 0; start <= controls.length; start += 1) {
+      const suffix = `${draft}${this.renderControls(controls.slice(start))}`;
+      const available = safeWidth - visibleWidth(suffix);
+      if (available < 16) continue;
+      const line = `${renderLiveAgentLine(this.mainRow(), available, this.now())}${suffix}`;
+      if (visibleWidth(line) <= safeWidth) return [line];
+    }
     return [
       truncateToWidth(
-        this.fitControls(rendered, safeWidth),
+        renderLiveAgentLine(this.mainRow(), safeWidth, this.now()),
         safeWidth,
         this.chalk.hex(colors.dim)('…'),
       ),
     ];
+  }
+
+  private mainRow(): LiveAgentRowModel {
+    const startedAtMs = this.activeStartedAtMs ?? this.now();
+    const message = this.state.message?.trim();
+    const rate =
+      typeof this.state.outputTokensPerSecond === 'number' &&
+      Number.isFinite(this.state.outputTokensPerSecond) &&
+      this.state.outputTokensPerSecond > 0
+        ? this.state.outputTokensPerSecond
+        : undefined;
+    let state: LiveAgentRowModel['state'] = 'running';
+    let action: string | undefined;
+    switch (this.state.phase) {
+      case 'loading':
+        state = 'loading';
+        action = this.state.loadingTarget === 'session' ? 'session' : undefined;
+        break;
+      case 'running':
+        state = this.state.thinking === true ? 'thinking' : 'running';
+        action = message;
+        break;
+      case 'retrying':
+        state = 'retrying';
+        action = message || 'model request';
+        break;
+      case 'reconnecting':
+        state = 'reconnecting';
+        action = message;
+        break;
+      case 'compacting':
+        state = 'compacting';
+        action = 'context';
+        break;
+      case 'stopping':
+        state = 'stopping';
+        break;
+      case 'error':
+        state = 'failed';
+        action = message;
+        break;
+      default:
+        break;
+    }
+    return {
+      // No name: the row sits where the activity line always was, so it is
+      // unambiguously the main agent's row.
+      name: '',
+      state,
+      ...(action ? { action } : {}),
+      startedAtMs,
+      updatedAtMs: this.now(),
+      ...(rate !== undefined
+        ? {
+            tokenRatePerSecond: rate,
+            tokenRateEstimated: this.state.outputTokensPerSecondEstimated === true,
+          }
+        : {}),
+      // A settled failure reports the fact, not a duration: never reveal the clock.
+      elapsedRevealDelayMs: this.state.phase === 'error' ? Number.POSITIVE_INFINITY : ELAPSED_REVEAL_AFTER_MS,
+    };
   }
 
   dispose(): void {
@@ -194,18 +236,9 @@ export class TuiActivityLine implements Component {
   }
 
   /**
-   * Run controls are the first thing to go when the line gets tight: the phase and elapsed
+   * Run controls are the first thing to go when the line gets tight: the state and elapsed
    * time describe what is happening, the controls only offer what you may do about it.
    */
-  private fitControls(base: string, width: number): string {
-    const controls = CONTROL_ORDER.filter((control) => this.state.controls?.includes(control));
-    for (let start = 0; start < controls.length; start += 1) {
-      const candidate = `${base}${this.renderControls(controls.slice(start))}`;
-      if (visibleWidth(candidate) <= width) return candidate;
-    }
-    return base;
-  }
-
   private renderControls(controls: readonly TuiActivityControl[]): string {
     return controls
       .map(
@@ -219,10 +252,11 @@ export class TuiActivityLine implements Component {
 
   private startAnimation(): void {
     if (this.animationTimer) return;
+    // The row has no spinner: the second clock is what keeps it alive, so the
+    // ticker just re-renders once the displayed second can have changed.
     this.animationTimer = setInterval(() => {
-      this.frameIndex = (this.frameIndex + 1) % ACTIVITY_SPINNER_FRAMES.length;
       this.requestRender();
-    }, ACTIVITY_ANIMATION_INTERVAL_MS);
+    }, ACTIVITY_TICK_INTERVAL_MS);
     this.animationTimer.unref();
   }
 
@@ -231,52 +265,6 @@ export class TuiActivityLine implements Component {
     clearInterval(this.animationTimer);
     this.animationTimer = undefined;
   }
-}
-
-function renderPhase(state: TuiActivityLineState): {
-  icon: string;
-  label: string;
-  color: string;
-} {
-  // Reasoning replaces the phase word only while the model works: loading and
-  // running. Retrying, compacting, stopping and errors keep their own label.
-  if (state.thinking === true) {
-    if (state.phase === 'running') return { icon: '◇', label: 'Thinking', color: colors.orbit };
-    if (state.phase === 'loading') return { icon: '◇', label: 'Thinking', color: colors.signal };
-  }
-  if (state.phase === 'loading') {
-    return {
-      icon: '◇',
-      label: state.loadingTarget === 'session' ? 'Loading session' : 'Loading',
-      color: colors.signal,
-    };
-  }
-  if (state.phase === 'running') return { icon: '◇', label: 'Running', color: colors.orbit };
-  if (state.phase === 'retrying') {
-    return {
-      icon: '◇',
-      label: state.message ? oneLine(state.message) : 'Retrying model request',
-      color: colors.orbit,
-    };
-  }
-  if (state.phase === 'reconnecting') {
-    return {
-      icon: '◇',
-      label: state.message ? `Reconnecting · ${oneLine(state.message)}` : 'Reconnecting',
-      color: colors.signal,
-    };
-  }
-  if (state.phase === 'compacting') {
-    return { icon: '◇', label: 'Compacting context', color: colors.orbit };
-  }
-  if (state.phase === 'stopping') {
-    return { icon: '!', label: 'Stopping response', color: colors.error };
-  }
-  return {
-    icon: '×',
-    label: state.message ? `Error · ${oneLine(state.message)}` : 'Runtime error',
-    color: colors.error,
-  };
 }
 
 export function resolveTuiActivityColor(state: TuiActivityLineState): string {
@@ -288,17 +276,6 @@ export function resolveTuiActivityColor(state: TuiActivityLineState): string {
 
 function isTimedPhase(phase: TuiActivityPhase): boolean {
   return phase !== 'idle' && phase !== 'error';
-}
-
-function formatOutputRate(
-  value: number | undefined,
-  estimated: boolean,
-  chalk: ChalkInstance,
-): string {
-  if (typeof value !== 'number' || !Number.isFinite(value) || value <= 0) return '';
-  return `${chalk.hex(colors.dim)(' · ')}${chalk.bold.hex(colors.signal)(
-    `⚡ ${estimated ? '~' : ''}${formatTokensPerSecond(value)} tok/s`,
-  )}`;
 }
 
 function activityKey(state: TuiActivityLineState): string {

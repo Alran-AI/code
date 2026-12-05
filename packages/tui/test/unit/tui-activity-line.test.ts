@@ -5,7 +5,7 @@ import {
   resolveTuiActivityColor,
   type TuiActivityLineState,
 } from '../../src/tui/shell/activity-line.js';
-import { createTuiChalk, tuiColors } from '../../src/tui/theme/runtime.js';
+import { tuiColors } from '../../src/tui/theme/runtime.js';
 import { formatTuiShortcut } from '../../src/tui/shell/shortcut-labels.js';
 import { createDefaultTuiKeybindingRegistry } from '../../src/tui/shell/keybindings.js';
 
@@ -20,12 +20,14 @@ function render(state: TuiActivityLineState, width = 80): string {
 describe('TuiActivityLine', () => {
   it('renders a sanitized model retry counter as transient activity', () => {
     expect(
-      render({
-        phase: 'retrying',
-        runId: 'turn-1',
-        message: 'Retrying model request · 2/5',
-      }),
-    ).toContain('Retrying model request · 2/5');
+      stripAnsi(
+        render({
+          phase: 'retrying',
+          runId: 'turn-1',
+          message: 'Retrying model request · 2/5',
+        }),
+      ),
+    ).toContain('▎ retrying · Retrying model request · 2/5');
   });
 
   it('stays out of the message stream while idle', () => {
@@ -33,37 +35,45 @@ describe('TuiActivityLine', () => {
   });
 
   it('reports thinking on the active line while the model reasons', () => {
-    expect(render({ phase: 'running', runId: 'turn-1', startedAtMs: 8_000, thinking: true })).toContain(
-      'Thinking',
+    expect(stripAnsi(render({ phase: 'running', runId: 'turn-1', startedAtMs: 8_000, thinking: true }))).toContain(
+      '▎ thinking',
     );
-    expect(render({ phase: 'loading', runId: 'turn-1', startedAtMs: 8_000, thinking: true })).toContain(
-      'Thinking',
-    );
+    expect(
+      stripAnsi(
+        render({ phase: 'loading', runId: 'turn-1', startedAtMs: 8_000, loadingTarget: 'session' }),
+      ),
+    ).toContain('▎ loading · session');
     // Retrying, compacting and stopping keep their own label even while a
     // thinking cell is still in flight.
     expect(
-      render({
-        phase: 'retrying',
-        runId: 'turn-1',
-        message: 'Retrying model request · 2/5',
-        thinking: true,
-      }),
-    ).toContain('Retrying model request · 2/5');
-    expect(render({ phase: 'compacting', runId: 'turn-1', thinking: true })).toContain('Compacting context');
-    expect(render({ phase: 'stopping', runId: 'turn-1', thinking: true })).toContain('Stopping response');
+      stripAnsi(
+        render({
+          phase: 'retrying',
+          runId: 'turn-1',
+          message: 'Retrying model request · 2/5',
+          thinking: true,
+        }),
+      ),
+    ).toContain('retrying · Retrying model request · 2/5');
+    expect(
+      stripAnsi(render({ phase: 'compacting', runId: 'turn-1', thinking: true, startedAtMs: 8_000 })),
+    ).toContain('▎ compacting · context');
+    expect(
+      stripAnsi(render({ phase: 'stopping', runId: 'turn-1', thinking: true, startedAtMs: 8_000 })),
+    ).toContain('▎ stopping');
   });
 
   it.each([
-    [{ phase: 'loading', runId: 'turn-1', startedAtMs: 8_000 }, 'Loading'],
-    [{ phase: 'loading', loadingTarget: 'session', startedAtMs: 8_000 }, 'Loading session'],
-    [{ phase: 'running', runId: 'turn-1', startedAtMs: 8_000 }, 'Running'],
-    [{ phase: 'reconnecting', runId: 'turn-1', startedAtMs: 8_000 }, 'Reconnecting'],
-    [{ phase: 'compacting', runId: 'turn-1', startedAtMs: 8_000 }, 'Compacting context'],
-    [{ phase: 'stopping', runId: 'turn-1', startedAtMs: 8_000 }, 'Stopping response'],
+    [{ phase: 'loading', runId: 'turn-1', startedAtMs: 8_000 }, '▎ loading'],
+    [{ phase: 'loading', loadingTarget: 'session', startedAtMs: 8_000 }, '▎ loading · session'],
+    [{ phase: 'running', runId: 'turn-1', startedAtMs: 8_000 }, '▎ running'],
+    [{ phase: 'reconnecting', runId: 'turn-1', startedAtMs: 8_000 }, '▎ reconnecting'],
+    [{ phase: 'compacting', runId: 'turn-1', startedAtMs: 8_000 }, '▎ compacting · context'],
+    [{ phase: 'stopping', runId: 'turn-1', startedAtMs: 8_000 }, '▎ stopping'],
   ] satisfies Array<[TuiActivityLineState, string]>)(
     '%s renders one aggregate label',
     (state, label) => {
-      const output = render(state);
+      const output = stripAnsi(render(state));
 
       expect(output).toContain(label);
       expect(output).toContain('2s');
@@ -84,35 +94,32 @@ describe('TuiActivityLine', () => {
       startedAtMs: 10_000 - elapsedMs,
       controls: ['guide', 'details', 'interrupt'],
     };
-    expect(render(state, 120)).toContain(`Loading ${expected}`);
+    expect(stripAnsi(render(state, 120))).toContain(`▎ loading · ${expected}`);
     for (const width of [16, 24, 40, 80]) {
       expect(visibleWidth(render(state, width))).toBeLessThanOrEqual(width);
     }
   });
 
   it('makes a stopping response read as a danger state instead of running', () => {
-    const output = render({ phase: 'stopping', runId: 'turn-1', startedAtMs: 8_000 });
-
-    expect(output).toContain('! Stopping response');
     expect(resolveTuiActivityColor({ phase: 'stopping' })).toBe(tuiColors.error);
     expect(resolveTuiActivityColor({ phase: 'running' })).toBe(tuiColors.orbit);
   });
 
-  it('renders a bounded Runtime error without a spinner or elapsed timer', () => {
+  it('renders a bounded runtime error without a spinner or elapsed timer', () => {
     const component = new TuiActivityLine(
       { phase: 'error', message: 'authentication expired\u001B[31m' },
       { animate: true, now: () => 10_000 },
     );
 
     const rendered = stripAnsi(component.render(80).join('\n'));
-    expect(rendered).toContain('Error · authentication expired');
-    expect(rendered).not.toContain('10s');
+    expect(rendered).toContain('▎ failed · authentication expired');
+    expect(rendered).not.toContain('0s');
     expect(rendered).not.toContain('⠋');
     component.dispose();
   });
 
   it('suppresses the visible row for a settled failure already shown in the transcript', () => {
-    // The generic "Runtime error" label would only repeat the transcript error. The machine
+    // The generic failure label would only repeat the transcript error. The machine
     // readback keeps the failure on the shell state (agentErrorSettled), independent of this row.
     expect(render({ phase: 'error', errorSettled: true })).toBe('');
     expect(render({ phase: 'error', errorSettled: true, runId: 'turn_boom' })).toBe('');
@@ -122,30 +129,31 @@ describe('TuiActivityLine', () => {
     const rendered = stripAnsi(
       render({ phase: 'error', errorSettled: true, message: 'boom' }),
     );
-    expect(rendered).toContain('Error · boom');
+    expect(rendered).toContain('▎ failed · boom');
   });
 
   it.each([80, 40, 28])(
-    'fits the aggregate spinner, label, and elapsed time at %s columns',
+    'fits the rail, state word, and elapsed time at %s columns',
     (width) => {
       const output = render({ phase: 'running', runId: 'turn-1', startedAtMs: 8_000 }, width);
 
-      expect(output).toContain('◇');
-      expect(output).toContain('Running');
-      expect(output).toContain('2s');
+      expect(stripAnsi(output)).toContain('▎ running');
+      expect(stripAnsi(output)).toContain('2s');
       expect(visibleWidth(output)).toBeLessThanOrEqual(width);
     },
   );
 
   it('offers the run controls next to the run they act on', () => {
-    const output = render({
-      phase: 'running',
-      runId: 'turn-1',
-      startedAtMs: 8_000,
-      controls: ['guide', 'interrupt'],
-    });
+    const output = stripAnsi(
+      render({
+        phase: 'running',
+        runId: 'turn-1',
+        startedAtMs: 8_000,
+        controls: ['guide', 'interrupt'],
+      }),
+    );
 
-    expect(output).toContain('Running 2s');
+    expect(output).toContain('▎ running · 2s');
     expect(output).toContain(`${formatTuiShortcut('enter')} steer`);
     expect(output).toContain('Esc stop');
   });
@@ -163,28 +171,45 @@ describe('TuiActivityLine', () => {
       { animate: false, keybindings },
     );
 
-    expect(component.render(80).join('\n')).toContain('Ctrl+Y steer');
+    expect(stripAnsi(component.render(80).join('\n'))).toContain('Ctrl+Y steer');
   });
 
-  it('shows one-decimal provider output throughput while a run is active', () => {
-    const output = render({
-      phase: 'running',
-      runId: 'turn-1',
-      startedAtMs: 8_000,
-      outputTokensPerSecond: 63,
-    });
-
-    expect(output).toContain('⚡ 63 tok/s');
+  it('shows the provider output throughput muted, only on wide terminals', () => {
+    expect(
+      stripAnsi(
+        render(
+          { phase: 'running', runId: 'turn-1', startedAtMs: 8_000, outputTokensPerSecond: 63 },
+          80,
+        ),
+      ),
+    ).not.toContain('tok/s');
+    expect(
+      stripAnsi(
+        render(
+          {
+            phase: 'running',
+            runId: 'turn-1',
+            startedAtMs: 8_000,
+            outputTokensPerSecond: 63,
+            outputTokensPerSecondEstimated: true,
+          },
+          140,
+        ),
+      ),
+    ).toContain('· ~63 tok/s');
   });
 
   it.each([undefined, 0, Number.NaN, Number.POSITIVE_INFINITY])(
     'hides unavailable output throughput (%s)',
     (outputTokensPerSecond) => {
-      const output = render({
-        phase: 'running',
-        runId: 'turn-1',
-        outputTokensPerSecond,
-      });
+      const output = render(
+        {
+          phase: 'running',
+          runId: 'turn-1',
+          outputTokensPerSecond,
+        },
+        140,
+      );
 
       expect(output).not.toContain('tok/s');
     },
@@ -205,12 +230,12 @@ describe('TuiActivityLine', () => {
     expect(visibleWidth(withoutGuide)).toBeLessThanOrEqual(full - 1);
 
     const bare = render(state, 20);
-    expect(bare).toContain('Running');
+    expect(bare).toContain('running');
     expect(bare).not.toContain('stop');
     expect(visibleWidth(bare)).toBeLessThanOrEqual(20);
   });
 
-  it('reveals elapsed time after the initial 0s flash window', () => {
+  it('reveals elapsed time after the initial 1.5 s window', () => {
     let now = 1_000;
     const component = new TuiActivityLine(
       { phase: 'loading', runId: 'turn-1' },
@@ -218,10 +243,10 @@ describe('TuiActivityLine', () => {
     );
 
     now = 2_499;
-    expect(component.render(80).join('\n')).toContain('Loading');
+    expect(stripAnsi(component.render(80).join('\n'))).toContain('▎ loading');
     expect(component.render(80).join('\n')).not.toContain('0s');
     now = 2_500;
-    expect(component.render(80).join('\n')).toContain('Loading 1s');
+    expect(stripAnsi(component.render(80).join('\n'))).toContain('▎ loading · 1s');
   });
 
   it('keeps one turn clock across loading, running, reconnecting, and stopping', () => {
@@ -238,7 +263,7 @@ describe('TuiActivityLine', () => {
     now = 9_000;
     component.setState({ phase: 'stopping', runId: 'turn-1' });
 
-    expect(component.render(80).join('\n')).toContain('8s');
+    expect(stripAnsi(component.render(80).join('\n'))).toContain('8s');
   });
 
   it('preserves the turn clock while an interaction panel temporarily owns the status', () => {
@@ -254,27 +279,23 @@ describe('TuiActivityLine', () => {
     now = 9_000;
     component.setState({ phase: 'running', runId: 'turn-1' });
 
-    expect(component.render(80).join('\n')).toContain('8s');
+    expect(stripAnsi(component.render(80).join('\n'))).toContain('8s');
   });
 
-  it('animates a Braille spinner without painting terminal backgrounds', () => {
+  it('re-renders once per second while active, without painting a spinner', () => {
     vi.useFakeTimers();
     try {
       const component = new TuiActivityLine(
         { phase: 'running', runId: 'turn-1', startedAtMs: 8_000 },
-        {
-          animate: true,
-          now: () => 10_000,
-          chalk: createTuiChalk({ isTTY: true, noColor: false }),
-        },
+        { animate: true, now: () => 10_000 },
       );
 
       const first = component.render(80).join('\n');
-      vi.advanceTimersByTime(80);
+      vi.advanceTimersByTime(2_500);
       const second = component.render(80).join('\n');
 
-      expect(stripAnsi(first)).toContain('⠋ Running 2s');
-      expect(stripAnsi(second)).toContain('⠙ Running 2s');
+      expect(stripAnsi(first)).toBe(stripAnsi(second));
+      expect(first).not.toContain('⠋');
       expect(first).not.toContain('\u001B[48;2;');
       component.dispose();
     } finally {
@@ -288,14 +309,14 @@ describe('TuiActivityLine', () => {
       const requestRender = vi.fn();
       const component = new TuiActivityLine(
         { phase: 'running', runId: 'turn-1' },
-        { requestRender },
+        { animate: true, requestRender },
       );
 
-      vi.advanceTimersByTime(240);
-      expect(requestRender).toHaveBeenCalledTimes(3);
+      vi.advanceTimersByTime(2_500);
+      expect(requestRender).toHaveBeenCalledTimes(2);
       component.setState({ phase: 'idle' });
-      vi.advanceTimersByTime(240);
-      expect(requestRender).toHaveBeenCalledTimes(3);
+      vi.advanceTimersByTime(2_500);
+      expect(requestRender).toHaveBeenCalledTimes(2);
       component.dispose();
       expect(vi.getTimerCount()).toBe(0);
     } finally {
