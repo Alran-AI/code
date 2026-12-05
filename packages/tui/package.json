@@ -26,6 +26,7 @@
     "@alran/browser-core": "workspace:^",
     "@alran/ci-fix": "workspace:^",
     "@alran/config": "workspace:^",
+    "@alran/link": "workspace:^",
     "@alran/local-runtime-v2": "workspace:*",
     "@alran/shared": "workspace:^",
     "ajv": "8.18.0",

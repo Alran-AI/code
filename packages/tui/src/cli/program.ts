@@ -36,6 +36,7 @@ import type { AlranTelemetryCliAction } from './telemetry-command.js';
 import { registerMascotCommand } from './mascot-command.js';
 import { registerAccountCommands } from './account-commands.js';
 import { registerCiCommand } from './ci-command.js';
+import { registerLinkCommands } from './link-commands.js';
 
 export type { TuiInteractiveLaunchRequest } from './contract.js';
 
@@ -139,6 +140,9 @@ export function createTuiProgram(options: CreateTuiProgramOptions): Command {
       ? options.runExec(undefined, reviewOptions, activeLane)
       : options.runExec(undefined, reviewOptions);
   });
+
+  // Link: `alran send <session> <text>` and `alran link log`.
+  registerLinkCommands(program);
 
   const acp = applySystemPromptCliOptions(
     program

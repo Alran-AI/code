@@ -27,6 +27,8 @@ export interface TuiInteractiveLaunchRequest {
   readonly ptc?: boolean;
   readonly lane?: string;
   readonly systemPromptOverrides?: SystemPromptOverrides;
+  /** Link display name for this session (--link-name); overrides config. */
+  readonly linkName?: string;
 }
 
 export interface RawTuiInteractiveOptions extends RawSystemPromptOptions {
@@ -39,6 +41,8 @@ export interface RawTuiInteractiveOptions extends RawSystemPromptOptions {
   readonly ptc?: boolean;
   readonly lane?: string;
   readonly env?: TuiBuildEnvironment;
+  /** Link display name for this session (--link-name); overrides config. */
+  readonly linkName?: string;
 }
 
 export function applyInteractiveCliContract(
@@ -69,7 +73,8 @@ export function applyInteractiveCliContract(
         'use Programmatic Tool Calling (run_code) for Sessions this process creates or compacts; config.yaml is unchanged',
       ),
     )
-    .addOption(new Option('--resume <id>').hideHelp());
+    .addOption(new Option('--resume <id>').hideHelp())
+    .addOption(new Option('--link-name <name>', 'Link display name for this session (overrides config)'));
   applySystemPromptCliOptions(configured).allowExcessArguments(false).showHelpAfterError();
   if (options.allowStartupEnvironmentSelection) {
     configured.addOption(
@@ -129,6 +134,7 @@ export function resolveInteractiveLaunchRequest(
     ...(commandOptions.ptc === true ? { ptc: true } : {}),
     ...(commandOptions.lane ? { lane: commandOptions.lane } : {}),
     ...(systemPromptOverrides ? { systemPromptOverrides } : {}),
+    ...(commandOptions.linkName?.trim() ? { linkName: commandOptions.linkName.trim() } : {}),
   };
 }
 
@@ -174,6 +180,7 @@ export function applyExecCliContract(command: Command): Command {
     )
     .addOption(new Option('--timeout <duration>', 'Run timeout, for example 30s or 2m'))
     .addOption(new Option('--max-steps <count>', 'maximum assistant steps'))
+    .addOption(new Option('--link-name <name>', 'Link display name for this run (overrides config)'))
     .addOption(new Option('--output-format <format>', 'output format: text, json, or stream-json'))
     .addOption(
       new Option(

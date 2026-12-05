@@ -46,6 +46,9 @@ import { ALRAN_CODE_DEFAULT_AGENT_NAME } from "../product-context.js";
 import { requireTuiAgentAccess } from "../application/login-gate.js";
 import { formatTuiActionFailure } from "../user-facing-failure.js";
 import { isTuiInternalSubagentSession } from "../runtime/delegation.js";
+import { TuiLinkHost } from "../runtime/link-host.js";
+import { prepareTuiDataDir } from "../runtime/data-dir.js";
+import { getConfig } from "@alran/config";
 import { ExecRunSupervisor, loadTurnHistory } from "./supervisor.js";
 import {
   createExecResult,
@@ -79,6 +82,8 @@ export interface TuiExecInput {
   sessionId?: string;
   continueSession?: boolean;
   permission?: TuiPermissionPolicy;
+  /** Link display name for this run (--link-name); overrides config. */
+  linkName?: string;
   timeoutMs?: number;
   maxSteps?: number;
   outputSchema?: Readonly<Record<string, unknown>>;
@@ -173,6 +178,7 @@ export async function runTuiExec(
   let reviewTerminal:
     | { readonly outcome: TuiReviewOutcome; readonly content: string }
     | undefined;
+  let linkHost: TuiLinkHost | undefined;
 
   let cancelled = dependencies.signal?.aborted ?? false;
   const cancel = () => {
@@ -210,6 +216,36 @@ export async function runTuiExec(
     );
     assertNotCancelled();
     await assertSessionHasNoPendingInteraction(dependencies.runtime, session);
+    assertNotCancelled();
+    // Link: register this exec session so peers can message it during the
+    // run and after it settles. Disabled by ALRAN_LINK_OFF or link.enabled.
+    if (process.env.ALRAN_LINK_OFF !== "1") {
+      try {
+        const linkDataDir = await prepareTuiDataDir();
+        const linkHostConfig = getConfig().link;
+        if (linkHostConfig.enabled) {
+          const policy = input.permission ?? "smart";
+          linkHost = new TuiLinkHost({
+            dataDir: linkDataDir,
+            runtime: dependencies.runtime,
+            linkConfig: {
+              ...linkHostConfig,
+              // --link-name always wins over the configured name.
+              name: input.linkName ?? linkHostConfig.name,
+            },
+            cwd: input.workspaceDir,
+            permissionMode: policy,
+            // 'full' means the session acts without per-action consent.
+            permissionClass: policy === "full" ? "bypass" : "asks",
+          });
+          await linkHost.bindSession(session.sessionId);
+        }
+      } catch (error) {
+        // Link is best-effort; a failure must not break the exec run.
+        linkHost = undefined;
+        diagnostics.push(`link: disabled for this run: ${String(error)}`);
+      }
+    }
     assertNotCancelled();
     const model = await resolveHeadlessModelSelection({
       ...(input.model ? { model: input.model } : {}),
@@ -423,6 +459,12 @@ export async function runTuiExec(
       );
     }
   } finally {
+    // Drop the Link registry entry and stop the per-session socket server.
+    try {
+      if (linkHost) await linkHost.unbindSession();
+    } catch {
+      // best effort
+    }
     // Signal listeners stay attached until final output finishes, so a signal
     // that arrives while stdout is blocked still bounds the remaining wait.
     let shutdownFailure: string | undefined;

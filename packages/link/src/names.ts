@@ -46,3 +46,37 @@ export function disambiguateName(
   if (!otherNames.includes(trimmed)) return trimmed;
   return `${trimmed}-${shortSessionId(sessionId)}`;
 }
+
+export interface PeerLine {
+  readonly name: string;
+  readonly shortId: string;
+  readonly state: 'idle' | 'busy';
+  readonly cwd: string;
+  readonly gitBranch: string | null;
+  readonly kind: 'session' | 'cli';
+}
+
+export interface PeerListEntry {
+  readonly sessionId: string;
+  readonly displayName: string;
+  readonly state: 'idle' | 'busy';
+  readonly cwd: string;
+  readonly gitBranch: string | null;
+  readonly kind: 'session' | 'cli';
+}
+
+/**
+ * Format the peer list for `link_list` / `/link`. Each line:
+ * `name (abcd) — idle — cwd [branch]`.
+ */
+export function formatPeerList(entries: readonly PeerListEntry[]): string {
+  if (entries.length === 0) return 'No other Link sessions are running.';
+  const lines = entries.map((entry) => {
+    const state = entry.state === 'busy' ? 'busy' : 'idle';
+    const parts = [`${entry.displayName} (${shortSessionId(entry.sessionId)})`, state];
+    if (entry.cwd) parts.push(entry.cwd);
+    if (entry.gitBranch) parts.push(entry.gitBranch);
+    return parts.join(' — ');
+  });
+  return lines.join('\n');
+}

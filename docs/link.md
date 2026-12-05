@@ -1,7 +1,29 @@
 # Link — inter-session messaging (design note)
 
-Status: design + implementation, branch `feat/link-20261205`
+Status: implemented, branch `feat/link-20261205`
 Date: 2026-12-05
+
+## Command surface
+
+- **TUI:** `/link` (status), `/link send <name> <text>`, `/link held`,
+  `/link approve <id>`, `/link deny <id>`, `/link name <name>`,
+  `/link inbound accept|hold|refuse|auto`, `/link log`.
+- **CLI:** `alran send <session> "text" [--name <sender>]` (one-shot send from
+  a shell; sender registered transiently, kind `cli`), `alran link log
+  [--limit n] [--json]`.
+- **Naming:** `alran --link-name <name>` (interactive), `alran exec ...
+  --link-name <name>` (headless), `link.name` in config.yaml, or the session
+  title. Explicit `--link-name` / `/link name` wins over config.
+- **Opt-out:** `ALRAN_LINK_OFF=1` disables registration, sending and
+  receiving for a process (used by delegated worker processes, e.g. Ultra
+  workers once that feature merges).
+- **Inbound UX:** a delivered message appears as a one-line local preview
+  (`[Link] message from <name>: …`) in the transcript and reaches the model
+  via the steering chain; held messages show in `/link held` until the user
+  approves or denies them (TTL 5 min, max 100).
+- **Idle notice:** a send to a session that is still busy can carry a
+  one-shot notice; if the receiver has not read anything for 12 h (config:
+  `link.idleNoticeAfterMinutes`), the sender is told exactly once.
 
 ## Goal
 
@@ -14,9 +36,10 @@ Only text travels: no history, no files, no `@file` expansion.
 - **Session identity.** Session ids are `mvs_<32hex>` (v2 `record-service`).
   Sessions have a title (`/rename` → `session.title_updated` event) but no
   name, pid, socket or git branch in the record. Link adds its own registry
-  (§Registry). The link *name* is: explicit `--name` / `/link name` > session
-  title > generated readable name; duplicates are disambiguated with the
-  first 8 chars of the session id.
+  (§Registry). The link *name* is: explicit `--link-name` / `/link name` >
+  `link.name` in config > session
+  title > generated readable name (adjective-animal-`<2 digits>`); duplicates
+  are disambiguated with the first 8 chars of the session id.
 - **Delivery chain.** Busy sessions are injected mid-turn through the
   steering chain (`ConversationApplication.steerSession` →
   `steer-session.service.ts` → `turn.controller.steerActiveTurn`), drained
@@ -130,40 +153,41 @@ so a different transport can be added per OS.
 
 ### TUI
 
-- `/link` — own name, reachable sessions (name, id, dir, branch, model,
-  permission mode, state), current inbound policy with `accept|hold|refuse`
-  toggle, held messages with approve/deny, `link log` tail.
-- Inbound message while running: one-line preview `Link: <sender> —
-  <first line>` (expandable to full text); the full text also reaches the
-  model via the delivery chain.
-- `@`-completion completes session names in the input line.
-- Held-message dialog (approve/deny), 5-minute TTL, max 100 held.
+- `/link` (and subcommands, see "Command surface") — own name, reachable
+  sessions, current inbound policy, held messages, log tail.
+- Inbound message while running: one-line local preview in the transcript;
+  the full text also reaches the model via the steering chain (busy session:
+  mid-turn steer; idle session: new turn).
+- `@`-completion: a **bare word** after `@` completes to Link session names
+  (label + state/cwd/branch description); anything with path characters
+  falls through to the existing file completion.
+- Held messages: approve/deny via `/link approve|deny <id>`, 5-minute TTL,
+  max 100 held.
 - Loop guard trips → visible notice that Link answering is paused until the
   user sends input.
 
 ### Model tools (root/main sessions only)
 
 - `link_list` — reachable sessions.
-- `link_send(to, text, notify_when_idle?)` — resolves `to` by name (or id
-  prefix), authenticates, returns the honest outcome: `delivered`, `held`
-  (waiting for user approval), `refused` (policy), or `unreachable` (dead
-  pid / no socket). Never "sent" without one of those.
+- `link_send(session, text)` — resolves `session` by name (or id prefix),
+  authenticates, returns the honest outcome: `delivered`, `held` (waiting
+  for user approval), `refused` (policy), or `unreachable` (dead pid / no
+  socket). Never "sent" without one of those.
 
 ### Config (`config.yaml`)
 
 ```yaml
 link:
-  inbound: accept | hold | refuse   # unset → table default
-  sendEnabled: true                 # false → link_send refuses
-  receiveEnabled: true              # false → socket refuses sends
-  maxMessageBytes: 16384
-  ratePerMinute: 10
-  repeatWindowSeconds: 60
-  queueLimit: 50
-  maxHeld: 100
-  heldTtlSeconds: 300               # max 600
-  loopTurns: 10                     # 1 = off-guard; 0 = disabled
+  enabled: true                     # default: true; false disables Link
+  name: my-agent                    # optional display name for this session
+  inbound: accept                   # accept | hold | refuse; unset → table
+  idleNoticeAfterMinutes: 12        # one-shot notice for unread held messages
 ```
+
+Invalid values are non-fatal warnings (same pattern as `retry:`). The
+transport limits (16 KB message, 10 msg/min, 60 s repeat window, 50 queue,
+100 held, 5 min held TTL, 10 loop turns) are spec defaults in
+`@alran/link` (`LINK_LIMITS_DEFAULTS`), not per-session config.
 
 ## Boundaries (not built)
 

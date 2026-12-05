@@ -455,9 +455,15 @@ importers:
       '@alran/background-task':
         specifier: workspace:^
         version: link:../agent-modules/background-task
+      '@alran/config':
+        specifier: workspace:^
+        version: link:../config
       '@alran/context-manager':
         specifier: workspace:^
         version: link:../agent-modules/context-manager
+      '@alran/link':
+        specifier: workspace:^
+        version: link:../link
       '@alran/plugin-hooks':
         specifier: workspace:^
         version: link:../agent-modules/plugin-hooks
@@ -898,6 +904,9 @@ importers:
       '@alran/config':
         specifier: workspace:^
         version: link:../config
+      '@alran/link':
+        specifier: workspace:^
+        version: link:../link
       '@alran/local-runtime-v2':
         specifier: workspace:*
         version: link:../local-runtime-v2
@@ -1520,7 +1529,7 @@ packages:
     resolution: {integrity: sha512-p/KH9MnfNcsm3sR6x4lNgm5j+QN4Et8srKredl9DZfXiyZ1UQ3aQ2YVpFLbqktYN5JI+DB+VZFKM2PqE5hLKjQ==}
     engines: {node: '>=20'}
     peerDependencies:
-      hono: '>=4.13.16'
+      hono: 4.13.16
 
   '@humanwhocodes/config-array@0.13.0':
     resolution: {integrity: sha512-DZLEEqFWQFiyK6h5YIeynKx7JlvCYWL0cImfSRXZ9l4Sg2efkFGTuFf6vzXjK1cq6IYkU+Eg/JizXw+TD2vRNw==}

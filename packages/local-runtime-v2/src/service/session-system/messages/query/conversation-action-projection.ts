@@ -212,14 +212,16 @@ function shouldProjectRewind(message: DisplayMessageRecord): boolean {
 
 /**
  * Display sources the runtime writes on its own behalf: Background completion notices, Cron runs,
- * Goal continuations, peer-Agent sends and internal prompts. Any other row that joins a running
- * Turn, such as TUI / ACP / API steering stored as `source: 'api'`, is the user's own input.
+ * Goal continuations, peer-Agent sends, inter-session Link messages and internal prompts. Any
+ * other row that joins a running Turn, such as TUI / ACP / API steering stored as `source: 'api'`,
+ * is the user's own input.
  */
 const MACHINE_INSERTION_SOURCES: ReadonlySet<string> = new Set([
   'background-task',
   'cron',
   'thread-goal',
   'communication',
+  'link',
   'system',
   'team-engine',
 ]);

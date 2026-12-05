@@ -94,6 +94,9 @@
       "@alran/goal": [
         "./packages/agent-modules/goal/src/index.ts"
       ],
+      "@alran/link": [
+        "./packages/link/src/index.ts"
+      ],
       "@alran/local-runtime": [
         "./packages/local-runtime/src/index.ts"
       ],

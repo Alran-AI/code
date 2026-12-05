@@ -41,6 +41,8 @@
     "@alran/plugin-hooks": "workspace:^",
     "@alran/background-task": "workspace:^",
     "@alran/context-manager": "workspace:^",
+    "@alran/link": "workspace:^",
+    "@alran/config": "workspace:^",
     "@alran/protocol": "workspace:^",
     "@alran/shared": "workspace:^",
     "@alran/system-reminder": "workspace:^",

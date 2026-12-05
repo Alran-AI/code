@@ -196,10 +196,28 @@ export class LinkRegistry {
         return null;
       }
       return parsed;
-    } catch (err) {
-      console.error("READENTRY-ERR", err);
+    } catch {
       return null;
     }
+  }
+
+  /**
+   * Update the live fields of an existing entry (name, state, …) without
+   * touching its token. No-op when the entry does not exist yet.
+   */
+  updateLive(entry: LinkSessionEntry): void {
+    const existing = this.readEntry(entry.sessionId);
+    if (!existing) return;
+    this.writeEntry({
+      ...existing,
+      name: entry.name,
+      displayName: entry.displayName,
+      state: entry.state,
+      model: entry.model,
+      permissionMode: entry.permissionMode,
+      permissionClass: entry.permissionClass,
+      gitBranch: entry.gitBranch,
+    });
   }
 
   removeEntry(sessionId: string): void {

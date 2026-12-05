@@ -3,6 +3,12 @@ import { readdirSync, statSync } from "fs";
 import { homedir } from "os";
 import { basename, dirname, join } from "path";
 import { fuzzyFilter } from "./fuzzy.js";
+import { getTuiLinkHost } from "../../runtime/link-host-registry.js";
+
+/** Last 4 alphanumeric chars of a session id (same rule as @alran/link). */
+function shortSessionId(sessionId: string): string {
+	return sessionId.replace(/[^a-z0-9]/gi, "").slice(-4) || "0000";
+}
 
 const PATH_DELIMITERS = new Set([" ", "\t", '"', "'", "="]);
 
@@ -323,6 +329,16 @@ export class CombinedAutocompleteProvider implements AutocompleteProvider {
 		const atPrefix = this.extractAtPrefix(textBeforeCursor);
 		if (atPrefix) {
 			const { rawPrefix, isQuotedPrefix } = parsePathPrefix(atPrefix);
+			// `@` also picks a peer Link session: a bare word (no path
+			// separators) is matched against live session names first, so
+			// typing `@` lists other sessions; real paths still fall through
+			// to file completion below.
+			if (!isQuotedPrefix && /^[A-Za-z0-9_-]*$/.test(rawPrefix)) {
+				const sessionItems = this.getLinkSessionSuggestions(rawPrefix);
+				if (sessionItems.length > 0) {
+					return { items: sessionItems, prefix: atPrefix };
+				}
+			}
 			const suggestions = await this.getFuzzyFileSuggestions(rawPrefix, {
 				isQuotedPrefix,
 				signal: options.signal,
@@ -497,6 +513,32 @@ export class CombinedAutocompleteProvider implements AutocompleteProvider {
 			cursorLine,
 			cursorCol: beforePrefix.length + cursorOffset,
 		};
+	}
+
+	// Peer Link sessions for `@` completion. Returns [] when Link is off or
+	// unbound, or when there are no live peers; a bare `@` lists them all.
+	private getLinkSessionSuggestions(word: string): AutocompleteItem[] {
+		const host = getTuiLinkHost();
+		if (!host || !host.enabled || !host.sessionId) return [];
+		const selfId = host.sessionId;
+		let peers;
+		try {
+			peers = host.registry
+				.list()
+				.filter((e) => e.sessionId !== selfId && !host.registry.isStale(e));
+		} catch {
+			return [];
+		}
+		if (peers.length === 0) return [];
+		const items: AutocompleteItem[] = peers.map((e) => ({
+			value: e.displayName,
+			label: e.displayName,
+			description: `session ${shortSessionId(e.sessionId)} — ${
+				e.state === "busy" ? "busy" : "idle"
+			} — ${e.cwd}${e.gitBranch ? ` [${e.gitBranch}]` : ""}`,
+		}));
+		if (word === "") return items.slice(0, 10);
+		return fuzzyFilter(items, word, (item) => item.label).slice(0, 10);
 	}
 
 	// Extract @ prefix for fuzzy file suggestions

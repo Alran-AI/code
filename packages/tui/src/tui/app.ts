@@ -1,6 +1,7 @@
 import { readConversationStopConfig } from '@alran/config';
 
 import { disposeComponents } from './rendering/component.js';
+import { getTuiLinkHost } from '../runtime/link-host-registry.js';
 import {
   checkTuiApplicationUpdate,
   createTuiApplicationDraftLifecycle,
@@ -33,6 +34,7 @@ import { createLocalTranscriptAppender } from './transcript/local-appender.js';
 import { TuiBashFlow } from './controller/product/bash-flow.js';
 import { TranscriptPresentationController } from './transcript/presentation/state.js';
 import { TuiActiveRunFlow } from './controller/run/active-run-flow.js';
+import { TuiLinkFlow } from './features/link/flow.js';
 import { TuiRuntimeStateCoordinator } from './controller/runtime/runtime-state-coordinator.js';
 import { TuiInteractionFlow } from './controller/interaction/interaction-flow.js';
 import { TuiFeatureFlow } from './controller/product/feature-flow.js';
@@ -60,6 +62,13 @@ import { showTuiThemeSetup } from './controller/product/theme-setup.js';
 import { showTuiMascot } from './controller/product/mascot-setup.js';
 import { TuiCodexHandoffFlow } from './controller/product/codex-handoff-flow.js';
 import { tuiTerminalSessionLabel } from './platform/terminal-title.js';
+
+/** Collapse an inbound Link message into a single-line preview for the TUI. */
+function truncateLinkPreview(text: string, max = 120): string {
+  const flat = text.replace(/\s+/g, ' ').trim();
+  if (flat.length <= max) return flat;
+  return `${flat.slice(0, max - 1)}…`;
+}
 
 export type { CreateTuiAppOptions, TuiApp, TuiStopOptions };
 export function createTuiApp(options: CreateTuiAppOptions): TuiApp {
@@ -158,6 +167,33 @@ export function createTuiApp(options: CreateTuiAppOptions): TuiApp {
         stateStore.dispatch({ type: 'session/activate', sessionId });
         sessionMutationFlow?.reconcileSession();
         void goalFlow?.refresh(sessionId);
+      }
+      // Link: surface inbound one-line previews, then bind the host to the
+      // active session and keep its registry facts (title, busy state) fresh.
+      const linkHost = getTuiLinkHost();
+      if (linkHost) {
+        const linkNotices = linkHost.takeNotices();
+        if (linkNotices.length > 0) {
+          for (const notice of linkNotices) {
+            const text =
+              notice.kind === 'delivered'
+                ? `[Link] message from ${notice.fromName}: ${truncateLinkPreview(notice.text)}`
+                : notice.kind === 'held'
+                  ? `[Link] held message from ${notice.fromName} — run /link to review it`
+                  : `[Link] loop guard: this session stopped answering Link messages after ${notice.turns} message turns`;
+            appendLocalCell(text);
+          }
+        }
+        if (sessionId && linkHost.enabled) {
+          if (linkHost.sessionId !== sessionId) {
+            void linkHost.bindSession(sessionId).catch(() => undefined);
+          } else {
+            linkHost.noteState(sessionId, {
+              title: snapshot.session?.title,
+              busy: Boolean(snapshot.activeTurnId),
+            });
+          }
+        }
       }
       updateChrome(snapshot);
       activeRunFlow?.schedule(snapshot);
@@ -670,6 +706,7 @@ export function createTuiApp(options: CreateTuiAppOptions): TuiApp {
     sessionMutationFlow,
     updateFlow,
     goalFlow,
+    linkFlow: new TuiLinkFlow({ append: appendLocalCell }),
     planModeFlow,
     permissionModeFlow,
     ...(options.runtime.getPromptSuggestionEnabled && options.runtime.setPromptSuggestionEnabled
@@ -1070,7 +1107,11 @@ export function createTuiApp(options: CreateTuiAppOptions): TuiApp {
       chromeFlow?.setStartupHint(message);
       updateChromeAndRequestRender();
     },
-    submit: (input) => commandFlow.submit(input).then(() => undefined),
+    submit: (input) => {
+      // Any user action resets the Link loop guard.
+      getTuiLinkHost()?.noteUserInput();
+      return commandFlow.submit(input).then(() => undefined);
+    },
     /** Exposed for integration tests that submit with an explicit seed. */
     commandFlow,
     abortTurn: abortLiveTurn,

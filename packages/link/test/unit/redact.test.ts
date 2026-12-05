@@ -16,7 +16,7 @@ describe('redactSecrets', () => {
     expect(redactSecrets('use sk-abcdef1234567890abcdef to call the api')).toBe(
       'use [redacted] to call the api',
     );
-    expect(redactSecrets('ghp_abcdefghijklmnopqrstuvwxyz1234567890')).toBe('[redacted]');
+    expect(redactSecrets('ghp_abcdefghijklmnopqrstuvwxyz12')).toBe('[redacted]');
     expect(redactSecrets('AKIAIOSFODNN7EXAMPLE')).toBe('[redacted]');
   });
 

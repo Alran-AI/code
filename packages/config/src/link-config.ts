@@ -1,0 +1,88 @@
+/**
+ * Link config (`link:` in config.yaml).
+ *
+ * ```yaml
+ * link:
+ *   enabled: true               # default: true; `false` disables Link entirely
+ *   name: my-agent              # optional display name for this session
+ *   inbound: accept             # accept | hold | refuse — default by session kind
+ *   idleNoticeAfterMinutes: 12  # one-shot notice if a held message was never read
+ * ```
+ */
+
+export type LinkInboundPolicy = 'accept' | 'hold' | 'refuse';
+
+export interface LinkConfig {
+  /** Master switch. Default true. */
+  enabled: boolean;
+  /** Display name for sessions started without `--name`. */
+  name?: string;
+  /** Inbound policy override (default per session kind; see @alran/link). */
+  inbound?: LinkInboundPolicy;
+  /** Minutes of inactivity after which held messages get a one-shot notice. */
+  idleNoticeAfterMinutes?: number;
+}
+
+export const LINK_CONFIG_DEFAULTS: LinkConfig = {
+  enabled: true,
+};
+
+export interface LinkConfigParseResult {
+  config: LinkConfig;
+  warnings: readonly string[];
+}
+
+const INBOUND_VALUES: readonly LinkInboundPolicy[] = ['accept', 'hold', 'refuse'];
+
+/**
+ * Read the `link:` block of the config file. Everything is optional and a
+ * missing or invalid value falls back to the default, the same rule the
+ * `retry:` block follows. Invalid values are reported as warnings, never fatal.
+ */
+export function parseLinkConfig(raw: unknown): LinkConfigParseResult {
+  const warnings: string[] = [];
+  const config: LinkConfig = { ...LINK_CONFIG_DEFAULTS };
+  if (raw == null || typeof raw !== 'object' || Array.isArray(raw)) {
+    if (raw !== undefined && raw !== null) {
+      warnings.push('link: must be a mapping; using defaults');
+    }
+    return { config, warnings };
+  }
+  const rec = raw as Record<string, unknown>;
+
+  if (rec.enabled !== undefined && typeof rec.enabled !== 'boolean') {
+    warnings.push('link.enabled must be a boolean; using default (true)');
+  } else if (typeof rec.enabled === 'boolean') {
+    config.enabled = rec.enabled;
+  }
+
+  if (rec.name !== undefined) {
+    if (typeof rec.name === 'string' && rec.name.trim() !== '') {
+      config.name = rec.name.trim().slice(0, 64);
+    } else {
+      warnings.push('link.name must be a non-empty string; ignored');
+    }
+  }
+
+  if (rec.inbound !== undefined) {
+    if (typeof rec.inbound === 'string' && INBOUND_VALUES.includes(rec.inbound as LinkInboundPolicy)) {
+      config.inbound = rec.inbound as LinkInboundPolicy;
+    } else {
+      warnings.push(`link.inbound must be one of ${INBOUND_VALUES.join(', ')}; using default`);
+    }
+  }
+
+  if (rec.idleNoticeAfterMinutes !== undefined) {
+    if (
+      typeof rec.idleNoticeAfterMinutes === 'number' &&
+      Number.isFinite(rec.idleNoticeAfterMinutes) &&
+      rec.idleNoticeAfterMinutes > 0
+    ) {
+      config.idleNoticeAfterMinutes = Math.min(1440, Math.round(rec.idleNoticeAfterMinutes));
+    } else {
+      warnings.push('link.idleNoticeAfterMinutes must be a positive number; using default (12)');
+    }
+  }
+
+  return { config, warnings };
+}
