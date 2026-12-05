@@ -28,7 +28,7 @@ export function renderTuiStructuredPreview(
       const remainingBlocks = preview.blocks.length - index;
       lines.push(
         fitPreviewLine(
-          `${prefix}${chalk.hex(colors.dim)('└')} ${chalk.hex(colors.muted)(`${remainingBlocks} more ${remainingBlocks === 1 ? 'change' : 'changes'} hidden`)}`,
+          `${prefix}  ${chalk.hex(colors.muted)(`… ${remainingBlocks} more ${remainingBlocks === 1 ? 'change' : 'changes'} hidden`)}`,
           normalizedWidth,
         ),
       );
@@ -57,7 +57,7 @@ function renderBlock(
         ? `${block.lineCount} ${block.lineCount === 1 ? 'line' : 'lines'}`
         : undefined;
   const header = fitPreviewLine(
-    `${prefix}${chalk.hex(colors.dim)('┌')} ${chalk.bold.hex(colors.text)(path)}${summary ? chalk.hex(colors.muted)(` · ${summary}`) : ''}${chalk.hex(previewStateColor(preview.state))(` · ${state}`)}`,
+    `${prefix} ${chalk.hex(colors.text)(path)}${summary ? chalk.hex(colors.muted)(` · ${summary}`) : ''}${chalk.hex(previewStateColor(preview.state))(` · ${state}`)}`,
     width,
   );
 
@@ -66,7 +66,7 @@ function renderBlock(
       lines: [
         header,
         fitPreviewLine(
-          `${prefix}${chalk.hex(colors.dim)('└')} ${chalk.hex(colors.muted)(sanitizeTerminalText(block.message))}`,
+          `${prefix}  ${chalk.hex(colors.muted)(sanitizeTerminalText(block.message))}`,
           width,
         ),
       ],
@@ -86,7 +86,7 @@ function renderBlock(
   const omittedLines =
     Math.max(0, sourceLines.length - visibleLines.length) + (block.omittedLines ?? 0);
   const numberWidth = block.kind === 'file' ? String(block.lineCount).length : 0;
-  const bodyPrefix = `${prefix}${chalk.hex(colors.dim)('│')} `;
+  const bodyPrefix = `${prefix}  `;
   const bodyWidth = Math.max(1, width - visibleWidth(bodyPrefix));
   const body = visibleLines.map((line, index) => {
     const content =
@@ -97,17 +97,12 @@ function renderBlock(
   });
   const footerLabel =
     omittedLines > 0
-      ? `${omittedLines} ${omittedLines === 1 ? 'line' : 'lines'} hidden`
+      ? `… +${omittedLines} ${omittedLines === 1 ? 'line' : 'lines'}`
       : block.truncated
-        ? 'Preview truncated'
+        ? '… preview truncated'
         : undefined;
   const footer = footerLabel
-    ? [
-        fitPreviewLine(
-          `${prefix}${chalk.hex(colors.dim)('└')} ${chalk.hex(colors.muted)(footerLabel)}`,
-          width,
-        ),
-      ]
+    ? [fitPreviewLine(`${prefix}  ${chalk.hex(colors.muted)(footerLabel)}`, width)]
     : [];
   return { lines: [header, ...body, ...footer], bodyLines: visibleLines.length };
 }

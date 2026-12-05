@@ -2055,13 +2055,13 @@ describe('TranscriptView', () => {
 
     expect(rendered).not.toContain('Approval needed');
     expect(rendered).not.toContain('Run the unit tests');
-    expect(rendered).toContain('✓ Allowed for this conversation · write_file');
+    expect(rendered).toContain('Allowed for this conversation · write_file');
     expect(rendered).not.toContain('Update the changelog');
     expect(rendered).not.toContain('decision panel');
-    expect(rendered).toContain('◆ Answers so far');
+    expect(rendered).toContain('Answers so far');
     expect(rendered).toContain('1 of 2 answered');
-    expect(rendered).toContain('● Sending answers…');
-    expect(rendered).toContain('✓ Answers sent');
+    expect(rendered).toContain('Sending answers…');
+    expect(rendered).toContain('Answers sent');
     expect(rendered).toContain('Release channel  Stable');
     expect(rendered).toContain('Collaboration  Mixed mode');
     expect(rendered).toContain('Alran is continuing');
@@ -2069,7 +2069,7 @@ describe('TranscriptView', () => {
     expect(rendered).not.toContain('/q1');
   });
 
-  it('uses a denied lifecycle marker for resolved permission receipts', () => {
+  it('renders denied permission receipts in red without a marker', () => {
     const view = new TranscriptView(() => [
       createTranscriptCell({
         id: 'permission-denied',
@@ -2082,7 +2082,7 @@ describe('TranscriptView', () => {
       }),
     ]);
 
-    expect(view.render(48).join('\n')).toContain('× Denied · bash');
+    expect(view.render(48).join('\n')).toContain('Denied · bash');
   });
 
   it('uses readable action labels and never exposes generic JSON as a tool summary', () => {
@@ -2786,5 +2786,83 @@ describe('calm transcript format', () => {
       setCapabilities(originalCapabilities);
       applyTuiRenderTheme(palette, originalTheme.colorLevel);
     }
+  });
+
+  it('bounds a compact edit diff to 8 lines with a fold marker', () => {
+    const diff = Array.from({ length: 20 }, (_, index) => `+ added line ${index + 1}`).join('\n');
+    const view = new TranscriptView(
+      () => [
+        createTranscriptCell({
+          id: 'edit-fold',
+          kind: 'tool',
+          status: 'succeeded',
+          title: 'edit',
+          content: '{"path":"src/long.ts"}',
+          structuredPreview: {
+            schemaVersion: 1,
+            state: 'applied',
+            blocks: [
+              {
+                kind: 'diff',
+                path: 'src/long.ts',
+                diff,
+                addedLines: 20,
+                removedLines: 0,
+                truncated: false,
+              },
+            ],
+          },
+          createdAtMs: 1,
+        }),
+      ],
+      { displayModes: previewDisplayModes },
+    );
+
+    const out = stripVTControlCharacters(view.render(100).join('\n'));
+    expect(out).toContain('Edited (src/long.ts)');
+    expect(out).toContain('+ added line 1');
+    expect(out).toContain('+ added line 8');
+    expect(out).not.toContain('+ added line 9');
+    expect(out).toContain('… +12 lines');
+    expect(out).not.toMatch(/┌|└|│/u);
+  });
+
+  it('folds long pasted prompts to one marker row and restores them in details', () => {
+    const longPrompt = Array.from({ length: 20 }, (_, index) => `line ${index + 1}`).join('\n');
+    const view = new TranscriptView(() => [
+      createTranscriptCell({
+        id: 'u1',
+        kind: 'user',
+        status: 'succeeded',
+        content: longPrompt,
+        createdAtMs: 1,
+      }),
+    ]);
+
+    const compact = stripVTControlCharacters(view.render(80).join('\n'));
+    expect(compact).toContain('▸ Pasted prompt · 20 lines');
+    expect(compact).not.toContain('line 20');
+
+    view.toggleDetailMode();
+    const detailed = stripVTControlCharacters(view.render(80).join('\n'));
+    expect(detailed).toContain('line 20');
+    expect(detailed).not.toContain('Pasted prompt');
+  });
+
+  it('keeps a 12-line prompt unfolded', () => {
+    const prompt = Array.from({ length: 12 }, (_, index) => `line ${index + 1}`).join('\n');
+    const view = new TranscriptView(() => [
+      createTranscriptCell({
+        id: 'u2',
+        kind: 'user',
+        status: 'succeeded',
+        content: prompt,
+        createdAtMs: 1,
+      }),
+    ]);
+
+    const compact = stripVTControlCharacters(view.render(80).join('\n'));
+    expect(compact).toContain('line 12');
+    expect(compact).not.toContain('Pasted prompt');
   });
 });

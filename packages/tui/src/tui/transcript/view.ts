@@ -451,6 +451,7 @@ export class TranscriptView implements Component {
               connectedToNext,
               (cell) => this.resolveDisplayMode(cell, groupKey),
               this.workspaceDir,
+              this.mainMode() === 'detailed',
             );
     const rendered = content;
     this.unitCache.set(key, {
@@ -574,7 +575,16 @@ export class TranscriptView implements Component {
       unit.kind === 'execution-wave'
         ? (unit.cells.find((cell) => cell.kind === 'tool')?.id ?? undefined)
         : undefined;
-    return cells.map((cell) => this.resolveDisplayMode(cell, groupKey)).join(':');
+    // The main mode folds/unfolds long user prompts even though user cells
+    // resolve to the same per-cell display mode in both modes.
+    const userFoldDependsOnMainMode =
+      unit.kind === 'cell' && unit.cell.kind === 'user'
+        ? this.mainMode()
+        : undefined;
+    return [
+      userFoldDependsOnMainMode ?? '',
+      ...cells.map((cell) => this.resolveDisplayMode(cell, groupKey)),
+    ].join(':');
   }
 
   private resetFrameCacheMetrics(): void {
@@ -1194,7 +1204,7 @@ function pushToolDetailLines(
     lines.push(
       ...renderTuiStructuredPreview(cell.structuredPreview, width, {
         prefix: previewPrefix,
-        maxBodyLines: displayMode === 'expanded' ? 30 : 3,
+        maxBodyLines: displayMode === 'expanded' ? 30 : 8,
       }),
     );
   }
@@ -1226,13 +1236,14 @@ function renderCell(
   connectedToNext: boolean,
   resolveDisplayMode: (cell: TranscriptCell) => ReturnType<typeof resolveTranscriptCellDisplayMode>,
   workspaceDir: string,
+  detailed = false,
 ): string[] {
   if (cell.kind === 'shell') return renderShellBlock(cell, width);
   if (cell.kind === 'user') {
     return wrapSemanticMessageZone(
       cell.userPresentation === 'pending-steer'
         ? renderPendingSteerMessage(cell, width)
-        : renderUserMessage(cell, width),
+        : renderUserMessage(cell, width, detailed),
     );
   }
 
@@ -1458,15 +1469,35 @@ function sanitizeDelegationLabel(value: string | undefined, fallback: string): s
   return sanitized || fallback;
 }
 
+/** Prompts longer than this many lines fold to a single marker row. */
+const USER_PROMPT_FOLD_LINES = 12;
+
 /**
  * Render the user's own prompt as literal text inside the user band.
  * See `wrapLiteralUserText` for why prompts never go through Markdown.
+ * Very long pasted prompts fold to one muted row; the full text stays in
+ * the detail view and the model always receives the untruncated input.
  */
-function renderUserIntent(content: string, width: number): string[] {
+function renderUserIntent(
+  content: string,
+  width: number,
+  detailed: boolean,
+): string[] {
   const normalizedWidth = Math.max(0, Math.floor(width));
   if (normalizedWidth === 0) return [];
   const verticalPadding = renderUserBandLine('', normalizedWidth);
   const bodyWidth = Math.max(1, normalizedWidth - 4);
+  const lineCount = content.split('\n').filter((line) => line.trim() !== '').length;
+  if (!detailed && lineCount > USER_PROMPT_FOLD_LINES) {
+    return [
+      verticalPadding,
+      renderUserBandLine(
+        ` ${chalk.hex(colors.signal)('▸')} ${chalk.hex(colors.muted)(`Pasted prompt · ${lineCount} lines`)}`,
+        normalizedWidth,
+      ),
+      verticalPadding,
+    ];
+  }
   const body = wrapLiteralUserText(content, bodyWidth);
   if (body.length === 0) {
     return [
@@ -1487,9 +1518,9 @@ function renderUserIntent(content: string, width: number): string[] {
   ];
 }
 
-function renderUserMessage(cell: TranscriptCell, width: number): string[] {
+function renderUserMessage(cell: TranscriptCell, width: number, detailed: boolean): string[] {
   const attachments = renderUserAttachments(cell, width);
-  const body = cell.content.trim() ? renderUserIntent(cell.content, width) : [];
+  const body = cell.content.trim() ? renderUserIntent(cell.content, width, detailed) : [];
   const rows =
     attachments.length > 0 && body.length > 0
       ? [...attachments, ' ', ...body]
@@ -1799,18 +1830,22 @@ function visibleLength(value: string): number {
   return Array.from(value).length;
 }
 
+/**
+ * A permission decision is a system notice, not an event: one muted line
+ * (red when denied), no marker glyph.
+ */
 function renderPermissionReceipt(cell: TranscriptCell, width: number): string[] {
   if (cell.status !== 'resolved') return [];
   const denied = cell.detail?.startsWith('Denied') ?? false;
-  const color = denied ? colors.error : resolveTuiDecisionColor('permission', true);
-  const marker = denied ? '×' : '✓';
+  const color = denied ? colors.error : colors.muted;
   const title = cell.detail ?? `Resolved: ${cell.title ?? 'tool action'}`;
-  const heading = truncateToWidth(
-    `${chalk.bold.hex(color)(marker)} ${chalk.bold.hex(colors.text)(title)}`,
-    Math.max(0, width),
-    '',
-  );
-  return [heading];
+  return [
+    truncateToWidth(
+      chalk.hex(color)(`  ${title}`),
+      Math.max(0, width),
+      chalk.hex(colors.muted)('…'),
+    ),
+  ];
 }
 
 function renderQuestionReceipt(cell: TranscriptCell, width: number): string[] {
@@ -1825,10 +1860,8 @@ function renderQuestionReceipt(cell: TranscriptCell, width: number): string[] {
   // native scrollback owns reading it; the decision panel below stays compact.
   if (cell.contentFormat === 'markdown') {
     const resolved = cell.status === 'resolved';
-    const marker = resolved ? '✓' : '◆';
-    const color = resolved ? colors.success : colors.signal;
     const heading = truncateToWidth(
-      `${chalk.bold.hex(color)(marker)} ${chalk.bold.hex(colors.text)(cell.title ?? 'Plan Review')}`,
+      `${chalk.bold.hex(colors.text)(cell.title ?? 'Plan Review')}`,
       Math.max(0, width),
       '',
     );
@@ -1842,12 +1875,12 @@ function renderQuestionReceipt(cell: TranscriptCell, width: number): string[] {
 
   const presentation =
     cell.status === 'resolved'
-      ? { marker: '✓', title: cell.title ?? 'Answers sent', color: colors.success }
+      ? { title: cell.title ?? 'Answers sent', color: colors.muted }
       : cell.status === 'pending'
-        ? { marker: '●', title: 'Sending answers…', color: colors.accent }
-        : { marker: '◆', title: 'Answers so far', color: colors.signal };
+        ? { title: 'Sending answers…', color: colors.accent }
+        : { title: 'Answers so far', color: colors.muted };
   const heading = truncateToWidth(
-    `${chalk.bold.hex(presentation.color)(presentation.marker)} ${chalk.bold.hex(colors.text)(presentation.title)}`,
+    chalk.hex(presentation.color)(`  ${presentation.title}`),
     Math.max(0, width),
     '',
   );
