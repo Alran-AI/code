@@ -479,7 +479,9 @@ describe("withLLMRetry", () => {
       const result = await wrapped(fakeModel(), CONTEXT, {});
       await collectEvents(result);
 
-      expect(attempts).toBe(2);
+      // The default retry budget now includes both 429 and server_error, so the
+      // request keeps retrying the transient 503 until all five retries are used.
+      expect(attempts).toBe(6);
       expect(observed.at(-1)).toMatchObject({
         status: "exhausted",
         error: {
@@ -496,7 +498,7 @@ describe("withLLMRetry", () => {
           final: { outcome: "error", errorKind: expectedReason },
           retryTriggered: true,
           retryReason: "rate_limited",
-          requestAttempts: 2,
+          requestAttempts: 6,
         },
       ]);
     },

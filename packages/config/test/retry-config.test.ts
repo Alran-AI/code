@@ -34,7 +34,7 @@ describe("retry config (`retry:` in config.yaml)", () => {
       initialDelayMs: 2_000,
       maxDelayMs: 20_000,
       maxElapsedMs: 60_000,
-      retryOn: ["network", "timeout", "overloaded"],
+      retryOn: ["network", "timeout", "overloaded", "server_error"],
     });
   });
 

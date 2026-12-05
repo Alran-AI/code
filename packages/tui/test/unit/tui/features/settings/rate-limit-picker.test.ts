@@ -22,7 +22,7 @@ describe('TuiRateLimitPicker', () => {
     await vi.waitFor(() => expect(rendered(picker)).toContain('current'));
 
     const text = rendered(picker);
-    expect(text).toContain('Rate limit');
+    expect(text).toContain('Provider errors');
     expect(text).toContain('Default');
     expect(text).toContain("Don't retry");
     expect(text).toContain('Retry once');
