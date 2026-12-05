@@ -1,4 +1,4 @@
-import { describe, expect, it, vi } from "vitest";
+import { afterAll, describe, expect, it, vi } from "vitest";
 import { mkdtemp, readFile, rm, writeFile, mkdir } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -52,6 +52,18 @@ import { TuiFailure } from "../../src/failure.js";
 import { LIGHTWEIGHT_SESSION_PURPOSE } from "@alran/protocol/local";
 import { TuiClipboardImageError } from "../../src/host/clipboard-image.js";
 import { readConversationStopConfig } from "@alran/config";
+
+// The real launcher runs in the startup cases below, and its Link host is a
+// process-level side effect: it writes the link registry and binds a socket
+// under the test's temp dataDir, which can land after teardown starts
+// (ENOTEMPTY rmdir under CI load). Link is covered by its own suites; keep it
+// off here so these TUI behavior tests stay hermetic.
+const previousLinkOff = process.env.ALRAN_LINK_OFF;
+process.env.ALRAN_LINK_OFF = "1";
+afterAll(() => {
+  if (previousLinkOff === undefined) delete process.env.ALRAN_LINK_OFF;
+  else process.env.ALRAN_LINK_OFF = previousLinkOff;
+});
 
 // Keep every case off the developer's real config: the cases below were written
 // for Esc also stopping delegated agents and background bash, so that stays the
