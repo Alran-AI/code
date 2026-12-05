@@ -446,19 +446,21 @@ describe("withLLMRetry", () => {
   it.each([
     {
       finalError: "[Error] 401 invalid api key",
+      expectedAttempts: 2,
       expectedReason: "auth",
       expectedCode: LLM_ERROR_CODES.LLM_AUTH_ERROR,
       expectedMessage: "LLM provider authentication failed",
     },
     {
       finalError: "[Error] 503 upstream unavailable",
+      expectedAttempts: 6,
       expectedReason: "server_error",
       expectedCode: LLM_ERROR_CODES.LLM_UPSTREAM_ERROR,
       expectedMessage: "LLM provider request failed",
     },
   ])(
     "attributes an exhausted retry to the final $expectedReason failure",
-    async ({ finalError, expectedReason, expectedCode, expectedMessage }) => {
+    async ({ finalError, expectedAttempts, expectedReason, expectedCode, expectedMessage }) => {
       let attempts = 0;
       const observed: LLMRetryEvent[] = [];
       const settled: LLMCallSettledEvent[] = [];
@@ -479,9 +481,8 @@ describe("withLLMRetry", () => {
       const result = await wrapped(fakeModel(), CONTEXT, {});
       await collectEvents(result);
 
-      // The default retry budget now includes both 429 and server_error, so the
-      // request keeps retrying the transient 503 until all five retries are used.
-      expect(attempts).toBe(6);
+      // Authentication failures stay terminal; transient 5xx failures use the default retry budget.
+      expect(attempts).toBe(expectedAttempts);
       expect(observed.at(-1)).toMatchObject({
         status: "exhausted",
         error: {
@@ -498,7 +499,7 @@ describe("withLLMRetry", () => {
           final: { outcome: "error", errorKind: expectedReason },
           retryTriggered: true,
           retryReason: "rate_limited",
-          requestAttempts: 6,
+          requestAttempts: expectedAttempts,
         },
       ]);
     },
