@@ -6,7 +6,11 @@
  */
 export function modelIdentity(model: unknown): string | null {
   if (!model || typeof model !== 'object') return null;
-  const provider = Reflect.get(model, 'provider') as unknown;
+  const provider = [
+    Reflect.get(model, 'provider'),
+    Reflect.get(model, 'provider_id'),
+    Reflect.get(model, 'providerId'),
+  ].find((candidate): candidate is string => typeof candidate === 'string' && candidate !== '');
   const id = [
     Reflect.get(model, 'model_id') as unknown,
     Reflect.get(model, 'id') as unknown,

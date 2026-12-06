@@ -196,6 +196,7 @@ function normalizeCustomProvider(provider: AlranRuntimeProviderView): AlranProvi
       ...(model.selected !== undefined ? { selected: model.selected } : {}),
       ...(model.contextLimit !== undefined ? { contextLimit: model.contextLimit } : {}),
       ...(model.maxOutputTokens !== undefined ? { maxOutputTokens: model.maxOutputTokens } : {}),
+      ...(model.cost ? { cost: model.cost } : {}),
       ...(model.status ? { status: model.status } : {}),
     })),
     ...(provider.status ? { status: provider.status } : {}),

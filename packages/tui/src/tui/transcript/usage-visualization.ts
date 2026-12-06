@@ -64,9 +64,22 @@ export class UsageVisualization implements Component {
       metric('Output', formatCompact(this.data.outputTokens)),
       metric('Total', formatCompact(this.data.totalTokens)),
     ];
-    if (width >= INLINE_METRICS_MIN_WIDTH) return [heading, metrics.join('     ')];
-    if (width >= 26) return [heading, metrics.slice(0, 2).join('   '), metrics[2] ?? ''];
-    return [heading, ...metrics];
+    const detailMetrics = [
+      ...(this.data.turns === undefined ? [] : [metric('Turns', formatCompact(this.data.turns))]),
+      ...(this.data.costUsd === undefined ? [] : [metric('Cost', formatUsd(this.data.costUsd))]),
+    ];
+    if (width >= INLINE_METRICS_MIN_WIDTH) {
+      return [heading, metrics.join('     '), ...(detailMetrics.length ? [detailMetrics.join('     ')] : [])];
+    }
+    if (width >= 26) {
+      return [
+        heading,
+        metrics.slice(0, 2).join('   '),
+        metrics[2] ?? '',
+        ...(detailMetrics.length ? detailMetrics : []),
+      ];
+    }
+    return [heading, ...metrics, ...detailMetrics];
   }
 }
 
@@ -149,6 +162,15 @@ function renderAccountRow(item: TranscriptUsageAccountRow, width: number): strin
   return visibleWidth(lead) + 2 + visibleWidth(detail) <= width
     ? [composeEdges(lead, detail, width)]
     : [composeEdges(label, detail, width), bar];
+}
+
+function formatUsd(value: number): string {
+  return new Intl.NumberFormat('en-US', {
+    style: 'currency',
+    currency: 'USD',
+    minimumFractionDigits: 2,
+    maximumFractionDigits: 6,
+  }).format(value);
 }
 
 function metric(label: string, value: string): string {

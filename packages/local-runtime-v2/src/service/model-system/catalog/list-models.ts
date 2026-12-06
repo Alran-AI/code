@@ -213,6 +213,7 @@ export function buildModelEntry(input: BuildModelEntryInput): ModelProviderModel
     ...modelLimitFields(model),
     ...modelContextWindowOptionHintFields(input),
     ...modelCapabilityFields(model, input.providerKind === 'alran-managed'),
+    ...(model.cost ? { cost: model.cost } : {}),
     ...modelThinkingFields(input),
     ...modelStatusFields(input.status),
   };

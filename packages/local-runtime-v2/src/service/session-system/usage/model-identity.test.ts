@@ -14,8 +14,14 @@ describe('the model recorded with a usage row', () => {
     expect(modelIdentity({ provider: 'openai', id: 'gpt' })).toBe('openai/gpt');
   });
 
-  it('reads the camel-case spelling and a model without a provider', () => {
+  it('reads camel-case and snake-case provider/model identifiers', () => {
     expect(modelIdentity({ provider: 'p', modelId: 'm' })).toBe('p/m');
+    expect(modelIdentity({ provider_id: 'custom_provider:relay', model_id: 'm' })).toBe(
+      'custom_provider:relay/m',
+    );
+    expect(modelIdentity({ providerId: 'custom_provider:relay', modelId: 'm' })).toBe(
+      'custom_provider:relay/m',
+    );
     expect(modelIdentity({ model_id: 'only-id' })).toBe('only-id');
   });
 

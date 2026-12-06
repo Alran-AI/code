@@ -106,6 +106,8 @@ export interface TranscriptUsageVisualization {
   readonly inputTokens: number;
   readonly outputTokens: number;
   readonly totalTokens: number;
+  readonly turns?: number;
+  readonly costUsd?: number;
   readonly cacheMetrics?: TuiSessionCacheMetrics;
   readonly context: {
     readonly usedTokens: number;

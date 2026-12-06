@@ -361,6 +361,7 @@ export interface ModelProviderModelEntry {
   providerName: string;
   apiFormat?: string;
   modalities?: { input?: string[]; output?: string[] };
+  cost?: LocalModelConfig['cost'];
   status?: ModelCacheStatusView;
 }
 
@@ -458,6 +459,7 @@ export interface UserModelInputView {
   limit?: { context?: number; output?: number };
   thinkingConfig?: { mode?: string; defaultValue?: string };
   effortOptions?: string[];
+  cost?: LocalModelConfig['cost'];
 }
 
 export interface ByokProviderPresetView {

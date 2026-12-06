@@ -523,6 +523,7 @@ describe('LocalModelResolver BYOK routing and fallback', () => {
             models: {
               'org/model-v1': {
                 limit: { context: 96_000, output: 12_000 },
+                cost: { input: 0.4, output: 1.2, cache_read: 0.08 },
                 headers: { ModelHeader: 'model' },
               },
             },
@@ -552,6 +553,7 @@ describe('LocalModelResolver BYOK routing and fallback', () => {
         api: 'openai-completions',
         baseUrl: 'https://custom.example/v1',
         contextWindow: 96_000,
+        cost: { input: 0.4, output: 1.2, cacheRead: 0.08, cacheWrite: 0 },
       },
       headers: {
         ProviderHeader: 'provider',
