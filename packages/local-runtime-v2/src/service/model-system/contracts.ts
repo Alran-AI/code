@@ -416,10 +416,20 @@ export interface ModelConnectionTestTarget {
   outputLimit?: number;
 }
 
+/**
+ * Outcome of probing a model for vision (image input) support during a connection test.
+ * `unknown` means the probe could not determine the capability; config must stay unchanged.
+ */
+export type VisionProbeState = 'supported' | 'unsupported' | 'unknown';
+
 export interface ModelConnectionTestResult {
   ok: boolean;
   errorCode?: string;
   errorMessage?: string;
+  /** Vision input capability observed while testing the model, when probed. */
+  vision?: VisionProbeState;
+  /** Human-readable probe outcome (e.g. the provider's rejection message), when probed. */
+  visionDetail?: string;
 }
 
 export class LocalModelProviderError extends Error {
@@ -462,6 +472,10 @@ export interface ByokProviderPresetView {
 export interface ModelProviderTestOutcome {
   ok: boolean;
   status: ModelCacheStatusView;
+  /** Vision input capability observed while testing the model, when probed. */
+  vision?: VisionProbeState;
+  /** Human-readable probe outcome (e.g. the provider's rejection message), when probed. */
+  visionDetail?: string;
 }
 
 export interface UserModelProviderCandidateView {

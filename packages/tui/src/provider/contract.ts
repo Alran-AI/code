@@ -163,6 +163,10 @@ export interface AlranSaveProviderCandidateResult {
 export interface AlranProviderTestResult {
   readonly success: boolean;
   readonly status: AlranProviderStatus;
+  /** Vision input capability observed while testing the model, when probed. */
+  readonly vision?: 'supported' | 'unsupported' | 'unknown';
+  /** Human-readable probe outcome (e.g. the provider's rejection message), when probed. */
+  readonly visionDetail?: string;
 }
 
 export interface AlranProviderRuntimePort {
