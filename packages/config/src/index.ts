@@ -318,6 +318,7 @@ export type {
   PermissionPolicyOwner,
   PermissionStorageWriteVersion,
 } from './permission-config.js';
+export { parseAutoApproveConfig } from './auto-approve-config.js';
 export type {
   ProviderAuthMode,
   ProviderAuthModeSource,

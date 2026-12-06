@@ -76,6 +76,8 @@ export interface LocalRuntimeConfig {
   permissionMode?: 'default' | 'acceptEdits' | 'bypassPermissions' | 'auto' | 'off';
   /** Permission policy rollout; omitted local views inherit the config default. */
   permission?: Partial<Config['permission']>;
+  /** Auto-approve engine routing (Design v0.2): legacy (default) / shadow / v2. */
+  autoApprove?: Config['autoApprove'];
   skipWindowsHardSafetyChecks?: Config['skipWindowsHardSafetyChecks'];
   /** The commit / pull request attribution lines — see `AttributionConfig`. */
   attribution?: Config['attribution'];

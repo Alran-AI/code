@@ -35,6 +35,8 @@ import {
   parsePermissionConfig,
   type PermissionConfig,
 } from "./permission-config.js";
+import { parseAutoApproveConfig } from "./auto-approve-config.js";
+import type { AutoApproveConfig } from "@alran/auto-approve";
 
 import type { SkillEvolveConfig } from "./skill-evolve-config.js";
 import {
@@ -1018,6 +1020,11 @@ export interface Config {
   /** Explicit Windows TUI hard-safety opt-out; defaults to false and is read at startup. */
   skipWindowsHardSafetyChecks: boolean;
   permission: PermissionConfig;
+  /**
+   * Auto-approve engine selection + knobs (Design v0.2). Default `legacy` —
+   * zero behavior change until `shadow`/`v2` is explicitly enabled.
+   */
+  autoApprove: AutoApproveConfig;
   /** Global SSE error event publishing controls. */
   sseErrorPush: SSEErrorPushConfig;
   /** Notification controls. */
@@ -1791,6 +1798,7 @@ const DEFAULTS: Omit<
   | "subAgentsDir"
   | "provider"
   | "permission"
+  | "autoApprove"
   | "promptConfig"
 > = {
   logLevel: "info",
@@ -2210,6 +2218,7 @@ export function resolveConfigFromRaw(
         ? (raw.permissionMode as PermissionMode)
         : DEFAULTS.permissionMode,
     permission: parsePermissionConfig(raw),
+    autoApprove: parseAutoApproveConfig(raw),
     sseErrorPush: {
       history:
         typeof sseErrorPush?.history === "boolean"

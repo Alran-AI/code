@@ -18,6 +18,7 @@ packages:
   - "packages/local-runtime"
   - "packages/local-runtime-v2"
   - "packages/agent-modules/mcp"
+  - "packages/agent-modules/auto-approve"
   - "packages/agent-modules/permission"
   - "packages/agent-modules/plugin-hooks"
   - "packages/protocol"

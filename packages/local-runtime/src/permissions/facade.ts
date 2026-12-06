@@ -69,6 +69,7 @@ import type {
   LocalPluginHookPermissionStore,
 } from './plugin-hook-permissions.js';
 import type { LocalRuntimeConfig } from '../config/types.js';
+import { AutoApproveBridge, type AutoApproveBridgeOutcome } from './auto-approve-bridge.js';
 import type { LocalSessionRecord } from '../sessions/controller.js';
 import type { MetricsClient } from '../common/metrics.js';
 import { logger } from '../common/logger.js';
@@ -918,16 +919,92 @@ export class LocalPermissionFacade {
       );
     };
 
-    // 'on-request-llm' (Smart approval / auto): consult cloud gateway BEFORE ask.
-    // Cloud classify only fires in managed runtime contexts (a configured
-    // Bearer token resolver). Pure local dev daemons + tests fall through to
-    // ask so they don't hang on a real HTTP call.
-    if (decision.skipAutoClassifier || !shouldUseCloudClassify()) {
-      logClassifierDecision(
-        'skipped',
-        'ask',
-        decision.skipAutoClassifier ? 'policy' : 'unavailable',
+    // 'on-request-llm' (Smart approval / auto): consult the LLM layer BEFORE ask.
+    //
+    // Engine routing (Design v0.2, `autoApprove.engine`):
+    //  - legacy (default): cloud gateway classify, unchanged.
+    //  - shadow: legacy decides; the auto-approve engine observes in
+    //    parallel and only logs (never influences the outcome).
+    //  - v2: the auto-approve engine decides; the cloud gateway is not
+    //    consulted. AUTO-30: `v2` requires a digitized bench report digest,
+    //    enforced in the engine constructor — construction failure degrades
+    //    to ask below.
+    if (decision.skipAutoClassifier) {
+      logClassifierDecision('skipped', 'ask', 'policy');
+      return baseAsk;
+    }
+
+    const autoApproveEngine = config.autoApprove?.engine ?? 'legacy';
+    if (autoApproveEngine !== 'legacy') {
+      const startedAt = Date.now();
+      let outcome: AutoApproveBridgeOutcome;
+      try {
+        outcome = await this.autoApproveBridge().evaluate({
+          sessionId: params.sessionId,
+          toolName: params.toolName,
+          input: params.input,
+          workingDirectory,
+          mode,
+          latestUserMessages: params.latestUserMessages,
+          locale: localeHint === 'en' ? 'en' : localeHint === 'zh' ? 'zh' : 'de',
+          interactive: true,
+        });
+      } catch {
+        // Defense in depth: the bridge never throws, but a throw here must
+        // still route to ASK (fail-closed), never allow (AUTO-07).
+        outcome = { kind: 'unavailable', reason: 'bridge error' };
+      }
+      this.emitLlmCheckMetrics(
+        outcome.kind === 'decision'
+          ? `auto-approve:${outcome.decision.stage}`
+          : 'auto-approve-unavailable',
+        startedAt,
       );
+      if (autoApproveEngine === 'v2') {
+        if (outcome.kind === 'unavailable') {
+          // No verdict = never allow: interactively ask, with the reason.
+          logClassifierDecision('auto-approve-unavailable', 'ask');
+          return mapClassifierRecommendation(
+            decision,
+            'ask',
+            formatAutoClassifierReason('timeout', outcome.reason, localeHint),
+            policyOwner,
+          );
+        }
+        const d = outcome.decision;
+        logClassifierDecision(
+          `auto-approve:${d.outcome}:${d.stage}`,
+          d.outcome === 'allow' ? 'allow' : 'ask',
+        );
+        if (d.outcome === 'allow') {
+          return mapClassifierRecommendation(decision, 'allow', d.reason, policyOwner);
+        }
+        if (d.outcome === 'deny') {
+          return { behavior: 'deny', reason: d.reason, denySource: 'safety' };
+        }
+        return mapClassifierRecommendation(decision, 'ask', d.reason, policyOwner);
+      }
+      // shadow: observe only — the legacy verdict below still decides.
+      if (outcome.kind === 'decision') {
+        logger.info(
+          {
+            ...(params.sessionId ? { session_id: params.sessionId } : {}),
+            tool_name: params.toolName,
+            policy_owner: policyOwner,
+            aa_outcome: outcome.decision.outcome,
+            aa_stage: outcome.decision.stage,
+            aa_record: outcome.decision.record.id,
+          },
+          'permission.auto-approve.shadow',
+        );
+      }
+    }
+
+    // legacy / shadow: cloud classify only fires in managed runtime contexts
+    // (a configured Bearer token resolver). Pure local dev daemons + tests
+    // fall through to ask so they don't hang on a real HTTP call.
+    if (!shouldUseCloudClassify()) {
+      logClassifierDecision('skipped', 'ask', 'unavailable');
       return baseAsk;
     }
 
@@ -1123,6 +1200,23 @@ export class LocalPermissionFacade {
       const withSep = candidate.endsWith(path.sep) ? candidate : candidate + path.sep;
       return !resolvedWorkspace.startsWith(withSep) && resolvedWorkspace !== candidate;
     });
+  }
+
+  private autoApproveBridgeInstance: AutoApproveBridge | null = null;
+
+  /**
+   * Lazy auto-approve bridge (Design v0.2). Constructed on first use;
+   * session engines are cached inside the bridge and rebuilt when the
+   * live config object changes.
+   */
+  private autoApproveBridge(): AutoApproveBridge {
+    if (!this.autoApproveBridgeInstance) {
+      this.autoApproveBridgeInstance = new AutoApproveBridge({
+        configGetter: this.deps.configGetter,
+        cloudGateway: this.cloudGateway,
+      });
+    }
+    return this.autoApproveBridgeInstance;
   }
 
   private async classifyViaCloud(input: {

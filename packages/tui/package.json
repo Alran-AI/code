@@ -23,6 +23,7 @@
     "@agentclientprotocol/sdk": "1.3.0",
     "@earendil-works/pi-coding-agent": "workspace:*",
     "@alran/agent-tools": "workspace:^",
+    "@alran/auto-approve": "workspace:^",
     "@alran/browser-core": "workspace:^",
     "@alran/ci-fix": "workspace:^",
     "@alran/config": "workspace:^",

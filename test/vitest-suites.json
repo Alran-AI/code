@@ -396,11 +396,17 @@
       "packages/tui/test/unit/tui-build-mode-contract.test.ts"
     ],
     "policy": [
+      "packages/local-runtime/test/unit/local-permission-auto-approve.test.ts",
       "packages/local-runtime/test/unit/local-permission-facade.test.ts"
     ],
     "sandbox": [
       "packages/local-runtime-v2/src/service/sandbox/backend/srt-macos.test.ts",
       "test/executable-resolution.test.ts"
+    ],
+    "auto-approve": [
+      "packages/agent-modules/auto-approve/test/auto-approve.acceptance.test.ts",
+      "packages/agent-modules/auto-approve/test/s1.transport.test.ts",
+      "packages/agent-modules/auto-approve/test/bench.test.ts"
     ]
   }
 }
