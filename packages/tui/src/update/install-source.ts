@@ -110,7 +110,14 @@ export async function detectAlranInstallSource(
   const packageRoot = resolved.packageRoot();
   if (!packageRoot) return 'unsupported';
   const heuristic = classifyAlranInstallPath(packageRoot);
-  if (heuristic) return heuristic;
+  // The npm-global pattern also matches non-npm layouts (for example an
+  // installer installation living under its own runtime root). The pnpm, yarn,
+  // and bun patterns are specific enough to trust directly; npm-global must
+  // additionally be confirmed against the npm prefix that is actually in
+  // effect, or a parallel installer installation would be "updated" through
+  // the other machine npm installation instead of being left to its own
+  // update path.
+  if (heuristic && heuristic !== 'npm-global') return heuristic;
 
   try {
     return classifyNpmGlobalInstall(packageRoot, await resolved.npmGlobalPrefix(), platform);
