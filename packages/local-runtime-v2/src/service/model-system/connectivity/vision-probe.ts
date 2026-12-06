@@ -49,7 +49,7 @@ const VISION_TOPIC_PATTERN = /image|vision|multimodal|modality|image_url/i;
 
 /** The error explicitly negates support for the feature. */
 const NEGATION_PATTERN =
-  /(not\s+(supported|enabled|allowed|accepted|available)|unsupported|does\s+not\s+(support|accept|allow)|unrecognized|invalid)/i;
+  /(not\s+(supported|enabled|allowed|accepted|available)|unsupported|does\s+not\s+(support|accept|allow))/i;
 
 /** The error is about thinking/reasoning — the rejection is conditional, not absolute. */
 const REASONING_PATTERN = /thinking|reasoning/i;
