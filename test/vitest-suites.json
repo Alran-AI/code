@@ -329,6 +329,7 @@
       "packages/tui/test/unit/tui-session-history-flow.test.ts",
       "packages/tui/test/unit/tui-session-manager.test.ts",
       "packages/tui/test/unit/tui-session-mutation-panels.test.ts",
+      "packages/tui/test/unit/tui-line-invariant.test.ts",
       "packages/tui/test/unit/tui-live-agent-area.test.ts",
       "packages/tui/test/unit/tui-shell-block.test.ts",
       "packages/tui/test/unit/tui-status-line-items.test.ts",

@@ -1,5 +1,6 @@
 import { formatTuiDuration } from '../rendering/duration.js';
 import { formatTokensPerSecond } from '../rendering/output-rate.js';
+import { sanitizeTerminalText } from '../rendering/terminal-text.js';
 import { truncateToWidth, visibleWidth } from '../rendering/text.js';
 import { tuiChalk as chalk, tuiColors as colors } from '../theme/runtime.js';
 
@@ -172,15 +173,22 @@ function renderRow(
       ? formatTokenRate(row.tokenRatePerSecond, row.tokenRateEstimated === true)
       : '';
 
+  // A row must stay on one physical row: the renderer moves the cursor by
+  // logical rows, so an embedded CR/LF (multiline error text, a bash command,
+  // agent activity) would desync every later frame. Collapse free-form input
+  // before measuring and rendering, as the rest of the shell does.
+  const plainName = toSingleLine(row.name);
+  const plainAction = toSingleLine(row.action ?? '');
+
   const railWidth = visibleWidth(RAIL);
   const stateWidth = visibleWidth(stateWord);
-  const nameWidth = visibleWidth(row.name);
+  const nameWidth = visibleWidth(plainName);
   const suffixWidth = visibleWidth(`${stallSuffix}${rateSuffix}`);
   const elapsedWidth = showElapsed ? visibleWidth(` · ${elapsed}`) : 0;
   // Fixed parts first; the action eats whatever is left and is the first cut.
   const actionBudget =
     width - railWidth - stateWidth - 1 - nameWidth - suffixWidth - elapsedWidth - 2;
-  let action = row.action?.trim() ?? '';
+  let action = plainAction;
   if (action.length > 0) {
     if (actionBudget < 8) action = '';
     else if (visibleWidth(action) > actionBudget) {
@@ -189,7 +197,7 @@ function renderRow(
   }
 
   const state = chalk.hex(STATE_COLOR[row.state])(stateWord);
-  const name = chalk.hex(colors.text)(row.name);
+  const name = chalk.hex(colors.text)(plainName);
   const tail = showElapsed
     ? `${stallSuffix}${rateSuffix} ${chalk.hex(colors.muted)(`· ${elapsed}`)}`
     : `${stallSuffix}${rateSuffix}`.trimStart();
@@ -218,4 +226,13 @@ function renderStallSuffix(
 function formatTokenRate(value: number | undefined, estimated: boolean): string {
   if (typeof value !== 'number' || !Number.isFinite(value) || value <= 0) return '';
   return ` ${chalk.hex(colors.muted)(`· ${estimated ? '~' : ''}${formatTokensPerSecond(value)} tok/s`)}`;
+}
+
+/**
+ * Collapse free-form text into a single physical row. Strips terminal
+ * sequences (command and error output can carry raw ANSI) and turns every
+ * whitespace run — CR, LF, tabs included — into a single space.
+ */
+function toSingleLine(value: string): string {
+  return sanitizeTerminalText(value).replace(/\s+/gu, ' ').trim();
 }
