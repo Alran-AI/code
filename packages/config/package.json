@@ -26,6 +26,7 @@
     }
   },
   "dependencies": {
+    "@alran/auto-approve": "workspace:^",
     "@alran/shared": "workspace:^",
     "js-yaml": "^4",
     "proper-lockfile": "^4"

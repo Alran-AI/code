@@ -33,6 +33,7 @@ import {
   type SystemPromptOverrides,
 } from './system-prompt-options.js';
 import type { AlranTelemetryCliAction } from './telemetry-command.js';
+import { registerAutoApproveCommand } from './auto-approve-command.js';
 import { registerMascotCommand } from './mascot-command.js';
 import { registerAccountCommands } from './account-commands.js';
 import { registerCiCommand } from './ci-command.js';
@@ -143,6 +144,9 @@ export function createTuiProgram(options: CreateTuiProgramOptions): Command {
 
   // Link: `alran send <session> <text>` and `alran link log`.
   registerLinkCommands(program);
+
+  // Auto Approve: `alran auto stats | why <id> | verify`.
+  registerAutoApproveCommand(program);
 
   const acp = applySystemPromptCliOptions(
     program
