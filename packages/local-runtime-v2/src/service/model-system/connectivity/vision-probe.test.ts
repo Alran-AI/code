@@ -98,6 +98,14 @@ describe('probeModelVision', () => {
     expect(result.state).toBe('unknown');
   });
 
+  it('does not classify malformed image payloads as unsupported capability', async () => {
+    const fetchImpl = vi.fn(async () =>
+      jsonResponse({ error: { message: 'Invalid image payload: expected a supported image format' } }, 400),
+    );
+    const result = await probeModelVision(TARGET, { fetchImpl });
+    expect(result.state).toBe('unknown');
+  });
+
   it('retries without the thinking field when the server rejects it as unknown', async () => {
     const fetchImpl = vi
       .fn(async (_url: string, init?: RequestInit) => {
