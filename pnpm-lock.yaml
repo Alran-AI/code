@@ -211,6 +211,22 @@ importers:
         specifier: 4.1.12
         version: 4.1.12(@opentelemetry/api@1.9.0)(@types/node@20.19.43)(@vitest/coverage-v8@5.0.5)(vite@8.4.0(@types/node@20.19.43)(esbuild@0.28.2)(jiti@2.7.0)(tsx@4.23.15)(yaml@2.9.1))
 
+  packages/agent-modules/auto-approve:
+    dependencies:
+      '@alran/permission':
+        specifier: workspace:^
+        version: link:../permission
+    devDependencies:
+      '@types/node':
+        specifier: ^20
+        version: 20.19.43
+      typescript:
+        specifier: ^5
+        version: 5.9.3
+      vitest:
+        specifier: 4.1.12
+        version: 4.1.12(@opentelemetry/api@1.9.0)(@types/node@20.19.43)(@vitest/coverage-v8@5.0.5)(vite@8.4.0(@types/node@20.19.43)(esbuild@0.28.2)(jiti@2.7.0)(tsx@4.23.15)(yaml@2.9.1))
+
   packages/agent-modules/background-task:
     devDependencies:
       '@types/node':
@@ -571,6 +587,9 @@ importers:
 
   packages/config:
     dependencies:
+      '@alran/auto-approve':
+        specifier: workspace:^
+        version: link:../agent-modules/auto-approve
       '@alran/shared':
         specifier: workspace:^
         version: link:../shared
@@ -898,6 +917,9 @@ importers:
       '@alran/alran-tools-host':
         specifier: workspace:*
         version: link:../alran-tools-host
+      '@alran/auto-approve':
+        specifier: workspace:^
+        version: link:../agent-modules/auto-approve
       '@alran/browser-core':
         specifier: workspace:^
         version: link:../browser-core

@@ -10,6 +10,7 @@
     "packages/agent-modules/cron",
     "packages/agent-modules/goal",
     "packages/agent-modules/mcp",
+    "packages/agent-modules/auto-approve",
     "packages/agent-modules/permission",
     "packages/agent-modules/plugin-hooks",
     "packages/agent-modules/runaway-guard",

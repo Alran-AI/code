@@ -61,6 +61,9 @@
       "@alran/alran-tools-host": [
         "./packages/alran-tools-host/src/index.ts"
       ],
+      "@alran/auto-approve": [
+        "./packages/agent-modules/auto-approve/src/index.ts"
+      ],
       "@alran/background-task": [
         "./packages/agent-modules/background-task/src/index.ts"
       ],
