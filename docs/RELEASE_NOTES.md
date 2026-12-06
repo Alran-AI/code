@@ -2,6 +2,31 @@
 
 ## Unreleased
 
+### Added
+
+- **Alran Link — communication between running sessions.** Independent interactive and headless
+  Alran Code sessions on the same machine can discover one another and exchange short messages.
+  Sessions receive readable names (or an explicit name via `--link-name` / `/link name`), and the
+  TUI completes peer names after `@`. Main sessions get `link_list` and `link_send` tools, while
+  `alran send <session> "<text>"` sends a message from a terminal and `alran link log` shows the
+  local message log. A busy peer receives the message between tool calls; an idle peer starts a
+  new turn. Optional one-shot idle notices report when a peer next becomes idle or exits.
+- **Proactive peer coordination.** Main sessions receive a peer snapshot in their system context
+  and can contact relevant sessions without waiting for the user to copy findings between
+  terminals. New interactive sessions can announce their arrival to existing peers. Link tools
+  are excluded from canonical subagents.
+- **Local transport and explicit trust boundaries.** Messages travel over per-session Unix domain
+  sockets with per-session authentication; there is no TCP listener, shared daemon, or remote
+  relay. Inbound policy can deliver, hold for approval, or refuse a message. Link content is
+  always treated as untrusted input from another session: it cannot approve permission prompts,
+  execute slash or shell commands, or act as user consent. The receiving session's own permission
+  rules still apply.
+- **Loop, queue, and audit protections.** Defaults cap messages at 16 KB, send rate at 10 per
+  minute per sender, and queued messages at 50 per receiver; identical messages within 60 seconds
+  are dropped. A session pauses Link-triggered replies after 10 consecutive message-triggered
+  turns without user input. A local append-only JSONL log records outcomes with secret-looking
+  values redacted. Link messages count toward normal token usage and budgets.
+
 ### Fixed
 
 - **A failed Store install says why it failed.** On Node 22 the cleanup that follows a failed
