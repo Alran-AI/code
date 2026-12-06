@@ -72,6 +72,19 @@ test(
         );
         return;
       }
+      const includesImage = body.messages?.some((message) =>
+        Array.isArray(message.content) &&
+        message.content.some((part) => part.type === "image_url"),
+      );
+      if (!body.stream && includesImage) {
+        // This fixture models a text-only OpenAI-compatible provider. The vision
+        // probe must receive an explicit capability rejection rather than the
+        // generic successful text-completion response below.
+        res.writeHead(400, { "content-type": "application/json" }).end(
+          JSON.stringify({ error: { message: "The model does not support image input" } }),
+        );
+        return;
+      }
       if (!body.stream) {
         res.writeHead(200, { "content-type": "application/json" }).end(
           JSON.stringify({
