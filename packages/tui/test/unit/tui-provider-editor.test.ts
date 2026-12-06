@@ -27,7 +27,7 @@ function setup(onSave = vi.fn(async () => ({ success: true }))) {
     requestRender: vi.fn(),
   });
   const save = () => {
-    for (let i = 0; i < 4; i++) editor.handleInput("\u001b[B");
+    for (let i = 0; i < 5; i++) editor.handleInput("\u001b[B");
     editor.handleInput("\r");
   };
   return { editor, onSave, onSaved, onCancel, save };
@@ -109,6 +109,7 @@ describe("TuiProviderEditor", () => {
     h.editor.handleInput("\r");
     h.editor.handleInput("\u001b[B");
     h.editor.handleInput("\u001b[B");
+    h.editor.handleInput("\u001b[B");
     h.editor.handleInput("\r");
     await vi.waitFor(() => expect(h.onSave).toHaveBeenCalledOnce());
     expect(h.onSave).toHaveBeenCalledWith(
@@ -135,4 +136,45 @@ describe("TuiProviderEditor", () => {
     await Promise.resolve();
     expect(h.onSaved).not.toHaveBeenCalled();
   });
+
+  it('saves per-model input, output and cache-input prices in USD per MTok', async () => {
+    const h = setup();
+    const down = "\u001b[B";
+    const enter = String.fromCharCode(13);
+    const escape = String.fromCharCode(27);
+
+    for (let i = 0; i < 3; i++) h.editor.handleInput(down);
+    h.editor.handleInput(enter);
+
+    h.editor.handleInput(down);
+    h.editor.handleInput(enter);
+    h.editor.handleInput('0.4');
+    h.editor.handleInput(enter);
+
+    h.editor.handleInput(down);
+    h.editor.handleInput(enter);
+    h.editor.handleInput('1.2');
+    h.editor.handleInput(enter);
+
+    h.editor.handleInput(down);
+    h.editor.handleInput(enter);
+    h.editor.handleInput('.08');
+    h.editor.handleInput(enter);
+
+    h.editor.handleInput(escape);
+    h.editor.handleInput(down);
+    h.editor.handleInput(down);
+    h.editor.handleInput(enter);
+
+    await vi.waitFor(() => expect(h.onSave).toHaveBeenCalledOnce());
+    expect(h.onSave).toHaveBeenCalledWith(
+      expect.objectContaining({
+        models: [
+          { modelId: 'chat', cost: { input: 0.4, output: 1.2, cache_read: 0.08 } },
+          { modelId: 'reasoner' },
+        ],
+      }),
+    );
+  });
+
 });

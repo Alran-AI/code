@@ -584,6 +584,8 @@ function resolveTuiUsagePresentation(
     inputTokens: summary?.inputTokens ?? 0,
     outputTokens: summary?.outputTokens ?? 0,
     totalTokens: summary?.totalTokens ?? (summary ? sumTokenUsage(summary) : 0),
+    ...(summary?.turns !== undefined ? { turns: summary.turns } : {}),
+    ...(summary?.costUsd !== undefined ? { costUsd: summary.costUsd } : {}),
     ...(cacheMetrics ? { cacheMetrics } : {}),
     context,
     ...(accountRows.length > 0 ? { accountRows } : {}),

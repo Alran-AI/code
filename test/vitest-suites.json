@@ -144,6 +144,8 @@
       "packages/local-runtime-v2/src/service/session-system/messages/history/torn-tail-repair.test.ts",
       "packages/local-runtime-v2/src/service/session-system/sessions/support/tool-call-mode.test.ts",
       "packages/local-runtime-v2/src/service/session-system/usage/model-identity.test.ts",
+      "packages/local-runtime-v2/src/service/session-system/usage/pi-usage.test.ts",
+      "packages/local-runtime-v2/src/service/session-system/usage/repo/drizzle.test.ts",
       "packages/local-runtime-v2/src/service/turn-system/agent-host/assembly/local-turn-payload-transform.test.ts",
       "packages/local-runtime-v2/src/service/turn-system/agent-host/assembly/local-turn-plugin-capabilities.test.ts",
       "packages/local-runtime-v2/src/service/turn-system/agent-host/assembly/local-turn-plugin-hooks.test.ts",

@@ -29,6 +29,7 @@ export interface AlranProviderModel {
   readonly selected?: boolean;
   readonly contextLimit?: number;
   readonly maxOutputTokens?: number;
+  readonly cost?: ModelConfig['cost'];
   readonly status?: AlranProviderStatus;
 }
 
@@ -80,6 +81,7 @@ export interface AlranProviderModelInput {
   readonly capabilities?: Readonly<NonNullable<ModelConfig['capabilities']>>;
   readonly modalities?: { readonly input?: readonly string[]; readonly output?: readonly string[] };
   readonly limit?: { readonly context?: number; readonly output?: number };
+  readonly cost?: ModelConfig['cost'];
 }
 
 export interface AlranProviderTemplate {

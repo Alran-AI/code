@@ -128,6 +128,7 @@ interface FinishResolveInput extends ModelIdentity {
   readonly baseUrl: string;
   readonly contextWindow: number;
   readonly maxTokens: number;
+  readonly cost?: import('../contracts.js').LocalModelConfig['cost'];
   readonly managedProvider: boolean;
   readonly byokProvider: boolean;
   readonly customProvider: boolean;
@@ -693,7 +694,12 @@ function buildResolvedModel(scope: {
     reasoning: thinking.enabled,
     ...(thinkingLevelMap ? { thinkingLevelMap } : {}),
     input: deriveModelInput(input.modelRef),
-    cost: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0 },
+    cost: {
+      input: input.cost?.input ?? 0,
+      output: input.cost?.output ?? 0,
+      cacheRead: input.cost?.cache_read ?? 0,
+      cacheWrite: input.cost?.cache_write ?? 0,
+    },
     contextWindow,
     maxTokens,
     ...(compat ? { compat } : {}),
