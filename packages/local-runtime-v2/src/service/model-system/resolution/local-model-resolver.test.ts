@@ -62,6 +62,33 @@ describe('LocalModelResolver prompt-cache retention', () => {
     }
   });
 
+  it('preserves the existing PI_CACHE_RETENTION setting as a fallback', async () => {
+    vi.stubEnv('ALRAN_CACHE_RETENTION', '');
+    vi.stubEnv('PI_CACHE_RETENTION', 'long');
+    try {
+      const resolved = await new LocalModelResolver({ providerConfig }).resolveModel(
+        resolverInput,
+      );
+      expect(resolved.cacheRetention).toBe('long');
+    } finally {
+      vi.unstubAllEnvs();
+    }
+  });
+
+  it('prefers an explicit resolver setting over environment defaults', async () => {
+    vi.stubEnv('ALRAN_CACHE_RETENTION', 'long');
+    vi.stubEnv('PI_CACHE_RETENTION', 'long');
+    try {
+      const resolved = await new LocalModelResolver({
+        providerConfig,
+        cacheRetention: 'short',
+      }).resolveModel(resolverInput);
+      expect(resolved.cacheRetention).toBe('short');
+    } finally {
+      vi.unstubAllEnvs();
+    }
+  });
+
   it.each(['none', 'short', 'long'] as const)(
     'honors an explicit %s cache-retention override',
     async (cacheRetention) => {

@@ -97,11 +97,17 @@ const FALLBACK_MODEL_LIMITS = {
 function resolveCacheRetention(
   configured: LocalModelResolverOptions['cacheRetention'],
 ): NonNullable<LocalModelResolverOptions['cacheRetention']> {
-  const requested =
-    configured ?? process.env.ALRAN_CACHE_RETENTION?.trim().toLowerCase();
-  return requested === 'none' || requested === 'short' || requested === 'long'
-    ? requested
-    : 'short';
+  for (const value of [
+    configured,
+    process.env.ALRAN_CACHE_RETENTION,
+    process.env.PI_CACHE_RETENTION,
+  ]) {
+    const requested = typeof value === 'string' ? value.trim().toLowerCase() : value;
+    if (requested === 'none' || requested === 'short' || requested === 'long') {
+      return requested;
+    }
+  }
+  return 'short';
 }
 
 const DEFAULT_LOCAL_PI_API: Api = 'anthropic-messages';
