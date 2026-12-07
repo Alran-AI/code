@@ -20,6 +20,9 @@ export class TranscriptStore implements TranscriptProjectionSource, TranscriptAc
   private readonly indexById = new Map<string, number>();
   private readonly turnStarts: number[] = [];
   private readonly idsByTurn = new Map<string, Set<string>>();
+  private readonly unassignedUserIds = new Set<string>();
+  private readonly optimisticUserIds = new Set<string>();
+  private readonly userIdsBySourceMessage = new Map<string, Set<string>>();
   private readonly pendingSteerIds = new Set<string>();
   private readonly pendingTextDeltas = new Map<string, string>();
   private readonly kindCounts = new Map<TranscriptCellKind, number>();
@@ -57,6 +60,23 @@ export class TranscriptStore implements TranscriptProjectionSource, TranscriptAc
   /** Returns the current Turn's cells without cloning unrelated history. */
   cellsForTurn(turnId: string): TranscriptCell[] {
     return this.cellsForIds(this.idsByTurn.get(turnId));
+  }
+
+  /**
+   * Returns only plausible user-message echoes without cloning unrelated history.
+   * Optimistic messages are included even when Runtime has assigned them to a
+   * different Turn than the live event currently being projected.
+   */
+  userMessageCandidates(turnId: string, sourceMessageId?: string): TranscriptCell[] {
+    const ids = new Set(this.idsByTurn.get(turnId) ?? []);
+    for (const id of this.unassignedUserIds) ids.add(id);
+    for (const id of this.optimisticUserIds) ids.add(id);
+    const canonicalTurnUser = this.cells.get(`user:${turnId}`);
+    if (canonicalTurnUser?.kind === 'user') ids.add(canonicalTurnUser.id);
+    if (sourceMessageId) {
+      for (const id of this.userIdsBySourceMessage.get(sourceMessageId) ?? []) ids.add(id);
+    }
+    return this.cellsForIds(ids).filter((cell) => cell.kind === 'user');
   }
 
   /** Returns active queued User cells without walking or cloning settled history. */
@@ -302,6 +322,9 @@ export class TranscriptStore implements TranscriptProjectionSource, TranscriptAc
     this.cells.clear();
     this.kindCounts.clear();
     this.idsByTurn.clear();
+    this.unassignedUserIds.clear();
+    this.optimisticUserIds.clear();
+    this.userIdsBySourceMessage.clear();
     this.pendingSteerIds.clear();
     this.cellRevisions.clear();
     this.indexById.clear();
@@ -472,6 +495,18 @@ export class TranscriptStore implements TranscriptProjectionSource, TranscriptAc
       }
       ids.add(cell.id);
     }
+    if (cell.kind === 'user') {
+      if (!cell.turnId) this.unassignedUserIds.add(cell.id);
+      if (cell.id.startsWith('optimistic:user:')) this.optimisticUserIds.add(cell.id);
+      if (cell.sourceMessageId) {
+        let ids = this.userIdsBySourceMessage.get(cell.sourceMessageId);
+        if (!ids) {
+          ids = new Set();
+          this.userIdsBySourceMessage.set(cell.sourceMessageId, ids);
+        }
+        ids.add(cell.id);
+      }
+    }
     if (isActivePendingSteer(cell)) this.pendingSteerIds.add(cell.id);
   }
 
@@ -480,6 +515,13 @@ export class TranscriptStore implements TranscriptProjectionSource, TranscriptAc
       const ids = this.idsByTurn.get(cell.turnId);
       ids?.delete(cell.id);
       if (ids?.size === 0) this.idsByTurn.delete(cell.turnId);
+    }
+    this.unassignedUserIds.delete(cell.id);
+    this.optimisticUserIds.delete(cell.id);
+    if (cell.sourceMessageId) {
+      const ids = this.userIdsBySourceMessage.get(cell.sourceMessageId);
+      ids?.delete(cell.id);
+      if (ids?.size === 0) this.userIdsBySourceMessage.delete(cell.sourceMessageId);
     }
     this.pendingSteerIds.delete(cell.id);
   }
