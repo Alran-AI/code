@@ -1,4 +1,4 @@
-import type { TranscriptCell, TranscriptCellUpdate } from './model.js';
+import type { TranscriptCell, TranscriptCellKind, TranscriptCellUpdate } from './model.js';
 import type {
   TranscriptCellLocation,
   TranscriptProjectionSource,
@@ -20,6 +20,7 @@ export class TranscriptStore implements TranscriptProjectionSource, TranscriptAc
   private readonly indexById = new Map<string, number>();
   private readonly turnStarts: number[] = [];
   private readonly pendingTextDeltas = new Map<string, string>();
+  private readonly kindCounts = new Map<TranscriptCellKind, number>();
   private revisionValue = 0;
   private readonly cellRevisions = new Map<string, number>();
 
@@ -44,6 +45,11 @@ export class TranscriptStore implements TranscriptProjectionSource, TranscriptAc
 
   cellRevision(cell: TranscriptCell): number | undefined {
     return this.cells.get(cell.id) === cell ? this.cellRevisions.get(cell.id) : undefined;
+  }
+
+  /** Counts a cell kind without cloning the full transcript snapshot. */
+  countByKind(kind: TranscriptCellKind): number {
+    return this.kindCounts.get(kind) ?? 0;
   }
 
   get turnCount(): number {
@@ -138,6 +144,11 @@ export class TranscriptStore implements TranscriptProjectionSource, TranscriptAc
       if (!previous || turnKey(previous) !== turnKey(next)) this.turnStarts.push(index);
     }
     this.cells.set(next.id, next);
+    if (!current) this.adjustKindCount(next.kind, 1);
+    else if (current.kind !== next.kind) {
+      this.adjustKindCount(current.kind, -1);
+      this.adjustKindCount(next.kind, 1);
+    }
     if (current && turnKey(current) !== turnKey(next)) this.rebuildIndexes();
     this.revisionValue += 1;
     this.cellRevisions.set(next.id, this.revisionValue);
@@ -145,7 +156,10 @@ export class TranscriptStore implements TranscriptProjectionSource, TranscriptAc
   }
 
   remove(id: string): boolean {
-    if (!this.cells.delete(id)) return false;
+    const existing = this.cells.get(id);
+    if (!existing) return false;
+    this.cells.delete(id);
+    this.adjustKindCount(existing.kind, -1);
     this.cellRevisions.delete(id);
     const index = this.orderedIds.indexOf(id);
     if (index >= 0) this.orderedIds.splice(index, 1);
@@ -216,6 +230,7 @@ export class TranscriptStore implements TranscriptProjectionSource, TranscriptAc
     const hadCells = this.orderedIds.length > 0;
     this.orderedIds.length = 0;
     this.cells.clear();
+    this.kindCounts.clear();
     this.cellRevisions.clear();
     this.indexById.clear();
     this.turnStarts.length = 0;
@@ -338,6 +353,12 @@ export class TranscriptStore implements TranscriptProjectionSource, TranscriptAc
         if (anchor) this.moveBefore(cell.id, anchor);
       });
     }
+  }
+
+  private adjustKindCount(kind: TranscriptCellKind, delta: number): void {
+    const count = (this.kindCounts.get(kind) ?? 0) + delta;
+    if (count > 0) this.kindCounts.set(kind, count);
+    else this.kindCounts.delete(kind);
   }
 
   private findTurnIndex(cellIndex: number): number {

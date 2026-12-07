@@ -13,6 +13,27 @@ import { TranscriptStore } from '../../src/tui/transcript/store.js';
 import { TranscriptView } from '../../src/tui/transcript/view.js';
 
 describe("Alran Code stream event projection", () => {
+  it('keeps transcript kind counts correct without materializing snapshots', () => {
+    const transcript = new TranscriptStore([
+      { id: 'user-1', kind: 'user', status: 'succeeded', content: 'hello', createdAtMs: 1, updatedAtMs: 1 },
+      { id: 'assistant-1', kind: 'assistant', status: 'succeeded', content: 'world', createdAtMs: 2, updatedAtMs: 2 },
+      { id: 'user-2', kind: 'user', status: 'succeeded', content: 'again', createdAtMs: 3, updatedAtMs: 3 },
+    ]);
+
+    expect(transcript.countByKind('user')).toBe(2);
+    expect(transcript.countByKind('assistant')).toBe(1);
+
+    transcript.upsert({ id: 'user-2', kind: 'assistant' });
+    expect(transcript.countByKind('user')).toBe(1);
+    expect(transcript.countByKind('assistant')).toBe(2);
+
+    expect(transcript.remove('assistant-1')).toBe(true);
+    expect(transcript.countByKind('assistant')).toBe(1);
+    transcript.clear();
+    expect(transcript.countByKind('user')).toBe(0);
+    expect(transcript.countByKind('assistant')).toBe(0);
+  });
+
   it("projects generated Session SSE frames without a Runtime-private event contract", () => {
     expect(
       projectTuiSessionStreamFrame(
