@@ -15384,7 +15384,7 @@ describe("interactive CLI model startup", () => {
       } finally {
         await app?.stop();
         await running;
-        await rm(dataDir, { recursive: true, force: true });
+        await rm(dataDir, { recursive: true, force: true, maxRetries: 5, retryDelay: 50 });
       }
     },
   );
