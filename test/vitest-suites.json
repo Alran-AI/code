@@ -381,6 +381,7 @@
       "packages/tui/test/unit/tui/widgets/editor/editor-behavior.test.ts",
       "packages/tui/test/unit/update-application.test.ts",
       "packages/tui/test/unit/update-hint.test.ts",
+      "packages/tui/test/unit/prefix-process-registry.test.ts",
       "packages/tui/test/unit/update-runtime.test.ts",
       "packages/tui/test/unit/update-service.test.ts",
       "packages/tui/test/unit/wsl-attachment-paths.test.ts",

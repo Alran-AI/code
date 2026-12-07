@@ -7,11 +7,17 @@ function isHelpRequest(args: readonly string[]): boolean {
 }
 
 async function preparePrefixProcessIfNeeded(): Promise<
-  { readonly remove: () => void } | undefined
+  { readonly remove: () => void }
 > {
-  if (!process.env.ALRAN_UPDATE_PARENT_PID) return undefined;
-  const { prepareAlranPrefixProcess } = await import('./update/prefix-update.js');
-  return prepareAlranPrefixProcess();
+  if (process.env.ALRAN_UPDATE_PARENT_PID) {
+    const { prepareAlranPrefixProcess } = await import('./update/prefix-update.js');
+    return prepareAlranPrefixProcess();
+  }
+  // Help/version still load package modules from the active npm prefix. Register
+  // the lightweight process marker so an updater cannot swap those files while
+  // the command is running, without loading the full update/installer stack.
+  const { registerAlranPrefixProcess } = await import('./update/prefix-process-registry.js');
+  return { remove: registerAlranPrefixProcess() ?? (() => undefined) };
 }
 
 async function main(): Promise<void> {
