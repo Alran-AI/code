@@ -96,4 +96,29 @@ describe('process-wide image decode gate', () => {
     expect(isImageDecodeDeferral(unknown)).toBe(false);
     if (!isImageDecodeDeferral(unknown)) unknown.release();
   });
+
+  it('runs unknown-size images exclusively even when no memory budget is configured', async () => {
+    configureImageDecoding({ maxConcurrent: 2, memoryBudgetBytes: 0 });
+    const first = await acquireImageDecode(png(100, 100));
+    expect(isImageDecodeDeferral(first)).toBe(false);
+    if (isImageDecodeDeferral(first)) return;
+
+    const unknownPromise = acquireImageDecode(new Uint8Array([1, 2, 3]));
+    expect(imageDecodeStats()).toMatchObject({ active: 1, queued: 1 });
+    first.release();
+
+    const unknown = await unknownPromise;
+    expect(isImageDecodeDeferral(unknown)).toBe(false);
+    if (isImageDecodeDeferral(unknown)) return;
+    expect(imageDecodeStats()).toMatchObject({ active: 1, queued: 0 });
+
+    const knownPromise = acquireImageDecode(png(200, 200));
+    expect(imageDecodeStats()).toMatchObject({ active: 1, queued: 1 });
+    unknown.release();
+
+    const known = await knownPromise;
+    expect(isImageDecodeDeferral(known)).toBe(false);
+    if (!isImageDecodeDeferral(known)) known.release();
+    expect(imageDecodeStats()).toMatchObject({ active: 0, queued: 0 });
+  });
 });

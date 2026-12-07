@@ -90,12 +90,14 @@ const UNLIMITED: ImageDecodeLimits = {
 
 interface Waiter {
   readonly weight: number;
+  readonly unknownSize: boolean;
   readonly grant: () => void;
 }
 
 let limits: ImageDecodeLimits = UNLIMITED;
 let active = 0;
 let activeBytes = 0;
+let activeUnknownSize = false;
 let decoded = 0;
 const queue: Waiter[] = [];
 const skipped = Object.fromEntries(
@@ -155,10 +157,10 @@ export async function acquireImageDecode(
   const size = parseImageDimensionsFromBytes(bytes);
   const pixels = size ? size.width * size.height : undefined;
   const budget = current.memoryBudgetBytes;
-  const weight =
-    pixels === undefined
-      ? budget
-      : pixels * BYTES_PER_PIXEL + DECODE_OVERHEAD_BYTES;
+  const unknownSize = pixels === undefined;
+  const weight = unknownSize
+    ? budget
+    : pixels * BYTES_PER_PIXEL + DECODE_OVERHEAD_BYTES;
   if (
     (current.maxSourceBytes > 0 && bytes.byteLength > current.maxSourceBytes) ||
     (pixels !== undefined &&
@@ -180,9 +182,10 @@ export async function acquireImageDecode(
     let timer: ReturnType<typeof setTimeout> | undefined;
     const waiter: Waiter = {
       weight,
+      unknownSize,
       grant: () => {
         if (timer !== undefined) clearTimeout(timer);
-        resolve(start(weight));
+        resolve(start(weight, unknownSize));
       },
     };
     queue.push(waiter);
@@ -199,9 +202,10 @@ export async function acquireImageDecode(
   });
 }
 
-function start(weight: number): ImageDecodeLease {
+function start(weight: number, unknownSize: boolean): ImageDecodeLease {
   active += 1;
   activeBytes += weight;
+  if (unknownSize) activeUnknownSize = true;
   decoded += 1;
   let released = false;
   return {
@@ -210,6 +214,7 @@ function start(weight: number): ImageDecodeLease {
       released = true;
       active -= 1;
       activeBytes -= weight;
+      if (unknownSize) activeUnknownSize = false;
       pump();
     },
   };
@@ -217,18 +222,21 @@ function start(weight: number): ImageDecodeLease {
 
 /** Grants waiters in arrival order while the next one fits. */
 function pump(): void {
-  for (let next = queue[0]; next && admits(next.weight); next = queue[0]) {
+  for (let next = queue[0]; next && admits(next); next = queue[0]) {
     queue.shift();
     next.grant();
   }
 }
 
-function admits(weight: number): boolean {
+function admits(waiter: Waiter): boolean {
   if (active === 0) return true;
+  // Unknown dimensions cannot be assigned a meaningful weight. They run alone
+  // even when the host disables byte budgeting but permits multiple decodes.
+  if (waiter.unknownSize || activeUnknownSize) return false;
   const { maxConcurrent, memoryBudgetBytes } = limits;
   return (
     (maxConcurrent <= 0 || active < maxConcurrent) &&
-    (memoryBudgetBytes <= 0 || activeBytes + weight <= memoryBudgetBytes)
+    (memoryBudgetBytes <= 0 || activeBytes + waiter.weight <= memoryBudgetBytes)
   );
 }
 
