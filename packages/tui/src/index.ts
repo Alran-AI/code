@@ -18,8 +18,9 @@ async function main(): Promise<void> {
   const args = process.argv.slice(2);
   const helpRequest = isHelpRequest(args);
   const internalPackage = false;
-  const { prepareAlranPrefixProcess } = await import('./update/prefix-update.js');
-  const prefixProcess = await prepareAlranPrefixProcess();
+  const prefixProcess = helpRequest
+    ? await preparePrefixProcessIfNeeded()
+    : await (await import('./update/prefix-update.js')).prepareAlranPrefixProcess();
 
   try {
     if (!helpRequest) {
