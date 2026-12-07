@@ -15508,6 +15508,11 @@ describe("regular-mode native history during a live run", () => {
     Array.from({ length: count }, (_, index) => `${prefix} ${index}`).join("\n\n");
   const nonBlank = (lines: readonly string[]) =>
     lines.map((line) => stripTerminalSequences(line).trimEnd()).filter((line) => line.trim().length > 0);
+  /** Held-rows notices currently visible, i.e. rows still parked as "live". */
+  const heldRows = (run: { terminal: HistoryTerminal }) =>
+    nonBlank(run.terminal.getScrollBuffer())
+      .filter((line) => line.includes("more lines above"))
+      .map((line) => line.trim());
 
   async function startScriptedRun(columns: number, rows: number) {
     const terminal = new HistoryTerminal(columns, rows);
@@ -15771,6 +15776,41 @@ describe("regular-mode native history during a live run", () => {
       await run.push(delta("m1", { content: `\n\n${paragraphs("MORE", 20)}` }));
       await run.finish();
       expect(run.terminal.output).not.toContain(SCROLLBACK_ERASE);
+      run.expectHistoryMatchesDocument();
+    } finally {
+      await run.app.stop();
+    }
+  });
+
+  it("keeps streaming after a turn waits for the user instead of pinning history", async () => {
+    const run = await startScriptedRun(80, 16);
+    try {
+      await run.submit("ask me something");
+      run.terminal.output = "";
+      await run.push(delta("m1", { content: paragraphs("BLOCKED", 14) }));
+      // A questionnaire ends the turn as awaiting-user-continuation, which marks
+      // the turn's own cells blocked. Those rows are final; only the inline
+      // question card stays live.
+      await run.push({
+        type: "generic",
+        eventType: "runtime.action-required",
+        data: { kind: "questionnaire" },
+      } as TuiStreamEvent);
+      await run.finish();
+      expect(heldRows(run)).toEqual([]);
+      run.expectHistoryMatchesDocument();
+
+      // The user answers and the session keeps streaming: no row may stay parked
+      // under the notice, and the notice must not grow with later turns.
+      await run.submit("answer");
+      await run.push(delta("m2", { content: "Answered." }));
+      await run.finish(delta("m2b", { content: "Done." }));
+      expect(heldRows(run)).toEqual([]);
+
+      await run.submit("third");
+      await run.push(delta("m3", { content: paragraphs("THIRD", 12) }));
+      await run.finish();
+      expect(heldRows(run)).toEqual([]);
       run.expectHistoryMatchesDocument();
     } finally {
       await run.app.stop();

@@ -669,7 +669,12 @@ function renderUnitSignature(
 }
 
 function isMutableCell(cell: TranscriptCell): boolean {
-  return cell.status === 'pending' || cell.status === 'running' || cell.status === 'blocked';
+  if (cell.status === 'pending' || cell.status === 'running') return true;
+  // 'blocked' means "waiting for the user", which only an inline decision can do.
+  // A blocked prompt or reply never changes again, and treating it as live would
+  // pin every later row behind the held-rows notice for the rest of the session.
+  if (cell.status !== 'blocked') return false;
+  return cell.kind === 'permission' || cell.kind === 'question';
 }
 
 /**
