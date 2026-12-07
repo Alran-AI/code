@@ -1396,6 +1396,9 @@ describe("BuiltinAgentCatalog prompt modes", () => {
       expect(enabled.corePrompt.match(/^# Memory$/gmu)).toHaveLength(1);
       expect(enabled.corePrompt).toContain("Before writing, search existing User Memory.");
       expect(enabled.corePrompt).toContain("Memory is a hint, not live state");
+      expect(enabled.corePrompt).toContain("Agent/session concepts and memory scope");
+      expect(enabled.corePrompt).toContain("references/agents.md");
+      expect(enabled.corePrompt).not.toContain("detailed memory workflows");
       expect(enabled.corePrompt).not.toContain("references/memory.md");
       expect(disabled.corePrompt).not.toContain("# Memory");
       expect(disabled.corePrompt).not.toContain(
