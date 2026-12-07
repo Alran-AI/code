@@ -94,6 +94,16 @@ const FALLBACK_MODEL_LIMITS = {
   maxTokens: 128_000,
 } as const;
 
+function resolveCacheRetention(
+  configured: LocalModelResolverOptions['cacheRetention'],
+): NonNullable<LocalModelResolverOptions['cacheRetention']> {
+  const requested =
+    configured ?? process.env.ALRAN_CACHE_RETENTION?.trim().toLowerCase();
+  return requested === 'none' || requested === 'short' || requested === 'long'
+    ? requested
+    : 'short';
+}
+
 const DEFAULT_LOCAL_PI_API: Api = 'anthropic-messages';
 const MANAGED_PROVIDER_API_KEY_PLACEHOLDER = 'sk-xxx';
 
@@ -254,6 +264,7 @@ export class LocalModelResolver implements LocalModelResolverLike {
     return {
       model,
       managedProvider: input.managedProvider,
+      cacheRetention: resolveCacheRetention(this.options.cacheRetention),
       supportsJsonObjectOutput: supportsJsonObjectOutput(input.modelRef),
       apiKey: input.apiKey,
       maxTokens,

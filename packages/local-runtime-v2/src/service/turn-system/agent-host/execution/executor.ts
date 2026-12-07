@@ -82,6 +82,7 @@ import {
 import { withPluginAutomaticCompactionLifecycle } from './plugin-hook-compaction-lifecycle.js';
 import { createControlledToolHooks } from './plugin-hook-tool-lifecycle.js';
 import { createExecutionBudgetReminder } from '../runner/execution-budget-reminder.js';
+import { createTurnTimeContext } from './turn-time-context.js';
 import {
   createTurnPromptSuggestionCapture,
   PromptSuggestionCommitRelay,
@@ -652,6 +653,7 @@ export class LocalRuntimeTurnExecutor<
       beforeUserMessages: [
         ...(backgroundReminder?.beforeUserMessages ?? []),
         ...beforeBatchMessages,
+        toPiUserMessage({ text: createTurnTimeContext() }),
       ],
       tools,
       ...(ptc.ptcTools ? { ptcTools: ptc.ptcTools } : {}),

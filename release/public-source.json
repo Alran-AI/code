@@ -1579,6 +1579,8 @@
     "packages/local-runtime-v2/src/service/turn-system/agent-host/execution/ptc/turn-preparation.ts",
     "packages/local-runtime-v2/src/service/turn-system/agent-host/execution/task-output-read.ts",
     "packages/local-runtime-v2/src/service/turn-system/agent-host/execution/turn-execution-policy.ts",
+    "packages/local-runtime-v2/src/service/turn-system/agent-host/execution/turn-time-context.test.ts",
+    "packages/local-runtime-v2/src/service/turn-system/agent-host/execution/turn-time-context.ts",
     "packages/local-runtime-v2/src/service/turn-system/agent-host/execution/user-input-control.ts",
     "packages/local-runtime-v2/src/service/turn-system/agent-host/history/background/host-metadata.ts",
     "packages/local-runtime-v2/src/service/turn-system/agent-host/history/background/reminder-protocol.ts",

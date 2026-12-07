@@ -26,6 +26,54 @@ const AGENT_CONFIG: IAgentConfig = {
   skills: [],
 };
 
+describe('LocalModelResolver prompt-cache retention', () => {
+  const resolverInput = {
+    sessionId: 'session-cache-retention',
+    turnId: 'turn-cache-retention',
+    agentConfig: AGENT_CONFIG,
+  };
+  const providerConfig = {
+    'provider-native': {
+      options: { apiKey: 'cache-test-key', baseURL: 'https://provider.example/v1' },
+    },
+  };
+
+  it('defaults to the cheaper short cache retention', async () => {
+    vi.stubEnv('ALRAN_CACHE_RETENTION', '');
+    try {
+      const resolved = await new LocalModelResolver({ providerConfig }).resolveModel(
+        resolverInput,
+      );
+      expect(resolved.cacheRetention).toBe('short');
+    } finally {
+      vi.unstubAllEnvs();
+    }
+  });
+
+  it('reads ALRAN_CACHE_RETENTION when no resolver override is configured', async () => {
+    vi.stubEnv('ALRAN_CACHE_RETENTION', 'long');
+    try {
+      const resolved = await new LocalModelResolver({ providerConfig }).resolveModel(
+        resolverInput,
+      );
+      expect(resolved.cacheRetention).toBe('long');
+    } finally {
+      vi.unstubAllEnvs();
+    }
+  });
+
+  it.each(['none', 'short', 'long'] as const)(
+    'honors an explicit %s cache-retention override',
+    async (cacheRetention) => {
+      const resolved = await new LocalModelResolver({
+        providerConfig,
+        cacheRetention,
+      }).resolveModel(resolverInput);
+      expect(resolved.cacheRetention).toBe(cacheRetention);
+    },
+  );
+});
+
 describe('LocalModelResolver', () => {
   it('uses the frozen M3 1M context in the resolved executor model', async () => {
     const resolver = new LocalModelResolver({
