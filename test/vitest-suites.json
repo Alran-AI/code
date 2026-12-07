@@ -226,6 +226,7 @@
       "packages/local-runtime/test/unit/runtime-entry-import-diagnostic.test.ts",
       "packages/local-runtime/test/unit/seed-builtin-shared-dir.test.ts",
       "packages/local-runtime/test/unit/session-diff-fallback.test.ts",
+      "packages/local-runtime/test/unit/skill-catalog.test.ts",
       "packages/local-runtime/test/unit/skill-directory-symlinks.test.ts",
       "packages/local-runtime/test/unit/thread-goal-kickoff-host.test.ts",
       "packages/local-runtime/test/unit/thread-goal-verifier-contract.test.ts",
