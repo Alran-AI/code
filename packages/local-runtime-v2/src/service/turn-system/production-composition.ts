@@ -1,3 +1,4 @@
+import { freemem } from 'node:os';
 import { createProductionRunawayGuardExtension } from './runaway-guard/extension.js';
 import { streamSimple, type Api, type Context, type Model, type Tool } from '@earendil-works/pi-ai';
 import type {
@@ -27,7 +28,7 @@ import {
   type ResolvedAgentCapabilities,
   type RunawayGuardOverride,
 } from '@alran/config';
-import { isValidCompactionTriggerSetting } from '@alran/context-manager';
+import { configureImageDecoding, isValidCompactionTriggerSetting } from '@alran/context-manager';
 import type { AppDb } from '../../infra/db/client.js';
 
 import type { ContentSafetyService } from '../content-safety/index.js';
@@ -394,6 +395,14 @@ function createHostPermissionPolicy<TAgent extends AgentExecutionSnapshot>(
 export async function createLocalAgentHost<
   TAgent extends AgentExecutionSnapshot = AgentExecutionSnapshot,
 >(options: CreateLocalAgentHostOptions<TAgent>): Promise<LocalAgentHostComposition> {
+  configureImageDecoding({
+    maxSourceBytes: positiveLimit(process.env.ALRAN_IMAGE_DECODE_MAX_SOURCE_BYTES, 32 * 1024 * 1024),
+    maxPixels: positiveLimit(process.env.ALRAN_IMAGE_DECODE_MAX_PIXELS, 40_000_000),
+    maxConcurrent: positiveLimit(process.env.ALRAN_IMAGE_DECODE_MAX_CONCURRENT, 2),
+    memoryBudgetBytes: positiveLimit(process.env.ALRAN_IMAGE_DECODE_MEMORY_BUDGET_BYTES, 1024 * 1024 * 1024),
+    queueTimeoutMs: positiveLimit(process.env.ALRAN_IMAGE_DECODE_QUEUE_TIMEOUT_MS, 15_000),
+    underMemoryPressure: () => freemem() < positiveLimit(process.env.ALRAN_IMAGE_DECODE_MIN_FREE_BYTES, 768 * 1024 * 1024),
+  });
   const eventObserver = combineAgentEventObservers(
     options.product.eventObserver,
     options.eventObserver,
@@ -1179,4 +1188,9 @@ function mutableTitleContext(context: {
 
 function describeError(error: unknown): string {
   return error instanceof Error ? error.message : String(error);
+}
+
+function positiveLimit(value: string | undefined, fallback: number): number {
+  const parsed = Number(value);
+  return Number.isFinite(parsed) && parsed > 0 ? Math.floor(parsed) : fallback;
 }

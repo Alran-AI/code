@@ -1,9 +1,7 @@
 {
   "comment": "Vitest suites for the standalone distribution, grouped by the gate that runs them. `vitest.oss.config.mjs` includes every group; `scripts/run-vitest-suite.mjs <group>` runs one. Add a test file here rather than in package.json or the Vitest config.",
   "suites": {
-    "windows": [
-      "test/windows-contract.test.mjs"
-    ],
+    "windows": ["test/windows-contract.test.mjs"],
     "capability": [
       "packages/agent-core/test/unit/bash-subprocess-env.test.ts",
       "packages/agent-core/test/unit/event-bridge/converters.test.ts",
@@ -391,7 +389,10 @@
       "packages/config/test/rate-limit-config.test.ts",
       "packages/local-runtime/test/config-rate-limit-update.test.ts",
       "packages/tui/test/unit/tui/features/settings/rate-limit-picker.test.ts",
-      "packages/tui/test/unit/tui/features/settings/settings-picker-choice.test.ts"
+      "packages/tui/test/unit/tui/features/settings/settings-picker-choice.test.ts",
+      "packages/agent-modules/context-manager/test/image-decode-gate.test.ts",
+      "packages/local-runtime-v2/src/service/turn-system/agent-host/assembly/mcp-tool-disclosure-window.test.ts",
+      "packages/agent-extension/src/skill-catalog-window.test.ts"
     ],
     "status-contract": [
       "packages/tui/test/unit/tui-build-mode-contract.test.ts"
