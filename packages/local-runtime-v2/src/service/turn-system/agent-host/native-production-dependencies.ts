@@ -38,6 +38,7 @@ import {
 } from './execution/executor.js';
 import type { LocalTurnToolPolicyGuard } from './runner/contracts.js';
 import { resetPtcPrefixBaseline } from './runner/policy/ptc-prefix-fingerprint.js';
+import { forgetMcpDisclosureWindow } from './assembly/mcp-tool-disclosure-window.js';
 import {
   LocalAgentConfigBuilder,
   LocalAgentPreparationService,
@@ -321,6 +322,7 @@ export function createAgentHostRuntimeLifecycle(
   return {
     async disposeSession(sessionId) {
       resetPtcPrefixBaseline(sessionId);
+      forgetMcpDisclosureWindow(sessionId);
       await Promise.all([
         disposeRuntimeSession(runtime, sessionId),
         mutations?.clearSession(sessionId) ?? Promise.resolve(),
@@ -362,6 +364,7 @@ async function buildToolCatalog(
 ) {
   return buildLocalTurnToolCatalog({
     sessionId: input.sessionId,
+    history: input.history,
     turnId: input.turnId,
     agentName: input.agentName,
     sources: await options.resolveSources(toolCatalogSourceInput(input)),
