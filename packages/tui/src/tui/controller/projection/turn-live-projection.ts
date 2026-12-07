@@ -108,7 +108,7 @@ export class TuiLiveTurnProjection {
     const timestamp = this.now();
     const projection = this.getTurn(turnId);
     this.finishThinking(projection, timestamp, status);
-    const turnCells = this.transcript.snapshot().filter((cell) => cell.turnId === turnId);
+    const turnCells = this.transcript.cellsForTurn(turnId);
     for (const cell of turnCells) {
       if (cell.status !== 'pending' && cell.status !== 'running') continue;
       // A submitted prompt was delivered even when its run stops. Its cancelled
@@ -140,7 +140,7 @@ export class TuiLiveTurnProjection {
     const timestamp = this.now();
     const projection = this.getTurn(turnId);
     this.finishThinking(projection, timestamp, 'failed');
-    const turnCells = this.transcript.snapshot().filter((cell) => cell.turnId === turnId);
+    const turnCells = this.transcript.cellsForTurn(turnId);
     for (const cell of turnCells) {
       if (cell.status !== 'pending' && cell.status !== 'running') continue;
       this.transcript.upsert({ id: cell.id, status: 'failed', updatedAtMs: timestamp });
@@ -405,9 +405,7 @@ export class TuiLiveTurnProjection {
   }
 
   private placeBeforeQuestion(id: string, turnId: string, timestamp: number): void {
-    const question = this.transcript
-      .snapshot()
-      .find((cell) => cell.kind === 'question' && cell.turnId === turnId);
+    const question = this.transcript.findFirstByKindAndTurn('question', turnId);
     if (question && timestamp < question.createdAtMs) this.transcript.moveBefore(id, question.id);
   }
 

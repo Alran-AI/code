@@ -465,7 +465,7 @@ export function createTuiApp(options: CreateTuiAppOptions): TuiApp {
       // does not disqualify: it is the most common regret moment, and nothing
       // of value is discarded by resending.
       if (sessionFlow.isSideModeActive()) return;
-      const cells = transcript.snapshot().filter((cell) => cell.turnId === turnId);
+      const cells = transcript.cellsForTurn(turnId);
       const userCell = transcript.get(`user:${turnId}`);
       if (!userCell) return; // runtime-owned or retry-continuation turns
       // A second Esc in the settle window can reach the runtime-owned branch

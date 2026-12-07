@@ -74,7 +74,7 @@ export class TuiUserProjection {
       message.attachments ?? [],
     );
     const attachments = toTuiTranscriptAttachments(message.attachments ?? []);
-    const existing = findMatchingUserCell(this.transcript.snapshot(), {
+    const existing = findMatchingUserCell(this.transcript.cellsForTurn(turnId), {
       turnId,
       message,
       formattedContent: formatted,

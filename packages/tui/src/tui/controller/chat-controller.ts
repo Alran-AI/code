@@ -733,11 +733,7 @@ export class TuiChatController {
   getTerminalDurationId(): string | undefined {
     // Older notes can stay in history once settled output follows them (#426);
     // the terminal duration is the most recent one.
-    const cells = this.transcript.snapshot();
-    for (let index = cells.length - 1; index >= 0; index -= 1) {
-      if (cells[index]?.kind === 'turn-duration') return cells[index]?.id;
-    }
-    return undefined;
+    return this.transcript.findLastByKind('turn-duration')?.id;
   }
 
   dismissTerminalDuration(id: string | undefined): void {

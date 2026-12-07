@@ -19,6 +19,8 @@ export class TranscriptStore implements TranscriptProjectionSource, TranscriptAc
   private readonly cells = new Map<string, TranscriptCell>();
   private readonly indexById = new Map<string, number>();
   private readonly turnStarts: number[] = [];
+  private readonly idsByTurn = new Map<string, Set<string>>();
+  private readonly pendingSteerIds = new Set<string>();
   private readonly pendingTextDeltas = new Map<string, string>();
   private readonly kindCounts = new Map<TranscriptCellKind, number>();
   private revisionValue = 0;
@@ -50,6 +52,71 @@ export class TranscriptStore implements TranscriptProjectionSource, TranscriptAc
   /** Counts a cell kind without cloning the full transcript snapshot. */
   countByKind(kind: TranscriptCellKind): number {
     return this.kindCounts.get(kind) ?? 0;
+  }
+
+  /** Returns the current Turn's cells without cloning unrelated history. */
+  cellsForTurn(turnId: string): TranscriptCell[] {
+    return this.cellsForIds(this.idsByTurn.get(turnId));
+  }
+
+  /** Returns active queued User cells without walking or cloning settled history. */
+  pendingSteerCells(): TranscriptCell[] {
+    return this.cellsForIds(this.pendingSteerIds);
+  }
+
+  /**
+   * Moves all active pending steers to the tail in one index rebuild, keeping
+   * their current transcript order. Repeated stream deltas are a no-op while
+   * the pending cells remain at the tail.
+   */
+  movePendingSteersToEnd(): boolean {
+    const ids = [...this.pendingSteerIds]
+      .filter((id) => this.indexById.has(id))
+      .sort(
+        (left, right) =>
+          (this.indexById.get(left) ?? Number.MAX_SAFE_INTEGER) -
+          (this.indexById.get(right) ?? Number.MAX_SAFE_INTEGER),
+      );
+    return this.moveIdsToEndInOrder(ids);
+  }
+
+  /** The cell immediately before another cell in current transcript order. */
+  previousCell(id: string): TranscriptCell | undefined {
+    const index = this.indexById.get(id);
+    return index === undefined || index <= 0 ? undefined : this.cellAt(index - 1);
+  }
+
+  findFirstByKindAndTurn(kind: TranscriptCellKind, turnId: string): TranscriptCell | undefined {
+    for (const cell of this.cellsForTurn(turnId)) if (cell.kind === kind) return cell;
+    return undefined;
+  }
+
+  findLastByKind(kind: TranscriptCellKind): TranscriptCell | undefined {
+    for (let index = this.orderedIds.length - 1; index >= 0; index -= 1) {
+      const cell = this.cellAt(index);
+      if (cell?.kind === kind) return cell;
+    }
+    return undefined;
+  }
+
+  /** Finds an index without materializing a snapshot of every TranscriptCell. */
+  findLastIndexMatching(predicate: (cell: TranscriptCell) => boolean): number {
+    for (let index = this.orderedIds.length - 1; index >= 0; index -= 1) {
+      const cell = this.cellAt(index);
+      if (cell && predicate(cell)) return index;
+    }
+    return -1;
+  }
+
+  /** Returns live cell references from an ordered tail range, not deep copies. */
+  cellsFrom(index: number): TranscriptCell[] {
+    const start = Math.max(0, Math.min(this.orderedIds.length, Math.trunc(index)));
+    const result: TranscriptCell[] = [];
+    for (let cursor = start; cursor < this.orderedIds.length; cursor += 1) {
+      const cell = this.cellAt(cursor);
+      if (cell) result.push(cell);
+    }
+    return result;
   }
 
   get turnCount(): number {
@@ -143,7 +210,9 @@ export class TranscriptStore implements TranscriptProjectionSource, TranscriptAc
       this.indexById.set(next.id, index);
       if (!previous || turnKey(previous) !== turnKey(next)) this.turnStarts.push(index);
     }
+    if (current) this.unindexCell(current);
     this.cells.set(next.id, next);
+    this.indexCell(next);
     if (!current) this.adjustKindCount(next.kind, 1);
     else if (current.kind !== next.kind) {
       this.adjustKindCount(current.kind, -1);
@@ -158,6 +227,7 @@ export class TranscriptStore implements TranscriptProjectionSource, TranscriptAc
   remove(id: string): boolean {
     const existing = this.cells.get(id);
     if (!existing) return false;
+    this.unindexCell(existing);
     this.cells.delete(id);
     this.adjustKindCount(existing.kind, -1);
     this.cellRevisions.delete(id);
@@ -231,6 +301,8 @@ export class TranscriptStore implements TranscriptProjectionSource, TranscriptAc
     this.orderedIds.length = 0;
     this.cells.clear();
     this.kindCounts.clear();
+    this.idsByTurn.clear();
+    this.pendingSteerIds.clear();
     this.cellRevisions.clear();
     this.indexById.clear();
     this.turnStarts.length = 0;
@@ -355,6 +427,63 @@ export class TranscriptStore implements TranscriptProjectionSource, TranscriptAc
     }
   }
 
+  private moveIdsToEndInOrder(ids: readonly string[]): boolean {
+    if (ids.length === 0) return false;
+
+    const tailStart = this.orderedIds.length - ids.length;
+    let alreadyTrailing = tailStart >= 0;
+    for (let index = 0; alreadyTrailing && index < ids.length; index += 1) {
+      alreadyTrailing = this.orderedIds[tailStart + index] === ids[index];
+    }
+    if (alreadyTrailing) return false;
+
+    const moving = new Set(ids);
+    let writeIndex = 0;
+    for (const id of this.orderedIds) {
+      if (!moving.has(id)) this.orderedIds[writeIndex++] = id;
+    }
+    for (const id of ids) this.orderedIds[writeIndex++] = id;
+
+    this.rebuildIndexes();
+    this.revisionValue += 1;
+    return true;
+  }
+
+  private cellsForIds(ids: ReadonlySet<string> | undefined): TranscriptCell[] {
+    if (!ids || ids.size === 0) return [];
+    return [...ids]
+      .sort(
+        (left, right) =>
+          (this.indexById.get(left) ?? Number.MAX_SAFE_INTEGER) -
+          (this.indexById.get(right) ?? Number.MAX_SAFE_INTEGER),
+      )
+      .flatMap((id) => {
+        const cell = this.cells.get(id);
+        return cell ? [cell] : [];
+      });
+  }
+
+  private indexCell(cell: TranscriptCell): void {
+    if (cell.turnId) {
+      let ids = this.idsByTurn.get(cell.turnId);
+      if (!ids) {
+        ids = new Set();
+        this.idsByTurn.set(cell.turnId, ids);
+      }
+      ids.add(cell.id);
+    }
+    if (isActivePendingSteer(cell)) this.pendingSteerIds.add(cell.id);
+  }
+
+  private unindexCell(cell: TranscriptCell): void {
+    if (cell.turnId) {
+      const ids = this.idsByTurn.get(cell.turnId);
+      ids?.delete(cell.id);
+      if (ids?.size === 0) this.idsByTurn.delete(cell.turnId);
+    }
+    this.pendingSteerIds.delete(cell.id);
+  }
+
   private adjustKindCount(kind: TranscriptCellKind, delta: number): void {
     const count = (this.kindCounts.get(kind) ?? 0) + delta;
     if (count > 0) this.kindCounts.set(kind, count);
@@ -385,6 +514,14 @@ export class TranscriptStore implements TranscriptProjectionSource, TranscriptAc
       previousTurn = turn;
     });
   }
+}
+
+function isActivePendingSteer(cell: TranscriptCell): boolean {
+  return (
+    cell.kind === 'user' &&
+    cell.userPresentation === 'pending-steer' &&
+    (cell.status === 'pending' || cell.status === 'running')
+  );
 }
 
 function findDurableCell(
