@@ -1,37 +1,62 @@
 #!/usr/bin/env node
 
-import {
-  configureTuiRuntimeEnvironment,
-  resolveTuiStartupEnvironmentOption,
-} from './cli/environment.js';
-import { prepareAlranPrefixProcess } from './update/prefix-update.js';
+function isHelpRequest(args: readonly string[]): boolean {
+  const separator = args.indexOf('--');
+  const optionArgs = separator === -1 ? args : args.slice(0, separator);
+  return optionArgs.some((argument) => argument === '--help' || argument === '-h');
+}
+
+async function preparePrefixProcessIfNeeded(): Promise<
+  { readonly remove: () => void } | undefined
+> {
+  if (!process.env.ALRAN_UPDATE_PARENT_PID) return undefined;
+  const { prepareAlranPrefixProcess } = await import('./update/prefix-update.js');
+  return prepareAlranPrefixProcess();
+}
 
 async function main(): Promise<void> {
-  // Startup environment selection is an internal switch; the public package has none.
+  const args = process.argv.slice(2);
+  const helpRequest = isHelpRequest(args);
   const internalPackage = false;
-  let startupBuildEnvironment: ReturnType<typeof resolveTuiStartupEnvironmentOption>;
-  try {
-    startupBuildEnvironment = resolveTuiStartupEnvironmentOption(
-      process.argv.slice(2),
-      internalPackage,
-    );
-  } catch (error) {
-    process.stderr.write(`${error instanceof Error ? error.message : String(error)}\n`);
-    process.exitCode = 1;
-    return;
-  }
-  const { getTuiDataDirPath } = await import('./runtime/data-dir.js');
-  configureTuiRuntimeEnvironment({
-    dataDir: getTuiDataDirPath(),
-    ...(startupBuildEnvironment ? { startupBuildEnvironment } : {}),
-  });
+  const { prepareAlranPrefixProcess } = await import('./update/prefix-update.js');
   const prefixProcess = await prepareAlranPrefixProcess();
+
   try {
+    if (!helpRequest) {
+      const [{ getTuiDataDirPath }, { configureTuiRuntimeEnvironment }] = await Promise.all([
+        import('./runtime/data-dir.js'),
+        import('./cli/environment.js'),
+      ]);
+      configureTuiRuntimeEnvironment({ dataDir: getTuiDataDirPath() });
+    }
+
     const { runTuiCli } = await import('./cli/main.js');
     await runTuiCli({ allowStartupEnvironmentSelection: internalPackage });
   } finally {
-    prefixProcess.remove();
+    prefixProcess?.remove();
   }
 }
 
-await main();
+const args = process.argv.slice(2);
+if (args.length === 1 && (args[0] === '--version' || args[0] === '-V')) {
+  const prefixProcess = await preparePrefixProcessIfNeeded();
+  try {
+    const {
+      ALRAN_CODE_SUPPORTED_NODE_VERSIONS,
+      ALRAN_CODE_VERSION,
+      supportsTuiNodeVersion,
+    } = await import('./build-info.js');
+    if (!supportsTuiNodeVersion()) {
+      process.stderr.write(
+        `Alran Code supports Node.js ${ALRAN_CODE_SUPPORTED_NODE_VERSIONS}; current version is ${process.versions.node}.\n`,
+      );
+      process.exitCode = 1;
+    } else {
+      process.stdout.write(`${ALRAN_CODE_VERSION}\n`);
+    }
+  } finally {
+    prefixProcess?.remove();
+  }
+} else {
+  await main();
+}
