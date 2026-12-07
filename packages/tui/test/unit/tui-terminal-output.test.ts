@@ -1,7 +1,11 @@
 import { PassThrough } from "node:stream";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import {
+  getCapabilities,
   ProcessTerminal,
+  resetCapabilitiesCache,
+  setCapabilities,
+  TuiAltScreen,
   TuiMainScreen,
   CURSOR_MARKER,
 } from "../../src/tui/engine/public.js";
@@ -354,5 +358,82 @@ describe("terminal output backpressure", () => {
     ).toEqual(history);
     expect(terminal.writes.join("")).not.toContain("stale");
     tui.stop();
+  });
+});
+
+// The capability cache is process-wide; restore whatever this file inherited.
+const originalCapabilities = getCapabilities();
+afterEach(() => {
+  setCapabilities(originalCapabilities);
+});
+
+class CapturingVirtualTerminal extends VirtualTerminal {
+  writes: string[] = [];
+  override write(data: string): void {
+    this.writes.push(data);
+    super.write(data);
+  }
+}
+
+describe("synchronized output (DEC 2026) per terminal identity", () => {
+  async function renderMainScreenStream(): Promise<string> {
+    const terminal = new CapturingVirtualTerminal(80, 24);
+    const tui = new TuiMainScreen(terminal);
+    tui.addChild({
+      render: () => ["response line", `input${CURSOR_MARKER}`, "status"],
+      invalidate() {},
+    });
+    tui.start();
+    tui.renderNow();
+    await terminal.flush();
+    tui.stop();
+    await terminal.flush();
+    return terminal.writes.join("");
+  }
+
+  async function renderAltScreenStream(): Promise<string> {
+    const terminal = new CapturingVirtualTerminal(80, 24);
+    const tui = new TuiAltScreen(terminal, false, undefined, { mouse: false });
+    tui.addChild({
+      render: () => Array.from({ length: 8 }, (_, i) => `line ${i}`),
+      invalidate() {},
+    });
+    tui.start();
+    await terminal.waitForRender();
+    tui.stop();
+    await terminal.flush();
+    return terminal.writes.join("");
+  }
+
+  it("wraps frames in synchronized output for a native terminal", async () => {
+    vi.stubEnv("TERM_PROGRAM", "ghostty");
+    resetCapabilitiesCache();
+    for (const stream of [
+      await renderMainScreenStream(),
+      await renderAltScreenStream(),
+    ]) {
+      expect(stream).toContain("\x1b[?2026h");
+      expect(stream).toContain("\x1b[?2026l");
+    }
+  });
+
+  it("omits synchronized wrappers in the VS Code integrated terminal", async () => {
+    // xterm.js (VS Code) caps continuously redrawn synchronized frames at
+    // about 1 fps (xtermjs/xterm.js#6071); the renderers must drop the
+    // wrappers there while keeping everything else.
+    vi.stubEnv("TERM_PROGRAM", "vscode");
+    resetCapabilitiesCache();
+    const main = await renderMainScreenStream();
+    const alt = await renderAltScreenStream();
+    for (const stream of [main, alt]) {
+      expect(stream).not.toContain("\x1b[?2026h");
+      expect(stream).not.toContain("\x1b[?2026l");
+    }
+    // The autowrap toggles that share the frame wrappers must survive.
+    expect(main).toContain("\x1b[?7l");
+    expect(main).toContain("\x1b[?7h");
+    // Fullscreen must still enter and leave the alternate screen.
+    expect(alt).toContain("\x1b[?1049h");
+    expect(alt).toContain("\x1b[?1049l");
   });
 });

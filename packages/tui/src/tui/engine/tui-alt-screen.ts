@@ -203,6 +203,13 @@ export class TuiAltScreen extends TuiBase implements ViewportTUI {
 	private readonly flashes: AltScreenFlashContainer;
 	private altScreenActive = false;
 	private imageProtocol: ImageProtocol = null;
+	/**
+	 * Whether frames are wrapped in DEC 2026 synchronized-update blocks. Read
+	 * once at start: xterm.js-based terminals (VS Code and its forks) cap
+	 * continuously redrawn frames painted through such blocks at about 1 fps
+	 * (xtermjs/xterm.js#6071), so the wrappers are omitted there.
+	 */
+	private synchronizedOutput = true;
 	private savedCapabilities?: TerminalCapabilities;
 	private readonly uploadedKittyImages = new Map<number, CachedKittyImage>();
 	private selectionAnchor?: SelectionPoint;
@@ -304,6 +311,14 @@ export class TuiAltScreen extends TuiBase implements ViewportTUI {
 		return this.currentLayout?.primaryScrollView ?? this.implicitScrollView;
 	}
 
+	private synchronizedBegin(): string {
+		return this.synchronizedOutput ? BEGIN_SYNCHRONIZED_OUTPUT : "";
+	}
+
+	private synchronizedEnd(): string {
+		return this.synchronizedOutput ? END_SYNCHRONIZED_OUTPUT : "";
+	}
+
 	protected override beforeTerminalStart(): void {
 		this.stopSelectionAutoScroll();
 		this.selectionPressActive = false;
@@ -313,6 +328,7 @@ export class TuiAltScreen extends TuiBase implements ViewportTUI {
 		this.altScreenActive = true;
 		const capabilities = getCapabilities();
 		this.imageProtocol = capabilities.images;
+		this.synchronizedOutput = capabilities.synchronizedOutput;
 		this.uploadedKittyImages.clear();
 		if (capabilities.images === "iterm2") {
 			this.savedCapabilities = capabilities;
@@ -353,7 +369,7 @@ export class TuiAltScreen extends TuiBase implements ViewportTUI {
 		this.flashes.dispose();
 		if (!this.altScreenActive) return;
 		this.terminal.write(
-			`${BEGIN_SYNCHRONIZED_OUTPUT}${this.deleteKittyImages()}${this.mouseEnabled ? DISABLE_MOUSE : ""}${ENABLE_AUTOWRAP}${END_SYNCHRONIZED_OUTPUT}`,
+			`${this.synchronizedBegin()}${this.deleteKittyImages()}${this.mouseEnabled ? DISABLE_MOUSE : ""}${ENABLE_AUTOWRAP}${this.synchronizedEnd()}`,
 		);
 		this.uploadedKittyImages.clear();
 	}
@@ -362,19 +378,19 @@ export class TuiAltScreen extends TuiBase implements ViewportTUI {
 		if (!this.altScreenActive) return;
 		this.altScreenActive = false;
 		if (options.preserveScreen) {
-			this.terminal.write(`${BEGIN_SYNCHRONIZED_OUTPUT}${EXIT_ALT_SCREEN}\x1b[?25h${END_SYNCHRONIZED_OUTPUT}`);
+			this.terminal.write(`${this.synchronizedBegin()}${EXIT_ALT_SCREEN}\x1b[?25h${this.synchronizedEnd()}`);
 		} else {
 			const width = Math.max(1, this.terminal.columns);
 			const documentLines = this.render(width).map((line) => line.replace(OSC133_ZONE_PREFIX, ""));
 			this.lastDocument = this.applyLineResets(documentLines.map((line) => line.replaceAll(CURSOR_MARKER, ""))).map(
 				(line) => (isImageLine(line) || visibleWidth(line) <= width ? line : sliceByColumn(line, 0, width, true)),
 			);
-			let buffer = `${BEGIN_SYNCHRONIZED_OUTPUT}${EXIT_ALT_SCREEN}${DISABLE_AUTOWRAP}`;
+			let buffer = `${this.synchronizedBegin()}${EXIT_ALT_SCREEN}${DISABLE_AUTOWRAP}`;
 			for (let row = 0; row < this.lastDocument.length; row++) {
 				if (row > 0) buffer += "\r\n";
 				buffer += `\r\x1b[2K${this.lastDocument[row] ?? ""}`;
 			}
-			buffer += `\x1b[0m${ENABLE_AUTOWRAP}\r\n\x1b[?25h${END_SYNCHRONIZED_OUTPUT}`;
+			buffer += `\x1b[0m${ENABLE_AUTOWRAP}\r\n\x1b[?25h${this.synchronizedEnd()}`;
 			this.terminal.write(buffer);
 		}
 		if (this.savedCapabilities) {
@@ -1396,7 +1412,7 @@ export class TuiAltScreen extends TuiBase implements ViewportTUI {
 				? this.prepareKittyScreen(screen)
 				: { lines: screen, evictedImageDeletion: "" };
 
-		let buffer = BEGIN_SYNCHRONIZED_OUTPUT;
+		let buffer = this.synchronizedBegin();
 		if (fullRedraw) {
 			this.fullRedrawCount += 1;
 			const clearImages =
@@ -1421,7 +1437,7 @@ export class TuiAltScreen extends TuiBase implements ViewportTUI {
 		} else {
 			buffer += "\x1b[?25l";
 		}
-		buffer += END_SYNCHRONIZED_OUTPUT;
+		buffer += this.synchronizedEnd();
 		this.terminal.write(buffer);
 
 		this.previousScreen = screen;
