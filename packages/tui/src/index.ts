@@ -24,23 +24,58 @@ async function main(): Promise<void> {
   const args = process.argv.slice(2);
   const helpRequest = isHelpRequest(args);
   const internalPackage = false;
-  const prefixProcess = helpRequest
-    ? await preparePrefixProcessIfNeeded()
-    : await (await import('./update/prefix-update.js')).prepareAlranPrefixProcess();
 
-  try {
-    if (!helpRequest) {
-      const [{ getTuiDataDirPath }, { configureTuiRuntimeEnvironment }] = await Promise.all([
-        import('./runtime/data-dir.js'),
-        import('./cli/environment.js'),
-      ]);
-      configureTuiRuntimeEnvironment({ dataDir: getTuiDataDirPath() });
+  // Help only needs the CLI parser and the small process-marker registry.
+  // It intentionally avoids runtime environment, updater and proxy modules.
+  if (helpRequest) {
+    const prefixProcess = await preparePrefixProcessIfNeeded();
+    try {
+      const { runTuiCli } = await import('./cli/main.js');
+      await runTuiCli({ allowStartupEnvironmentSelection: internalPackage });
+    } finally {
+      prefixProcess.remove();
     }
+    return;
+  }
 
+  // These modules are independent. Load them together so the regular `exec`
+  // path does not pay a sequence of dynamic-import round trips before the
+  // first model request. The proxy is injected into runTuiCli, avoiding a
+  // second lazy import inside command startup.
+  const [
+    { configureTuiRuntimeEnvironment, resolveTuiStartupEnvironmentOption },
+    { getTuiDataDirPath },
+    { prepareAlranPrefixProcess },
+    { configureTuiNetworkProxy },
+  ] = await Promise.all([
+    import('./cli/environment.js'),
+    import('./runtime/data-dir.js'),
+    import('./update/prefix-update.js'),
+    import('./cli/network-proxy.js'),
+  ]);
+
+  let startupBuildEnvironment: ReturnType<typeof resolveTuiStartupEnvironmentOption>;
+  try {
+    startupBuildEnvironment = resolveTuiStartupEnvironmentOption(args, internalPackage);
+  } catch (error) {
+    process.stderr.write(`${error instanceof Error ? error.message : String(error)}\n`);
+    process.exitCode = 1;
+    return;
+  }
+
+  configureTuiRuntimeEnvironment({
+    dataDir: getTuiDataDirPath(),
+    ...(startupBuildEnvironment ? { startupBuildEnvironment } : {}),
+  });
+  const prefixProcess = await prepareAlranPrefixProcess();
+  try {
     const { runTuiCli } = await import('./cli/main.js');
-    await runTuiCli({ allowStartupEnvironmentSelection: internalPackage });
+    await runTuiCli({
+      allowStartupEnvironmentSelection: internalPackage,
+      configureNetworkProxy: configureTuiNetworkProxy,
+    });
   } finally {
-    prefixProcess?.remove();
+    prefixProcess.remove();
   }
 }
 
