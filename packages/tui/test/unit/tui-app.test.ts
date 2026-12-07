@@ -7,6 +7,8 @@ import {
   type TerminalCapabilities,
 } from "../../src/tui/platform/terminal-capabilities.js";
 import {
+  getCapabilities,
+  setCapabilities,
   stripTerminalSequences,
   TuiAltScreen,
   VStack,
@@ -12262,6 +12264,11 @@ describe("createTuiApp", () => {
   ])(
     "keeps the interrupted footer lifecycle correct after double Escape and %s",
     async (action) => {
+      // Frame capture counts frames at the synchronized-output boundary, which
+      // xterm.js (VS Code) hosts omit; pin the classic byte layout regardless of
+      // the host.
+      const originalCapabilities = getCapabilities();
+      setCapabilities({ ...originalCapabilities, synchronizedOutput: true });
       const terminal = new FakeTerminal();
       const screen = new VirtualTerminalScreen(terminal.columns, terminal.rows);
       const frames: string[] = [];
@@ -12452,11 +12459,17 @@ describe("createTuiApp", () => {
         finishEdit?.();
         await app.stop();
         screen.dispose();
+        setCapabilities(originalCapabilities);
       }
     },
   );
 
   it("clears the interrupted duration before the next message input returns", async () => {
+    // Frame capture counts frames at the synchronized-output boundary, which
+    // xterm.js (VS Code) hosts omit; pin the classic byte layout regardless of
+    // the host.
+    const originalCapabilities = getCapabilities();
+    setCapabilities({ ...originalCapabilities, synchronizedOutput: true });
     const terminal = new FakeTerminal();
     terminal.rows = 10;
     const screen = new VirtualTerminalScreen(terminal.columns, terminal.rows);
@@ -12544,6 +12557,7 @@ describe("createTuiApp", () => {
       finishResend?.();
       await app.stop();
       screen.dispose();
+      setCapabilities(originalCapabilities);
     }
   });
 

@@ -18,6 +18,7 @@ const IDENTITY_VARIABLES = [
   'ITERM_SESSION_ID',
   'WT_SESSION',
   'PI_HYPERLINKS',
+  'ALRAN_SYNCHRONIZED_OUTPUT',
 ] as const;
 
 describe('hyperlink support of the terminal', () => {
@@ -87,5 +88,45 @@ describe('hyperlink support of the terminal', () => {
     vi.stubEnv('VTE_VERSION', undefined);
     vi.stubEnv('PI_HYPERLINKS', '1');
     expect(hyperlinks()).toBe(true);
+  });
+});
+
+describe('synchronized output (DEC 2026) support of the terminal', () => {
+  beforeEach(() => {
+    for (const name of IDENTITY_VARIABLES) vi.stubEnv(name, undefined);
+    vi.stubEnv('TERM', 'xterm-256color');
+  });
+
+  afterEach(() => {
+    vi.unstubAllEnvs();
+  });
+
+  const synchronizedOutput = (): boolean =>
+    detectCapabilities(() => false).synchronizedOutput;
+
+  it('is on for a native terminal', () => {
+    expect(synchronizedOutput()).toBe(true);
+  });
+
+  it('is off in the VS Code integrated terminal, whose xterm.js renderer caps continuously redrawn synchronized frames at about 1 fps', () => {
+    vi.stubEnv('TERM_PROGRAM', 'vscode');
+
+    expect(synchronizedOutput()).toBe(false);
+  });
+
+  it('recognizes the VS Code identity case-insensitively', () => {
+    vi.stubEnv('TERM_PROGRAM', 'VsCode');
+
+    expect(synchronizedOutput()).toBe(false);
+  });
+
+  it('lets the user force the setting either way', () => {
+    vi.stubEnv('TERM_PROGRAM', 'vscode');
+    vi.stubEnv('ALRAN_SYNCHRONIZED_OUTPUT', '1');
+    expect(synchronizedOutput()).toBe(true);
+
+    vi.stubEnv('TERM_PROGRAM', undefined);
+    vi.stubEnv('ALRAN_SYNCHRONIZED_OUTPUT', '0');
+    expect(synchronizedOutput()).toBe(false);
   });
 });
