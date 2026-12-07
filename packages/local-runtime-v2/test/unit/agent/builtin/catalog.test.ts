@@ -1253,7 +1253,7 @@ describe("BuiltinAgentCatalog citation surfaces", () => {
         expect(prompt).not.toContain("memory(target=");
         if (memoryEnabled)
           expect(prompt).toContain(
-            "If memory writes are unavailable, leave durable memory unchanged.",
+            "If evidence or memory-write capability is unavailable, no-op.",
           );
         const harness = prompt.slice(
           prompt.indexOf("# Harness"),
@@ -1390,7 +1390,16 @@ describe("BuiltinAgentCatalog prompt modes", () => {
       expect(enabled.promptSnapshot?.template).toContain(
         "{{#if memory.enabled}}",
       );
+      expect(enabled.agentSystemPrompt).toContain("# Memory");
+      expect(enabled.agentSystemPrompt.match(/^# Memory$/gmu)).toHaveLength(1);
       expect(enabled.corePrompt).toContain("# Memory");
+      expect(enabled.corePrompt.match(/^# Memory$/gmu)).toHaveLength(1);
+      expect(enabled.corePrompt).toContain("Before writing, search existing User Memory.");
+      expect(enabled.corePrompt).toContain("Memory is a hint, not live state");
+      expect(enabled.corePrompt).toContain("Agent/session concepts and memory scope");
+      expect(enabled.corePrompt).toContain("references/agents.md");
+      expect(enabled.corePrompt).not.toContain("detailed memory workflows");
+      expect(enabled.corePrompt).not.toContain("references/memory.md");
       expect(disabled.corePrompt).not.toContain("# Memory");
       expect(disabled.corePrompt).not.toContain(
         enabled.corePrompt.trim().split("\n")[0],
