@@ -16,9 +16,14 @@ import {
   resolveAlranNpmPrefixInstall,
   type AlranNpmPackageName,
 } from './install-source.js';
+import {
+  countAlranPrefixUpdateBlockers,
+  registerAlranPrefixProcess,
+} from './prefix-process-registry.js';
+
+export { countAlranPrefixUpdateBlockers, registerAlranPrefixProcess } from './prefix-process-registry.js';
 
 const PENDING_UPDATE_FILE = '.alran-update-pending.json';
-const ACTIVE_PROCESS_DIRECTORY = '.alran-active';
 const ACTIVATOR_LEASE_FILE = '.alran-update-activator.json';
 const ACTIVATION_STATUS_FILE = '.alran-update-activation-status.json';
 const PENDING_UPDATE_SCHEMA_VERSION = 1;
@@ -518,57 +523,6 @@ function writeAlranPrefixActivationStatus(
     rmSync(temporaryFile, { force: true });
     throw statusError;
   }
-}
-
-export function registerAlranPrefixProcess(entryFile = process.argv[1]): (() => void) | undefined {
-  const prefix = resolvePrefixFromEntryFile(entryFile);
-  if (!prefix) return undefined;
-  const directory = path.join(prefix, ACTIVE_PROCESS_DIRECTORY);
-  mkdirSync(directory, { recursive: true, mode: 0o700 });
-  const marker = path.join(directory, `${process.pid}.json`);
-  let removed = false;
-  const removeOnExit = () => rmSync(marker, { force: true });
-  const remove = () => {
-    if (removed) return;
-    removed = true;
-    process.off('exit', removeOnExit);
-    rmSync(marker, { force: true });
-  };
-  writeFileSync(marker, `${JSON.stringify({ pid: process.pid, startedAtMs: Date.now() })}\n`, {
-    mode: 0o600,
-  });
-  process.once('exit', removeOnExit);
-  return remove;
-}
-
-export function countAlranPrefixUpdateBlockers(
-  activePrefix: string,
-  currentPid = process.pid,
-): number | undefined {
-  const directory = path.join(activePrefix, ACTIVE_PROCESS_DIRECTORY);
-  if (!existsSync(directory)) return 0;
-  let markerNames: string[];
-  try {
-    markerNames = readdirSync(directory);
-  } catch {
-    return undefined;
-  }
-  let blockers = 0;
-  for (const name of markerNames) {
-    if (!name.endsWith('.json')) continue;
-    const pid = Number(name.slice(0, -5));
-    if (!Number.isSafeInteger(pid) || pid <= 0 || pid === currentPid) continue;
-    if (isProcessAlive(pid)) {
-      blockers += 1;
-      continue;
-    }
-    try {
-      rmSync(path.join(directory, name), { force: true });
-    } catch {
-      // A stale marker does not block activation; the detached helper also retries cleanup.
-    }
-  }
-  return blockers;
 }
 
 function resolvePrefixFromEntryFile(entryFile: string | undefined): string | undefined {
