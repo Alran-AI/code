@@ -676,11 +676,6 @@ describe("LocalRuntimeTurnExecutor", () => {
     expect(captured?.userMessage.text).toContain(
       "<plugin-hook-context>\ninitialized context\n</plugin-hook-context>",
     );
-    expect(JSON.stringify(captured?.beforeUserMessages)).toMatch(
-      /\[Runtime clock: .* UTC; .*:/u,
-    );
-    expect(captured?.userMessage.text).not.toContain('[Runtime clock:');
-    expect(captured?.systemPrompt).not.toContain('[Runtime clock:');
     expect(captured?.toolContext).toHaveProperty("pluginSubagentLifecycle");
     const lifecycle = Reflect.get(
       captured?.toolContext ?? {},

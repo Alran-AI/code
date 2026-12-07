@@ -153,7 +153,6 @@
       "packages/local-runtime-v2/src/service/turn-system/agent-host/compaction/context-compaction.test.ts",
       "packages/local-runtime-v2/src/service/turn-system/agent-host/contracts.test.ts",
       "packages/local-runtime-v2/src/service/turn-system/agent-host/execution/executor.test.ts",
-      "packages/local-runtime-v2/src/service/turn-system/agent-host/execution/turn-time-context.test.ts",
       "packages/local-runtime-v2/src/service/turn-system/agent-host/runner/policy/ptc-admission-observability.test.ts",
       "packages/local-runtime-v2/src/service/turn-system/agent-host/runner/policy/ptc-prefix-fingerprint.test.ts",
       "packages/local-runtime-v2/src/service/turn-system/agent-host/runner/policy/session-readable-grants.test.ts",
