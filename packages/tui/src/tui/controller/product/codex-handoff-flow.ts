@@ -19,7 +19,7 @@ interface TuiCodexHandoffFlowOptions {
   readonly skills: Pick<TuiFeatureFlow, 'refreshSkillCommands' | 'skillCommands'>;
   readonly controller: Pick<TuiChatController, 'snapshot'>;
   readonly liveRunId: () => string | undefined;
-  readonly transcript: Pick<TranscriptStore, 'snapshot'>;
+  readonly transcript: Pick<TranscriptStore, 'length'>;
   readonly editor: Pick<Editor, 'getExpandedText'>;
   readonly composerDraft: Pick<TuiComposerDraft, 'hasContent'>;
   readonly isStopped: () => boolean;
@@ -77,7 +77,7 @@ export class TuiCodexHandoffFlow {
       !this.options.isStopped() &&
       !this.options.controller.snapshot().session &&
       !this.options.liveRunId() &&
-      this.options.transcript.snapshot().length === 0 &&
+      this.options.transcript.length === 0 &&
       this.options.editor.getExpandedText().length === 0 &&
       !this.options.composerDraft.hasContent()
     );

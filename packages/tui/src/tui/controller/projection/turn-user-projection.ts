@@ -74,12 +74,15 @@ export class TuiUserProjection {
       message.attachments ?? [],
     );
     const attachments = toTuiTranscriptAttachments(message.attachments ?? []);
-    const existing = findMatchingUserCell(this.transcript.snapshot(), {
-      turnId,
-      message,
-      formattedContent: formatted,
-      attachments,
-    });
+    const existing = findMatchingUserCell(
+      this.transcript.userMessageCandidates(turnId, message.id),
+      {
+        turnId,
+        message,
+        formattedContent: formatted,
+        attachments,
+      },
+    );
     if (existing) {
       const beginsUserWave = existing.userPresentation === 'pending-steer';
       this.transcript.upsert({

@@ -338,6 +338,7 @@
       "packages/tui/test/unit/tui-store-screen.test.ts",
       "packages/tui/test/unit/tui-stream-events.test.ts",
       "packages/tui/test/unit/tui-surface-host.test.ts",
+      "packages/tui/test/unit/tui-transcript-store-indexes.test.ts",
       "packages/tui/test/unit/tui-terminal-hyperlinks.test.ts",
       "packages/tui/test/unit/tui-terminal-image-paste.test.ts",
       "packages/tui/test/unit/tui-terminal-output.test.ts",
