@@ -1015,8 +1015,8 @@ function branchVerdict(context: RepairContext, branch: unknown, value: unknown):
   });
 }
 
-const SCOPE_ROOT = 'mavisRepairRoot';
-const SCOPE_BRANCH = 'mavisRepairBranch';
+const SCOPE_ROOT = 'toolInputRepairRoot';
+const SCOPE_BRANCH = 'toolInputRepairBranch';
 const scopes = new WeakMap<
   object,
   { rebasedRoot?: unknown; readonly branches: WeakMap<object, unknown> }

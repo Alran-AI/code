@@ -32,7 +32,7 @@
  * bounded word runs and a UTF-8 byte upper bound for oversized word runs or
  * tokenizer failures. Long whitespace and symbol runs are counted in bounded
  * segments, because gpt-tokenizer merges one pre-tokenizer piece in quadratic
- * time. o200k_base is not the provider tokenizer, but for MiniMax /
+ * time. o200k_base is not the provider tokenizer, but for Messages-compatible
  * Messages-compatible endpoints it consistently over-estimates a touch (safe:
  * earlier trigger), which is the direction we want when capacity
  * miscalculation means a hard 4xx.
