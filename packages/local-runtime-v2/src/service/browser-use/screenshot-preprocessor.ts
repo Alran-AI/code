@@ -1,7 +1,7 @@
 import { createHash } from 'node:crypto';
 
 import type { LocalBrowserScreenshotPreprocessor } from '@alran/agent-tools/desktop';
-import { encodeRequestImageDetails } from '@alran/context-manager';
+import { encodeRequestImageDetails, isImageDecodeDeferral } from '@alran/context-manager';
 import { parseImageDimensionsFromBytes } from '@alran/shared/image-dimensions';
 
 import type { BrowserScreenshotImageEncoding, BrowserUseServiceOptions } from './contracts.js';
@@ -105,7 +105,10 @@ async function prepareScreenshot(
     ? await encodeRequestImageDetails(captured, capturedMime, encoding)
     : undefined;
   // An undecodable capture stays as is; the host encoder replaces it in the tool result.
-  const encoded = result === 'undecodable' ? undefined : result;
+  const encoded =
+    result === 'undecodable' || (result !== undefined && isImageDecodeDeferral(result))
+      ? undefined
+      : result;
   const bytes = encoded ? Buffer.from(encoded.image.data, 'base64') : captured;
   const mimeType = encoded?.image.mimeType ?? capturedMime;
   const size = encoded ?? parseImageDimensionsFromBytes(captured);
