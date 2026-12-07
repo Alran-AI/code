@@ -35,12 +35,40 @@ describe('TuiWorkspaceStatusLine', () => {
       status.setConfiguredItems(['review-link']);
       expect(runtime.getWorkspaceGitMetadata).toHaveBeenLastCalledWith('/other');
       expect(status.preview(['git-branch'], 80, 3).lines.join('')).not.toContain('stale');
-      await vi.advanceTimersByTimeAsync(10_000);
+      await vi.advanceTimersByTimeAsync(30_000);
       expect(runtime.getWorkspaceGitMetadata).toHaveBeenCalledTimes(3);
       status.dispose();
       await vi.advanceTimersByTimeAsync(20_000);
       expect(runtime.getWorkspaceGitMetadata).toHaveBeenCalledTimes(3);
     } finally { status.dispose(); vi.useRealTimers(); }
+  });
+
+  it('does not request another render when periodic Git metadata is unchanged', async () => {
+    vi.useFakeTimers();
+    const metadata = {
+      isGitRepo: true,
+      branch: 'feat/stable',
+      detached: false,
+      isWorktree: false,
+      reviewLink: { vendor: 'github' as const, url: 'https://github.com/acme/repo/pull/42', number: 42 },
+    };
+    const runtime = { getWorkspaceGitMetadata: vi.fn(async () => ({ ...metadata, reviewLink: { ...metadata.reviewLink } })) };
+    const requestRender = vi.fn();
+    const status = new TuiWorkspaceStatusLine(
+      { version: '0.1.0', workspace: '/repo', runtimeStatus: 'ready' },
+      runtime,
+      requestRender,
+    );
+    try {
+      await vi.waitFor(() => expect(runtime.getWorkspaceGitMetadata).toHaveBeenCalledTimes(1));
+      expect(requestRender).toHaveBeenCalledTimes(1);
+      await vi.advanceTimersByTimeAsync(30_000);
+      expect(runtime.getWorkspaceGitMetadata).toHaveBeenCalledTimes(2);
+      expect(requestRender).toHaveBeenCalledTimes(1);
+    } finally {
+      status.dispose();
+      vi.useRealTimers();
+    }
   });
 
   it('applies an empty selection across projections and restores adaptive default context behavior', () => {

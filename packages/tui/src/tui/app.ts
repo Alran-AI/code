@@ -778,7 +778,7 @@ export function createTuiApp(options: CreateTuiAppOptions): TuiApp {
       updateChrome(controller.snapshot());
       tui.requestRender();
     },
-    userMessageCount: () => transcript.snapshot().filter((cell) => cell.kind === 'user').length,
+    userMessageCount: () => transcript.countByKind('user'),
     onMessageAdmitted: (input) => {
       businessEventTracker?.trackChatSend(input);
       layout.forceFollowBottom();
