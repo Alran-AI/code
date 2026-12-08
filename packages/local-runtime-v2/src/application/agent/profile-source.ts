@@ -49,7 +49,9 @@ export function createV2AgentProfileSource(
         promptProfile: runtimeOwnerKind === 'tui' ? 'tui' : 'desktop',
         appMode: session.appMode ?? 'coding',
         capabilities,
-        memoryEnabled: isCommandLineRuntimeOwner(runtimeOwnerKind) ? false : config.memory?.enabled,
+        // CLI and TUI use the same local Agent Memory store as Desktop. Only an
+        // explicit user config opt-out disables it on these surfaces.
+        memoryEnabled: config.memory?.enabled !== false,
         cronEnabled: !isCommandLineRuntimeOwner(runtimeOwnerKind),
         dataDirToken: config.dataDir,
         ...turnScopedRequest(promptRead, ptcRequested),

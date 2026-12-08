@@ -438,8 +438,7 @@ function profileRequest(
     promptProfile: options.runtimeOwnerKind === 'tui' ? ('tui' as const) : ('desktop' as const),
     appMode: appMode ?? session.appMode ?? 'coding',
     capabilities,
-    memoryEnabled:
-      !isCommandLineRuntimeOwner(options.runtimeOwnerKind) && config.memory?.enabled,
+    memoryEnabled: config.memory?.enabled !== false,
     cronEnabled: !isCommandLineRuntimeOwner(options.runtimeOwnerKind),
     dataDirToken: config.dataDir,
   };

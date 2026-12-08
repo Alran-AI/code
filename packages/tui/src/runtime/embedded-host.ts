@@ -51,10 +51,6 @@ export function projectEmbeddedRuntimeConfig(
       codexOAuth: buildIdentity.isInternalBuild,
       alranTools: alranToolsEnabled && config.beta?.alranTools === true,
     },
-    memory: {
-      ...config.memory,
-      enabled: false,
-    },
     // The TUI offers next-message suggestions by default in every build; an
     // explicit `promptSuggestion.enabled` in config.yaml still wins.
     promptSuggestion:
@@ -78,9 +74,8 @@ export async function createEmbeddedRuntimeHost(
   const host = await factory({
     ...runtimeOptions,
     reviewPromptDir: runtimeOptions.reviewPromptDir ?? resolveTuiReviewPromptDir(),
-    // Product ceilings belong to the embedded host rather than user config:
-    // TUI owns Matrix tooling and does not expose the Desktop relationship
-    // Memory experience.
+    // Product ceilings belong to the embedded host rather than user config.
+    // Local Memory remains shared with Desktop and is controlled by memory.enabled.
     configGetter: () =>
       projectEmbeddedRuntimeConfig(
         configGetter(),
