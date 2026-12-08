@@ -144,6 +144,8 @@ export interface RateLimitRetryPolicy {
   baseDelayMs: number;
   maxDelayMs: number;
   maxRetryElapsedMs: number;
+  /** Optional exact wait between provider retries; omitted means exponential backoff with jitter. */
+  retryIntervalMs?: number;
 }
 
 /** The shape the retry loop of `@alran/agent-core` takes (`LLMRetryPolicy`), without importing it. */

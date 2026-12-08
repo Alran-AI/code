@@ -385,8 +385,9 @@ const COMMAND_SOURCES: readonly TuiCommandSource[] = [
   },
   {
     name: 'ratelimit',
-    description: 'Choose retry behavior for provider throttling (429) and server errors (5xx)',
+    description: 'Choose retry behavior or set a fixed retry interval for provider throttling (429)',
     category: 'Application',
+    argumentHint: '[default|none|once|infinite] [interval, e.g. 500ms]',
   },
   {
     name: 'suggestions',

@@ -502,8 +502,8 @@ export class TuiRuntimeAdapter implements TuiRuntime {
     return this.productAccess.getRateLimitMode();
   }
 
-  setRateLimitMode(mode: string): Promise<string | undefined> {
-    return this.productAccess.setRateLimitMode(mode);
+  setRateLimitMode(mode: string, retryIntervalMs?: number): Promise<string | undefined> {
+    return this.productAccess.setRateLimitMode(mode, retryIntervalMs);
   }
 
   private projectPtcSetting(enabled: boolean | undefined): TuiPtcSetting | undefined {

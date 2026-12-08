@@ -10,7 +10,8 @@
 //     maxRetries: 20        # 'infinite' only: at most this many retries per request; 0 = unbounded
 //     initialDelayMs: 2000  # 'infinite' only: the first wait; each later wait doubles
 //     maxDelayMs: 60000     # 'infinite' only: the longest single wait (a Retry-After is capped by it)
-//     maxElapsedMs: 600000  # 'infinite' only: stop once the waits would outlast this; 0 = no limit
+//     maxElapsedMs: 0       # 'infinite' only: 0 = no elapsed-time limit
+//     retryIntervalMs: 500  # optional exact fixed interval; otherwise exponential backoff with jitter
 //
 // These provider errors are transient, not permanent failures. Invalid credentials, exhausted credits
 // and usage limits are never retried, whatever this block says.
@@ -38,6 +39,8 @@ export interface RateLimitConfig {
   maxDelayMs: number;
   /** 'infinite' only. Stop when the waits would outlast this many milliseconds; 0 = no limit. */
   maxElapsedMs: number;
+  /** Optional fixed wait between retries; omitted means exponential backoff with jitter. */
+  retryIntervalMs?: number;
 }
 
 export interface PartialRateLimitConfig {
@@ -46,6 +49,7 @@ export interface PartialRateLimitConfig {
   initialDelayMs?: number;
   maxDelayMs?: number;
   maxElapsedMs?: number;
+  retryIntervalMs?: number;
 }
 
 export const RATE_LIMIT_CONFIG_DEFAULTS: Readonly<RateLimitConfig> = Object.freeze({
@@ -61,6 +65,7 @@ export const RATE_LIMIT_CONFIG_LIMITS = Object.freeze({
   initialDelayMs: { min: 100, max: 600_000 },
   maxDelayMs: { min: 100, max: 3_600_000 },
   maxElapsedMs: { min: 0, max: 86_400_000 },
+  retryIntervalMs: { min: 100, max: 3_600_000 },
 });
 
 export interface RateLimitConfigParseResult {
@@ -69,7 +74,19 @@ export interface RateLimitConfigParseResult {
   readonly warnings: readonly string[];
 }
 
-const KNOWN_KEYS = new Set(['mode', 'maxRetries', 'initialDelayMs', 'maxDelayMs', 'maxElapsedMs']);
+/** Parse a user-entered interval such as 500ms, 1s, or 2m. Bare numbers are milliseconds. */
+export function parseRateLimitIntervalMs(value: string): number | undefined {
+  const match = value.trim().match(/^(\d+(?:\.\d+)?)(ms|s|m)?$/iu);
+  if (!match) return undefined;
+  const amount = Number(match[1]);
+  const unit = (match[2] ?? 'ms').toLowerCase();
+  const intervalMs = amount * (unit === 's' ? 1_000 : unit === 'm' ? 60_000 : 1);
+  return Number.isInteger(intervalMs) && intervalMs >= 100 && intervalMs <= 3_600_000
+    ? intervalMs
+    : undefined;
+}
+
+const KNOWN_KEYS = new Set(['mode', 'maxRetries', 'initialDelayMs', 'maxDelayMs', 'maxElapsedMs', 'retryIntervalMs']);
 
 function isRecord(value: unknown): value is Record<string, unknown> {
   return typeof value === 'object' && value !== null && !Array.isArray(value);
@@ -119,7 +136,7 @@ export function parseRateLimitConfig(raw: unknown): RateLimitConfigParseResult {
     return {
       config: structuredClone(RATE_LIMIT_CONFIG_DEFAULTS) as RateLimitConfig,
       warnings: [
-        'rateLimit must be a mapping (mode, maxRetries, initialDelayMs, maxDelayMs, maxElapsedMs); using the defaults.',
+        'rateLimit must be a mapping (mode, maxRetries, initialDelayMs, maxDelayMs, maxElapsedMs, retryIntervalMs); using the defaults.',
       ],
     };
   }
@@ -134,8 +151,22 @@ export function parseRateLimitConfig(raw: unknown): RateLimitConfigParseResult {
     maxDelayMs = initialDelayMs;
   }
   const maxElapsedMs = integerInRange(raw.maxElapsedMs, 'maxElapsedMs', RATE_LIMIT_CONFIG_DEFAULTS.maxElapsedMs, warnings);
+  const retryIntervalMs =
+    raw.retryIntervalMs === undefined || raw.retryIntervalMs === null
+      ? undefined
+      : integerInRange(raw.retryIntervalMs, 'retryIntervalMs', 500, warnings);
 
-  return { config: { mode, maxRetries, initialDelayMs, maxDelayMs, maxElapsedMs }, warnings };
+  return {
+    config: {
+      mode,
+      maxRetries,
+      initialDelayMs,
+      maxDelayMs,
+      maxElapsedMs,
+      ...(retryIntervalMs !== undefined ? { retryIntervalMs } : {}),
+    },
+    warnings,
+  };
 }
 
 /**
@@ -165,6 +196,7 @@ export function rateLimitPolicyFromConfig(
         baseDelayMs: effective.initialDelayMs,
         maxDelayMs: effective.maxDelayMs,
         maxRetryElapsedMs: effective.maxElapsedMs > 0 ? effective.maxElapsedMs : Number.POSITIVE_INFINITY,
+        ...(effective.retryIntervalMs !== undefined ? { retryIntervalMs: effective.retryIntervalMs } : {}),
       };
     case 'default':
     default:

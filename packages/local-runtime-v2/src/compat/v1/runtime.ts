@@ -869,11 +869,17 @@ function createPeripheralApplication(
       },
       getRateLimitMode: async () =>
         host.apiHost.configGetter().rateLimit?.mode,
-      setRateLimitMode: async ({ mode }) => {
-        // Only the mode is persisted here; the backoff numbers stay in config.yaml.
+      setRateLimitMode: async ({ mode, retryIntervalMs }) => {
+        const current = host.apiHost.configGetter().rateLimit;
         await host.apiHost.updateConfig({
-          field: "rateLimit.mode",
-          set: mode,
+          field: "rateLimit",
+          set: {
+            ...current,
+            mode,
+            ...(retryIntervalMs !== undefined
+              ? { retryIntervalMs, maxRetries: 0, maxElapsedMs: 0 }
+              : {}),
+          },
         });
         return host.apiHost.configGetter().rateLimit?.mode;
       },
