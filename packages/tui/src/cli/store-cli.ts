@@ -1,5 +1,14 @@
+import path from 'node:path';
+
 import { isBuiltIn, type AlranStoreApplication, type StoreCatalog, type StoreItem } from '../store/application.js';
-import { StoreError, type StoreEntryKind } from '../store/contract.js';
+import { computeContentDigest, sha256Hex } from '../store/archive.js';
+import {
+  StoreError,
+  type PLUGIN_CATEGORIES,
+  type StoreEntryKind,
+  type StorePluginEntry,
+  type StorePluginContents,
+} from '../store/contract.js';
 import {
   formatConsent,
   formatItemDetail,
@@ -7,8 +16,16 @@ import {
   itemSelector,
   searchItems,
 } from '../store/format.js';
+import { inspectPluginFiles } from '../store/inspect.js';
 import type { StagedInstall } from '../store/installer.js';
 import { formatCopyAge, formatCopyDate, storeFailureKind } from '../store/status.js';
+import {
+  classifyPluginSelector,
+  gitAddressHost,
+  isGitPluginSelector,
+  PluginSelectorUsageError,
+  type ClassifiedPluginSelector,
+} from './plugin-git-address.js';
 
 /** What the store commands need from their surroundings; tests supply their own. */
 export interface StoreCliHost {
@@ -19,6 +36,18 @@ export interface StoreCliHost {
   readonly notify: (text: string) => void;
   /** Terminal width for tables; 100 when unknown. */
   readonly width?: number;
+  /**
+   * Clones a classified git address and returns the Plugin files at its root. The production
+   * host runs `git clone` with an argv array (see `createGitPluginCloner`); tests supply a
+   * fake. Absent means git installs are unavailable on this host.
+   */
+  readonly clonePluginFromGit?: (classified: ClassifiedPluginSelector) => Promise<GitPluginClone>;
+}
+
+/** The files a git clone produced, plus what the clone reported (commit, for the message). */
+export interface GitPluginClone {
+  readonly files: readonly { readonly path: string; readonly content: Buffer }[];
+  readonly commit?: string;
 }
 
 const WORD: Record<StoreEntryKind, string> = { plugin: 'Plugin', skill: 'Skill' };
@@ -177,12 +206,202 @@ async function installOne(
   };
 }
 
+/** Installs an already-staged package: the consent question, then the Store commit. */
+async function commitStaged(
+  host: StoreCliHost,
+  staged: StagedInstall,
+  item: StoreItem,
+  yes: boolean | undefined,
+): Promise<{ readonly item: StoreItem; readonly warnings: readonly string[]; readonly executes: readonly string[]; readonly updated: boolean }> {
+  const consent = await approve(host, staged, yes);
+  const outcome = await host.store.commit(staged, { consent });
+  return {
+    item,
+    warnings: outcome.warnings,
+    executes: staged.inspection.executes.map((note) => note.line),
+    updated: staged.replacesVersion !== undefined,
+  };
+}
+
+/**
+ * The Store source id a git install is recorded under. Stable per host so a re-install of the
+ * same address updates in place; the ledger refuses a second source for one name.
+ */
+export function gitPluginSourceId(classified: ClassifiedPluginSelector): string {
+  const host = gitAddressHost(classified).replace(/[^a-z0-9]+/gu, '-').replace(/^-+|-+$/gu, '');
+  return `git-${host || 'repo'}`.slice(0, 40);
+}
+
+const GIT_PLUGIN_CATEGORIES: readonly string[] = [
+  'Office', 'Studio', 'Design & Sites', 'Code', 'Business', 'Sales', 'Productivity',
+  'Science & Healthcare', 'Education', 'Other',
+];
+
+/** Builds the Store entry for a cloned Plugin, mirroring what the store builder would write. */
+function gitPluginEntry(
+  files: readonly { readonly path: string; readonly content: Buffer }[],
+  gitUrl: string,
+): { readonly entry: StorePluginEntry; readonly contentDigest: string; readonly archiveSha256: string } {
+  const FAIL = (message: string): never => {
+    throw new StoreError('PACKAGE_INVALID', `The cloned repository is not an installable Plugin: ${message}`);
+  };
+  const byPath = new Map(files.map((file) => [file.path, file.content] as const));
+  const manifestBytes = byPath.get('.alran-plugin/plugin.json');
+  if (!manifestBytes) FAIL('it has no .alran-plugin/plugin.json at its root');
+  let manifest: Record<string, unknown>;
+  try {
+    manifest = JSON.parse((manifestBytes as Buffer).toString('utf8')) as Record<string, unknown>;
+  } catch {
+    FAIL('.alran-plugin/plugin.json is not valid JSON');
+  }
+  const text = (value: unknown, field: string): string => {
+    if (typeof value !== 'string' || !value.trim()) FAIL(`manifest ${field} is missing`);
+    return value as string;
+  };
+  const list = (value: unknown, field: string): string[] => {
+    if (value === undefined) return [];
+    if (!Array.isArray(value) || value.some((item) => typeof item !== 'string')) {
+      FAIL(`manifest ${field} must be a list of file names`);
+    }
+    return value as string[];
+  };
+  const name = text(manifest!.name, 'name');
+  const version = text(manifest!.version, 'version');
+  const inspection = inspectPluginFiles(files, { name, version });
+  const contents: StorePluginContents = {
+    skills: inspection.skills.map((skill) => ({ name: skill.name })),
+    mcpServers: inspection.mcpServers,
+    apps: inspection.apps,
+    hooks: inspection.hooks,
+  };
+  const category = (GIT_PLUGIN_CATEGORIES.includes(String(manifest!.category))
+    ? String(manifest!.category)
+    : 'Other') as (typeof PLUGIN_CATEGORIES)[number];
+  // The digest is derived here from the cloned files themselves (the same `sha256-tree-v1`
+  // the archive reader computes), so the Store stages exactly these bytes.
+  const contentDigest = computeContentDigest(files);
+  const archiveSha256 = sha256Hex(Buffer.from(gitUrl, 'utf8'));
+  const entry: StorePluginEntry = {
+    kind: 'plugin',
+    name,
+    displayName: inspection.displayName,
+    version,
+    description: inspection.description,
+    author: inspection.author,
+    category,
+    ...(typeof manifest!.license === 'string' && manifest!.license ? { license: manifest!.license as string } : {}),
+    ...(typeof manifest!.homepage === 'string' && manifest!.homepage ? { homepage: manifest!.homepage as string } : {}),
+    exampleQueries: list(manifest!.exampleQueries, 'exampleQueries'),
+    contents,
+    archive: { url: gitUrl, size: 0, archiveSha256, contentDigest },
+  };
+  return { entry, contentDigest, archiveSha256 };
+}
+
+
+/**
+ * Installs a Plugin from a git address (`git@…`, `https://…`, `owner/repo`, each optionally
+ * `#<ref>`). The address bypasses catalog resolution: the repository is cloned through the
+ * host seam, its files are inspected exactly like a store archive, and the result is staged
+ * and committed through the same Store path a catalog install uses (consent included).
+ * `--yes`/`json` behave as for a catalog install.
+ */
+export async function installPluginFromGit(
+  host: StoreCliHost,
+  classified: ClassifiedPluginSelector,
+  options: { readonly yes?: boolean; readonly json?: boolean },
+): Promise<string> {
+  if (!isGitPluginSelector(classified) || !classified.gitUrl) {
+    throw new PluginSelectorUsageError(classified.selector);
+  }
+  const clone = host.clonePluginFromGit;
+  if (!clone) {
+    throw new StoreError(
+      'INSTALL_FAILED',
+      `Installing a Plugin from ${classified.gitUrl} is not available here: no git cloner is configured for this host.`,
+    );
+  }
+  host.notify(`installing Plugin from ${classified.gitUrl}${classified.ref ? ` at ${classified.ref}` : ''} …`);
+  let cloned: GitPluginClone;
+  try {
+    cloned = await clone(classified);
+  } catch (error) {
+    const detail = error instanceof Error ? error.message : String(error);
+    throw new StoreError('INSTALL_FAILED', `Could not install a Plugin from ${classified.gitUrl}: ${detail}`, { cause: error });
+  }
+  host.notify('cloned; inspecting the Plugin …');
+  const { entry } = gitPluginEntry(cloned.files, classified.gitUrl);
+  const sourceId = gitPluginSourceId(classified);
+  const item: StoreItem = {
+    id: `plugin:${entry.name}@${sourceId}`,
+    kind: 'plugin',
+    name: entry.name,
+    displayName: entry.displayName,
+    description: entry.description,
+    ...(entry.author ? { author: entry.author } : {}),
+    ...(entry.category ? { group: entry.category } : {}),
+    ...(entry.license ? { license: entry.license } : {}),
+    version: entry.version,
+    origin: sourceId,
+    installed: false,
+    enabled: false,
+    updateAvailable: false,
+    summary: '',
+    entry,
+  };
+  const dataDir = (host.store as unknown as { options?: { dataDir?: string } }).options?.dataDir;
+  const target = dataDir ? path.join(dataDir, 'plugins', entry.name) : entry.name;
+  const staged: StagedInstall = {
+    entry,
+    sourceId,
+    inspection: inspectPluginFiles(cloned.files, { name: entry.name, version: entry.version }),
+    target,
+    files: cloned.files,
+    contentDigest: entry.archive.contentDigest,
+  };
+  const result = await commitStaged(host, staged, item, options.yes);
+  if (options.json) {
+    return JSON.stringify(
+      {
+        ...toCliItem({ ...item, installed: true, enabled: true, installedVersion: entry.version, summary: item.summary }),
+        changed: true,
+        source: 'git',
+        gitUrl: classified.gitUrl,
+        ...(classified.ref ? { ref: classified.ref } : {}),
+        ...(cloned.commit ? { commit: cloned.commit } : {}),
+        executes: result.executes,
+        warnings: result.warnings,
+      },
+      null,
+      2,
+    );
+  }
+  return [
+    `Installed Plugin ${itemSelector(item)} ${entry.version} from ${classified.gitUrl}${classified.ref ? ` (${classified.ref})` : ''} — ${entry.description}`,
+    'It is enabled; Alran loads its skills in new sessions and after /reload.',
+    ...result.warnings.map((warning) => `warning: ${warning}`),
+  ].join('\n');
+}
+
 export async function installItem(
   host: StoreCliHost,
   kind: StoreEntryKind,
   selector: string,
   options: { readonly yes?: boolean; readonly json?: boolean },
 ): Promise<string> {
+  // A git address never resolves against the catalog: it installs from the repository itself.
+  if (kind === 'plugin') {
+    const classified = classifyPluginSelector(selector);
+    if (classified.kind === 'invalid') throw new PluginSelectorUsageError(selector);
+    if (isGitPluginSelector(classified) && !/@(?:official|local)$/u.test(classified.selector)) {
+      // A catalog selector keeps its `@store` meaning; a git address has none.
+      if (classified.kind === 'github-shorthand' && classified.selector.includes('@')) {
+        // `owner/repo@store` is not a git address form; fall through to the catalog.
+      } else {
+        return installPluginFromGit(host, classified, options);
+      }
+    }
+  }
   const catalog = await host.store.catalog();
   const item = host.store.resolve(catalog, kind, selector);
   if (isBuiltIn(item)) {
@@ -309,6 +528,88 @@ export async function removeSource(host: StoreCliHost, name: string, json?: bool
   return json ? JSON.stringify({ removed: source }, null, 2) : `Removed store "${source.id}". Packages installed from it stay installed.`;
 }
 
+/**
+ * The production git cloner for `alran plugin install <git-address>`. Runs `git` with an argv
+ * array only — the classified address is a single argument, never shell text — into a fresh
+ * temporary directory, reads the regular files (`.git` excluded), and removes the clone.
+ * A `#<ref>` becomes `--branch <ref>`; the address itself is never interpolated anywhere.
+ */
+export function createGitPluginCloner(
+  options: {
+    readonly gitBinary?: string;
+    readonly timeoutMs?: number;
+    readonly maxFiles?: number;
+    readonly maxFileBytes?: number;
+  } = {},
+): (classified: ClassifiedPluginSelector) => Promise<GitPluginClone> {
+  const git = options.gitBinary ?? 'git';
+  const timeoutMs = options.timeoutMs ?? 120_000;
+  const maxFiles = options.maxFiles ?? 16_384;
+  const maxFileBytes = options.maxFileBytes ?? 16 * 1024 * 1024;
+  return async (classified) => {
+    if (!classified.gitUrl) {
+      throw new StoreError('INSTALL_FAILED', `Not a git address: ${JSON.stringify(classified.selector)}`);
+    }
+    const { mkdtemp, readdir, readFile, rm, stat } = await import('node:fs/promises');
+    const { tmpdir } = await import('node:os');
+    const { execFile } = await import('node:child_process');
+    const run = (args: readonly string[], cwd?: string): Promise<string> =>
+      new Promise((resolvePromise, rejectPromise) => {
+        execFile(git, [...args], { cwd, timeout: timeoutMs, maxBuffer: 1024 * 1024 }, (error, stdout, stderr) => {
+          if (error) {
+            const tail = String(stderr ?? '').trim().split('\n').slice(-3).join(' ');
+            rejectPromise(new Error(tail ? `${error.message}: ${tail}` : error.message));
+            return;
+          }
+          resolvePromise(String(stdout));
+        });
+      });
+    const work = await mkdtemp(path.join(tmpdir(), 'alran-plugin-git-'));
+    try {
+      const target = path.join(work, 'repo');
+      const args = ['clone', '--depth', '1'];
+      if (classified.ref) args.push('--branch', classified.ref);
+      args.push('--', classified.gitUrl, target);
+      await run(args);
+      let commit: string | undefined;
+      try {
+        commit = (await run(['rev-parse', 'HEAD'], target)).trim() || undefined;
+      } catch {
+        commit = undefined;
+      }
+      const files: { path: string; content: Buffer }[] = [];
+      const walk = async (dir: string, prefix: string): Promise<void> => {
+        const entries = await readdir(dir, { withFileTypes: true });
+        for (const entry of entries) {
+          if (prefix === '' && entry.name === '.git') continue;
+          const rel = prefix ? `${prefix}/${entry.name}` : entry.name;
+          const full = path.join(dir, entry.name);
+          if (entry.isDirectory()) {
+            // eslint-disable-next-line no-await-in-loop
+            await walk(full, rel);
+          } else if (entry.isFile()) {
+            // eslint-disable-next-line no-await-in-loop
+            const info = await stat(full);
+            if (info.size > maxFileBytes) {
+              throw new StoreError('INSTALL_FAILED', `${classified.gitUrl}: ${rel} is larger than the ${maxFileBytes}-byte limit.`);
+            }
+            if (files.length >= maxFiles) {
+              throw new StoreError('INSTALL_FAILED', `${classified.gitUrl}: the repository holds more than ${maxFiles} files.`);
+            }
+            // eslint-disable-next-line no-await-in-loop
+            files.push({ path: rel, content: await readFile(full) });
+          }
+          // Symlinks and other special files are never followed into the install.
+        }
+      };
+      await walk(target, '');
+      return { files, ...(commit ? { commit } : {}) };
+    } finally {
+      await rm(work, { recursive: true, force: true }).catch(() => undefined);
+    }
+  };
+}
+
 /** A host for a command line: questions on the terminal, notes on standard error. */
 export function createTerminalHost(
   store: AlranStoreApplication,
@@ -317,9 +618,11 @@ export function createTerminalHost(
     readonly stderr: NodeJS.WriteStream;
     readonly stdout: NodeJS.WriteStream;
   } = { stdin: process.stdin, stderr: process.stderr, stdout: process.stdout },
+  options: { readonly clonePluginFromGit?: StoreCliHost['clonePluginFromGit'] } = {},
 ): StoreCliHost {
   return {
     store,
+    clonePluginFromGit: options.clonePluginFromGit ?? createGitPluginCloner(),
     width: streams.stdout.columns && streams.stdout.columns > 40 ? streams.stdout.columns : 100,
     notify: (text) => {
       streams.stderr.write(`${text}\n`);

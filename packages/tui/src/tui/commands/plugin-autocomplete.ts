@@ -1,7 +1,23 @@
 import type { AlranPluginRuntimeAccess } from '../../plugin/contract.js';
 import type { AutocompleteItem, AutocompleteProvider } from '../widgets/autocomplete.js';
+import { classifyPluginSelector, isGitPluginSelector } from '../../cli/plugin-git-address.js';
 import { truncateToWidth } from '../engine/public.js';
 import { sanitizeTerminalText } from '../rendering/terminal-text.js';
+
+/**
+ * The argument of `/plugin install …` (or `/plugin <address>`), when it classifies as a git
+ * address. The `/plugin` command handler lives outside this file
+ * (`tui/controller/product/feature-flow.ts`); it should route a git address returned here to
+ * the git install (`installPluginFromGit`) instead of treating it as a Store search query.
+ * Classification is pure, so this helper is safe to call on every keystroke.
+ */
+export function pluginGitAddressArgument(lines: readonly string[]): string | undefined {
+  const text = lines.join('\n').trim();
+  const match = /^\/(?:plugin|plugins)\s+(?:install\s+)?(\S+)\s*$/u.exec(text);
+  if (!match?.[1]) return undefined;
+  const classified = classifyPluginSelector(match[1]);
+  return isGitPluginSelector(classified) ? classified.gitUrl : undefined;
+}
 
 export interface PluginAutocompleteItem extends AutocompleteItem {
   readonly pluginId: string;

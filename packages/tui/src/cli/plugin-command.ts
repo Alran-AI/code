@@ -11,10 +11,12 @@ import { prepareTuiDataDir } from '../runtime/data-dir.js';
 import { createTuiRuntime, shutdownTuiRuntime } from '../runtime/lifecycle.js';
 import { AlranStoreApplication, type StoreItem } from '../store/application.js';
 import { StoreError } from '../store/contract.js';
+import { classifyPluginSelector, isGitPluginSelector, PluginSelectorUsageError } from './plugin-git-address.js';
 import {
   addSource,
   createTerminalHost,
   installItem,
+  installPluginFromGit,
   listSources,
   removeItem,
   removeSource,
@@ -68,6 +70,25 @@ export async function runAlranPluginCommand(
   options: RunAlranPluginCommandOptions,
 ): Promise<string> {
   const request = options.request;
+  // A git address installs from the repository itself, never from the catalog; an invalid
+  // selector is a usage error (exit code 2) before any Runtime or store is touched.
+  if (request.action === 'add') {
+    const classified = classifyPluginSelector(request.selector);
+    if (classified.kind === 'invalid') {
+      // Usage error: exit code 2, with the accepted forms in the message (no stack dump).
+      process.exitCode = 2;
+      throw new PluginSelectorUsageError(request.selector);
+    }
+    const isGitAddress =
+      isGitPluginSelector(classified) &&
+      !/@(?:official|local)$/u.test(classified.selector) &&
+      !(classified.kind === 'github-shorthand' && classified.selector.includes('@'));
+    if (isGitAddress && !request.marketplace) {
+      const dataDir = options.dataDir ?? (await prepareTuiDataDir());
+      const host = (options.createHost ?? defaultHost)({ dataDir });
+      return installPluginFromGit(host, classified, { yes: request.yes, json: request.json });
+    }
+  }
   if (needsNoRuntime(request)) {
     const dataDir = options.dataDir ?? (await prepareTuiDataDir());
     const host = (options.createHost ?? defaultHost)({ dataDir });
@@ -174,6 +195,17 @@ async function tryStore(
   request: Extract<AlranPluginCliRequest, { action: 'add' | 'remove' | 'enable' | 'disable' }>,
 ): Promise<string | undefined> {
   if (request.marketplace || /@(official|local)$/u.test(request.selector)) return undefined;
+  // A git address is not a catalog name: never resolve it against the Store here.
+  if (request.action === 'add') {
+    const classified = classifyPluginSelector(request.selector);
+    if (classified.kind === 'invalid') {
+      process.exitCode = 2;
+      throw new PluginSelectorUsageError(request.selector);
+    }
+    if (isGitPluginSelector(classified) && !(classified.kind === 'github-shorthand' && classified.selector.includes('@'))) {
+      return installPluginFromGit(host, classified, { yes: request.yes, json: request.json });
+    }
+  }
   // Removing and switching are about what is installed: they need no store and no network.
   const local = request.action === 'remove' || request.action === 'enable' || request.action === 'disable';
   const catalog = await host.store.catalog({ offline: local });
