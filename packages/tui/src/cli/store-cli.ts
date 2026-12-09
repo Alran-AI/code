@@ -1,7 +1,7 @@
 import path from 'node:path';
 
 import { isBuiltIn, type AlranStoreApplication, type StoreCatalog, type StoreItem } from '../store/application.js';
-import { computeContentDigest, sha256Hex } from '../store/archive.js';
+import { ARCHIVE_LIMITS, computeContentDigest, sha256Hex } from '../store/archive.js';
 import {
   StoreError,
   type PLUGIN_CATEGORIES,
@@ -18,7 +18,7 @@ import {
 } from '../store/format.js';
 import { inspectPluginFiles } from '../store/inspect.js';
 import type { StagedInstall } from '../store/installer.js';
-import { formatCopyAge, formatCopyDate, storeFailureKind } from '../store/status.js';
+import { formatBytes, formatCopyAge, formatCopyDate, storeFailureKind } from '../store/status.js';
 import {
   classifyPluginSelector,
   gitAddressHost,
@@ -26,6 +26,30 @@ import {
   PluginSelectorUsageError,
   type ClassifiedPluginSelector,
 } from './plugin-git-address.js';
+
+/**
+ * The most unpacked bytes a Plugin install may write. The catalog path already bounds a package
+ * at this same total in `readStoreArchive` (`ARCHIVE_LIMITS.totalBytes`); the git path cloned
+ * files with only a per-file cap and no total, so a repository could spend far more disk than
+ * the Plugin needs. One limit in both places: past it the install is refused before anything
+ * is written.
+ */
+export const PLUGIN_INSTALL_MAX_BYTES = ARCHIVE_LIMITS.totalBytes;
+
+/** The unpacked size of a set of package files: the sum of their byte lengths. */
+export function pluginUnpackedBytes(files: readonly { readonly content: Buffer }[]): number {
+  return files.reduce((sum, file) => sum + file.content.length, 0);
+}
+
+/** Throws when `bytes` exceeds the install limit. `name` is the package being installed. */
+export function assertPluginWithinInstallLimit(name: string, bytes: number): void {
+  if (bytes > PLUGIN_INSTALL_MAX_BYTES) {
+    throw new StoreError(
+      'INSTALL_FAILED',
+      `Plugin ${name} exceeds the ${formatBytes(PLUGIN_INSTALL_MAX_BYTES)} install limit (${bytes} bytes); refusing to install`,
+    );
+  }
+}
 
 /** Origins provisioned by an organization (bundled/official registry, or a store id marking one). */
 function isOrganizationProvisionedOrigin(origin: string): boolean {
@@ -222,6 +246,7 @@ async function commitStaged(
   item: StoreItem,
   yes: boolean | undefined,
 ): Promise<{ readonly item: StoreItem; readonly warnings: readonly string[]; readonly executes: readonly string[]; readonly updated: boolean }> {
+  assertPluginWithinInstallLimit(staged.entry.name, pluginUnpackedBytes(staged.files));
   const consent = await approve(host, staged, yes);
   const outcome = await host.store.commit(staged, { consent });
   return {
@@ -241,13 +266,13 @@ export function gitPluginSourceId(classified: ClassifiedPluginSelector): string 
   return `git-${host || 'repo'}`.slice(0, 40);
 }
 
-const GIT_PLUGIN_CATEGORIES: readonly string[] = [
+export const GIT_PLUGIN_CATEGORIES: readonly string[] = [
   'Office', 'Studio', 'Design & Sites', 'Code', 'Business', 'Sales', 'Productivity',
   'Science & Healthcare', 'Education', 'Other',
 ];
 
 /** Builds the Store entry for a cloned Plugin, mirroring what the store builder would write. */
-function gitPluginEntry(
+export function gitPluginEntry(
   files: readonly { readonly path: string; readonly content: Buffer }[],
   gitUrl: string,
 ): { readonly entry: StorePluginEntry; readonly contentDigest: string; readonly archiveSha256: string } {
@@ -276,6 +301,7 @@ function gitPluginEntry(
   };
   const name = text(manifest!.name, 'name');
   const version = text(manifest!.version, 'version');
+  assertPluginWithinInstallLimit(name, pluginUnpackedBytes(files));
   const inspection = inspectPluginFiles(files, { name, version });
   const contents: StorePluginContents = {
     skills: inspection.skills.map((skill) => ({ name: skill.name })),
@@ -302,7 +328,7 @@ function gitPluginEntry(
     ...(typeof manifest!.homepage === 'string' && manifest!.homepage ? { homepage: manifest!.homepage as string } : {}),
     exampleQueries: list(manifest!.exampleQueries, 'exampleQueries'),
     contents,
-    archive: { url: gitUrl, size: 0, archiveSha256, contentDigest },
+    archive: { url: gitUrl, size: pluginUnpackedBytes(files), archiveSha256, contentDigest },
   };
   return { entry, contentDigest, archiveSha256 };
 }
