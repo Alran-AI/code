@@ -486,13 +486,25 @@ function listFiles(directory, prefix = "") {
   return out;
 }
 
-export function validatePlugin(root) {
+export function validatePlugin(root, { strict = false } = {}) {
   failures.length = 0;
   notes.length = 0;
   if (!existsSync(root) || !statSync(root).isDirectory())
     throw new Error(`Not a directory: ${root}`);
   validatePackage(root);
-  for (const file of listFiles(root)) validatePortablePath(file, "package tree");
+  const files = listFiles(root);
+  for (const file of files) validatePortablePath(file, "package tree");
+  // Top-level bin/ files: claude.ai refuses plugins with bin/ entries.
+  // Warn by default; --strict promotes the warning to a failure. Nested
+  // bin/ (e.g. sub/bin/) and an empty top-level bin/ are not flagged.
+  const binFiles = files.filter((file) => file.startsWith("bin/")).sort();
+  if (binFiles.length > 0) {
+    const listed = binFiles.slice(0, 5);
+    const extra = binFiles.length - listed.length;
+    const detail = `package contains bin/ files (${binFiles.length}): ${listed.join(", ")}${extra > 0 ? ` …and ${extra} more` : ""}; claude.ai refuses plugins with bin/ entries`;
+    if (strict) fail("BIN_DIR_FILES", detail);
+    else notes.push(`BIN_DIR_FILES: ${detail}`);
+  }
   return { failures: [...failures], notes: [...notes] };
 }
 
@@ -551,10 +563,11 @@ export function validatePluginContract(repoRoot = REPO_ROOT) {
 }
 
 function main(argv) {
-  const target = argv[0] ?? process.cwd();
+  const strict = argv.includes("--strict");
+  const target = argv.find((arg) => arg !== "--strict") ?? process.cwd();
   let result;
   try {
-    result = validatePlugin(target);
+    result = validatePlugin(target, { strict });
   } catch (error) {
     console.error(`validate-plugin: ${error.message}`);
     return 2;
