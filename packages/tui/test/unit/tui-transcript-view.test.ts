@@ -2943,6 +2943,69 @@ describe('calm transcript format', () => {
     expect(detailed).not.toContain('Pasted prompt');
   });
 
+  // Regression: Claude Code "fixed a freeze when opening the transcript after
+  // tool output with very deeply nested JSON". The generic tool-evidence
+  // renderer pretty-prints JSON detail with JSON.stringify(…, 2); at depth
+  // 2_000 that builds an ~8 MB string with O(depth²) indentation (and past
+  // ~5_000 V8 throws RangeError). Rendering must instead collapse past the
+  // depth cap to a placeholder and return promptly.
+  function deepJson(depth: number, open: string, close: string): string {
+    let json = '1';
+    for (let level = 0; level < depth; level++) json = `${open}${json}${close}`;
+    return json;
+  }
+
+  function genericToolView(detail: string): TranscriptView {
+    return new TranscriptView(
+      () => [
+        createTranscriptCell({
+          id: 'deep-json-tool',
+          kind: 'tool',
+          status: 'succeeded',
+          title: 'deploy',
+          content: 'preview',
+          detail,
+          createdAtMs: 1,
+        }),
+      ],
+      { displayModes: { revision: 0, resolveMainDisplayMode: () => 'expanded' } },
+    );
+  }
+
+  it('collapses 2_000-deep object JSON tool detail instead of pretty-printing it', () => {
+    const rendered = stripVTControlCharacters(
+      genericToolView(deepJson(2_000, '{"a":', '}')).render(80).join('\n'),
+    );
+    expect(rendered).toContain('[deep]');
+    expect(rendered.length).toBeLessThan(100_000);
+  });
+
+  it('collapses 2_000-deep array JSON tool detail instead of pretty-printing it', () => {
+    const rendered = stripVTControlCharacters(
+      genericToolView(deepJson(2_000, '[', ']')).render(80).join('\n'),
+    );
+    expect(rendered).toContain('[deep]');
+    expect(rendered.length).toBeLessThan(100_000);
+  });
+
+  it('still pretty-prints 100-deep JSON with normal indentation', () => {
+    const rendered = stripVTControlCharacters(
+      genericToolView(deepJson(100, '{"a":', '}')).render(2_000).join('\n'),
+    );
+    expect(rendered).not.toContain('[deep]');
+    expect(rendered).toContain('"a": 1');
+    expect(rendered).toContain('"a": {');
+  });
+
+  it('leaves non-JSON tool detail untouched', () => {
+    const rendered = stripVTControlCharacters(
+      genericToolView('plain output line\nsecond line').render(80).join('\n'),
+    );
+    expect(rendered).toContain('plain output line');
+    expect(rendered).toContain('second line');
+    expect(rendered).not.toContain('[deep]');
+  });
+
   it('keeps a 12-line prompt unfolded', () => {
     const prompt = Array.from({ length: 12 }, (_, index) => `line ${index + 1}`).join('\n');
     const view = new TranscriptView(() => [
