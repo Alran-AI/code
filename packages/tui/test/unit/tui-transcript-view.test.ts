@@ -21,12 +21,73 @@ const previewDisplayModes = {
 };
 
 describe('TranscriptView', () => {
+  // Kind->∷ mapping (Claude Code marks warnings/errors/notices): the
+  // transcript has no 'notice' kind — its notice channel is the
+  // 'final-summary' cell that append(content) default-creates (e.g. /ci
+  // appendNotice), so warning/error/final-summary are marked; assistant,
+  // user and other cells are not.
+  it.each([
+    ['warning', 'succeeded', 'Careful now'],
+    ['error', 'failed', 'It broke'],
+    ['final-summary', 'succeeded', 'Heads up'],
+  ] as const)('marks %s lines with the ∷ prefix', (kind, status, content) => {
+    const view = new TranscriptView(() => [
+      createTranscriptCell({ id: `mark-${kind}`, kind, status, content, ephemeral: true, createdAtMs: 1 }),
+    ]);
+    const lines = view.render(80).map(stripVTControlCharacters);
+    const marked = lines.filter((line) => line.includes(content));
+    expect(marked).toHaveLength(1);
+    expect(marked[0]).toMatch(/^\s*∷ /u);
+    expect(marked[0]?.match(/∷/gu)).toHaveLength(1);
+  });
+
+  it('leaves assistant text unmarked', () => {
+    const view = new TranscriptView(() => [
+      createTranscriptCell({
+        id: 'plain-answer', kind: 'assistant', status: 'succeeded',
+        content: 'All good here', ephemeral: true, createdAtMs: 1,
+      }),
+    ]);
+    const rendered = stripVTControlCharacters(view.render(80).join('\n'));
+    expect(rendered).toContain('All good here');
+    expect(rendered).not.toContain('∷');
+  });
+
+  it('does not double-prefix an already marked warning', () => {
+    const view = new TranscriptView(() => [
+      createTranscriptCell({
+        id: 'pre-marked', kind: 'warning', status: 'succeeded',
+        content: '∷ Already marked', ephemeral: true, createdAtMs: 1,
+      }),
+    ]);
+    const lines = view.render(80).map(stripVTControlCharacters).filter((l) => l.includes('Already marked'));
+    expect(lines).toHaveLength(1);
+    expect(lines[0]?.match(/∷/gu)).toHaveLength(1);
+    expect(lines[0]).toMatch(/∷ ! Warning/);
+  });
+
+  it('prefixes only the first line of a multiline error', () => {
+    const view = new TranscriptView(() => [
+      createTranscriptCell({
+        id: 'multi-error', kind: 'error', status: 'failed',
+        content: 'first failure\nsecond detail', ephemeral: true, createdAtMs: 1,
+      }),
+    ]);
+    const lines = view
+      .render(80)
+      .map(stripVTControlCharacters)
+      .filter((l) => /first failure|second detail/.test(l));
+    expect(lines.length).toBeGreaterThanOrEqual(2);
+    expect(lines[0]).toMatch(/∷/);
+    expect(lines.slice(1).join('\n')).not.toContain('∷');
+  });
+
   it('renders Hook warning titles and multiline text without terminal controls', () => {
     const view = new TranscriptView(() => [createTranscriptCell({
       id: 'hook', kind: 'warning', status: 'succeeded', createdAtMs: 1,
       title: 'Hook · Stop\x1b]2;FORGED\x07', content: '报告已生成\nSafe\x1b]52;c;PRIVATE\x07',
     }), createTranscriptCell({ id: 'old-warning', kind: 'warning', content: 'Existing warning', createdAtMs: 2 })]);
-    const rendered = view.render(30).join('\n');
+    const rendered = view.render(40).join('\n');
     expect(stripVTControlCharacters(rendered)).toContain('Hook · Stop');
     expect(stripVTControlCharacters(rendered)).toContain('报告已生成');
     expect(stripVTControlCharacters(rendered)).toContain('Safe');
@@ -34,6 +95,39 @@ describe('TranscriptView', () => {
     expect(rendered).not.toContain('FORGED');
     expect(rendered).not.toContain('PRIVATE');
     expect(rendered).not.toContain('\x07');
+  });
+
+  it('marks warning, error and local notice lines with ∷ but leaves assistant and user text untouched', () => {
+    const view = new TranscriptView(() => [
+      createTranscriptCell({ id: 'w', kind: 'warning', status: 'succeeded', createdAtMs: 1, content: 'Careful now' }),
+      createTranscriptCell({ id: 'e', kind: 'error', status: 'failed', createdAtMs: 2, content: 'provider unavailable' }),
+      createTranscriptCell({ id: 'n', kind: 'final-summary', status: 'succeeded', createdAtMs: 3, content: 'Local notice', ephemeral: true }),
+      createTranscriptCell({ id: 'a', kind: 'assistant', status: 'succeeded', createdAtMs: 4, content: 'Assistant reply' }),
+      createTranscriptCell({ id: 'u', kind: 'user', status: 'succeeded', createdAtMs: 5, content: 'User prompt' }),
+    ]);
+    const lines = view.render(60).map((line) => stripVTControlCharacters(line).trimEnd()).filter(Boolean);
+    const byText = (text: string) => lines.find((line) => line.includes(text));
+    expect(byText('Careful now')?.trimStart().startsWith('∷')).toBe(true);
+    expect(byText('provider unavailable')?.trimStart().startsWith('∷')).toBe(true);
+    expect(byText('Local notice')?.trimStart().startsWith('∷')).toBe(true);
+    expect(byText('Assistant reply')?.includes('∷')).toBe(false);
+    expect(byText('User prompt')?.includes('∷')).toBe(false);
+    expect(lines.join('\n').match(/∷/gu)).toHaveLength(3);
+  });
+
+  it('prefixes only the first line of a multiline warning and never double-prefixes', () => {
+    const view = new TranscriptView(() => [
+      createTranscriptCell({ id: 'w-multi', kind: 'warning', status: 'succeeded', createdAtMs: 1, content: 'first line\nsecond line' }),
+      createTranscriptCell({ id: 'w-marked', kind: 'warning', status: 'succeeded', createdAtMs: 2, title: '∷ Already marked', content: 'Body text' }),
+      createTranscriptCell({ id: 'n-marked', kind: 'final-summary', status: 'succeeded', createdAtMs: 3, content: '∷ notice already', ephemeral: true }),
+    ]);
+    const lines = view.render(60).map((line) => stripVTControlCharacters(line)).filter((line) => line.trim());
+    const first = lines.find((line) => line.includes('first line'));
+    const second = lines.find((line) => line.includes('second line'));
+    expect(first?.trimStart().startsWith('∷')).toBe(true);
+    expect(second?.includes('∷')).toBe(false);
+    expect(lines.join('\n')).not.toContain('∷ ∷');
+    expect(lines.join('\n').match(/∷/gu)).toHaveLength(3);
   });
 
   // `thinking` is intentionally excluded: internal reasoning is never rendered as

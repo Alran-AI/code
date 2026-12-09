@@ -485,6 +485,17 @@ export class TuiTranscriptPanel implements TuiFeatureScreen, Component, Focusabl
 
   private renderBlock(cell: TranscriptCell, width: number, selected: boolean): string[] {
     const presentation = presentTranscriptCell(cell);
+    // Same ∷ marking as the main transcript (view.ts renderCell): warning,
+    // error and local-notice (ephemeral final-summary) blocks. Idempotent:
+    // a title already starting with the mark is not re-prefixed.
+    const attention =
+      cell.kind === 'warning' ||
+      cell.kind === 'error' ||
+      (cell.kind === 'final-summary' && cell.ephemeral === true)
+        ? presentation.title.trimStart().startsWith('∷')
+          ? ''
+          : '∷ '
+        : '';
     const marker = paintTone(presentation.marker, presentation.tone);
     const selector = selected ? chalk.bold.hex(colors.signal)('›') : ' ';
     const title = selected
@@ -493,7 +504,11 @@ export class TuiTranscriptPanel implements TuiFeatureScreen, Component, Focusabl
     const summary = presentation.summary
       ? `  ${chalk.hex(colors.muted)(presentation.summary)}`
       : '';
-    const heading = truncateToWidth(`${selector} ${marker} ${title}${summary}`, width, '…');
+    const heading = truncateToWidth(
+      `${attention}${selector} ${marker} ${title}${summary}`,
+      width,
+      '…',
+    );
     if (!this.isExpanded(cell.id)) return [heading];
     return [heading, ...this.renderDetail(cell, presentation, width)];
   }

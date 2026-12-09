@@ -48,6 +48,14 @@ const ASSISTANT_ANCHOR_MARKER = '●';
 const OSC133_ZONE_START = '\x1b]133;A\x07';
 const OSC133_ZONE_END = '\x1b]133;B\x07';
 const OSC133_ZONE_FINAL = '\x1b]133;C\x07';
+/**
+ * Claude Code marks warnings, errors and notices with a `∷` so they are easy
+ * to tell apart from the assistant's replies. Here those arrive as the
+ * `warning`, `error`, and local-notice (`final-summary`) transcript cells;
+ * assistant, user and other cells stay unmarked.
+ */
+const NOTICE_MARK = '∷';
+
 /** Width of the two-space indent rendered before every tool row. */
 const TOOL_ROW_CONNECTOR_WIDTH = 2;
 /** Below this the command is too clipped to identify, so keep the row uniform instead. */
@@ -1388,16 +1396,53 @@ function renderCell(
   }
 
   if (cell.kind === 'error') {
-    return [...new Text(chalk.hex(colors.error)(`× Error  ${cell.content}`), 2, 0).render(width)];
+    const body = stripNoticeMark(sanitizeTerminalText(cell.content));
+    return [...new Text(chalk.hex(colors.error)(`${NOTICE_MARK} × Error  ${body}`), 2, 0).render(width)];
   }
 
   if (cell.kind === 'warning') {
-    const title = sanitizeTerminalText(cell.title ?? 'Warning');
-    const content = sanitizeTerminalText(cell.content);
-    return [...new Text(chalk.hex(colors.warning)(`! ${title}  ${content}`), 2, 0).render(width)];
+    const title = stripNoticeMark(sanitizeTerminalText(cell.title ?? 'Warning'));
+    const body = stripNoticeMark(sanitizeTerminalText(cell.content));
+    return [...new Text(chalk.hex(colors.warning)(`${NOTICE_MARK} ! ${title}  ${body}`), 2, 0).render(width)];
+  }
+
+  if (cell.kind === 'final-summary') {
+    // Local notices (append's default kind) carry the mark too. Empty
+    // notices render nothing; marked ones keep a single ∷ (idempotent —
+    // a refresh across a re-render never stacks the mark).
+    if (!cell.content.trim()) return [...new Text(cell.content, 2, 0).render(width)];
+    const painted = chalk.hex(colors.success)(`${stripNoticeMark(sanitizeTerminalText(cell.content))}`);
+    return prefixNoticeLines([...new Text(painted, 2, 0).render(width)]);
   }
 
   return [...new Text(cell.content, 2, 0).render(width)];
+}
+
+/**
+ * Prepends `∷ ` to the first rendered line (the first line carrying visible
+ * text, since a leading blank row is not a notice line). Lines that already
+ * start with the mark are left untouched, so re-rendering never stacks it.
+ */
+function prefixNoticeLines(lines: readonly string[]): string[] {
+  const firstTextIndex = lines.findIndex((line) => stripAnsi(line).trim() !== '');
+  if (firstTextIndex === -1) return [...lines];
+  const first = lines[firstTextIndex] ?? '';
+  if (stripAnsi(first).trimStart().startsWith(NOTICE_MARK)) return [...lines];
+  return lines.map((line, index) => {
+    if (index !== firstTextIndex) return line;
+    const indent = line.match(/^\s*/u)?.[0] ?? '';
+    const rest = line.slice(indent.length);
+    return rest.startsWith(NOTICE_MARK) ? line : `${indent}${NOTICE_MARK} ${rest}`;
+  });
+}
+
+/**
+ * Removes one leading `∷` mark (plus following spaces) from the start of the
+ * value, so the render choke point can re-add exactly one mark and
+ * already-marked content never double-prefixes.
+ */
+function stripNoticeMark(value: string): string {
+  return value.replace(/^[ \t]*∷[ \t]*/u, '');
 }
 
 function anchorAssistantLines(lines: readonly string[], width: number): string[] {

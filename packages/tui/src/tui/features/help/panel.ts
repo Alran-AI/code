@@ -1,7 +1,9 @@
 import { panelLayout } from '../../widgets/panel-frame.js';
 import { decodePrintableKey, matchesKey } from '../../engine/public.js';
-import type { Component } from '../../rendering/component.js';
-import { truncateToWidth } from '../../rendering/text.js';
+import type { Component, Focusable } from '../../rendering/component.js';
+import { truncateToWidth, visibleWidth } from '../../rendering/text.js';
+import { sanitizeTerminalText } from '../../rendering/terminal-text.js';
+import { Input } from '../../widgets/input.js';
 import {
   formatTuiCommandUsage,
   isTuiCommandDiscoverable,
@@ -26,11 +28,25 @@ export interface TuiHelpPanelOptions {
   onCancel: () => void;
 }
 
-export class TuiHelpPanel implements Component {
+/** Case-insensitive substring match on command name and description. */
+export function filterHelpCommands<T extends Pick<TuiCommand, 'name' | 'description'>>(
+  commands: readonly T[],
+  query: string,
+): T[] {
+  const normalized = query.trim().toLocaleLowerCase();
+  if (!normalized) return [...commands];
+  return commands.filter((command) =>
+    `${command.name} ${command.description}`.toLocaleLowerCase().includes(normalized),
+  );
+}
+
+export class TuiHelpPanel implements Component, Focusable {
   readonly fullscreenViewport = true;
   readonly handlesViewportKeys = true;
   private readonly commands: readonly TuiCommand[];
   private readonly options: TuiHelpPanelOptions;
+  private readonly searchInput = new Input({ prompt: '' });
+  private searchActive = false;
   private scrollTop = 0;
   private viewportRows = 9;
 
@@ -41,16 +57,39 @@ export class TuiHelpPanel implements Component {
       .sort((left, right) => left.name.localeCompare(right.name));
   }
 
+  get focused(): boolean {
+    return this.searchInput.focused;
+  }
+
+  set focused(value: boolean) {
+    this.searchInput.focused = value && this.searchActive;
+  }
+
   handleInput(data: string): void {
-    const printable = decodePrintableKey(data) ?? data;
-    if (
-      matchesKey(data, 'escape') ||
-      matchesKey(data, 'enter') ||
-      matchesKey(data, 'ctrl+c') ||
-      printable === 'q' ||
-      printable === 'Q'
-    ) {
+    const query = this.searchInput.getValue();
+    if (matchesKey(data, 'ctrl+c')) {
       this.options.onCancel();
+      return;
+    }
+    if (matchesKey(data, 'escape')) {
+      // Mirror the session manager: Esc clears an active search first, then closes.
+      if (query) {
+        this.searchInput.setValue('');
+        this.searchActive = false;
+        this.searchInput.focused = false;
+        this.scrollTop = 0;
+      } else {
+        this.options.onCancel();
+      }
+      return;
+    }
+    if (matchesKey(data, 'enter')) {
+      if (this.searchActive) {
+        this.searchActive = false;
+        this.searchInput.focused = false;
+      } else {
+        this.options.onCancel();
+      }
       return;
     }
     if (matchesKey(data, 'up')) {
@@ -67,10 +106,44 @@ export class TuiHelpPanel implements Component {
     }
     if (matchesKey(data, 'pageDown')) {
       this.scrollTop += this.pageStep();
+      return;
+    }
+    if (this.searchActive) {
+      const previous = query;
+      this.searchInput.handleInput(data);
+      if (this.searchInput.getValue() !== previous) this.scrollTop = 0;
+      return;
+    }
+    const printable = decodePrintableKey(data) ?? data;
+    if (matchesKey(data, 'ctrl+f') || printable === '/') {
+      this.searchActive = true;
+      this.searchInput.focused = true;
+      return;
+    }
+    if (printable === 'q' || printable === 'Q') {
+      this.options.onCancel();
+      return;
+    }
+    // Any other printable key starts a search (mirrors always-focused pickers).
+    if (
+      printable &&
+      printable.length >= 1 &&
+      printable >= ' ' &&
+      !printable.startsWith('\x1b')
+    ) {
+      const previous = query;
+      this.searchInput.handleInput(data);
+      if (this.searchInput.getValue() !== previous) {
+        this.searchActive = true;
+        this.searchInput.focused = true;
+        this.scrollTop = 0;
+      }
     }
   }
 
-  invalidate(): void {}
+  invalidate(): void {
+    this.searchInput.invalidate();
+  }
 
   render(width: number): string[] {
     return this.renderViewport(width, this.currentMaxRows() ?? Infinity);
@@ -119,12 +192,43 @@ export class TuiHelpPanel implements Component {
         description: queueEnabled ? 'Send; while Alran works it sends next' : 'Send while idle',
       },
     ];
-    const commandLabelWidth = columnWidth(this.commands.map(formatTuiCommandUsage), width, 12);
+    const query = sanitizeTerminalText(this.searchInput.getValue().trim());
+    const filtering = query.length > 0;
+    const visibleCommands = filtering ? filterHelpCommands(this.commands, query) : this.commands;
+    const commandLabelWidth = columnWidth(
+      visibleCommands.map(formatTuiCommandUsage),
+      width,
+      12,
+    );
     const shortcutLabelWidth = columnWidth(
       shortcuts.map((shortcut) => shortcut.keys),
       width,
       8,
     );
+    const searchPrompt = chalk.hex(colors.muted)('Search: ');
+    const searchLine =
+      this.searchInput.render(Math.max(1, width - 2 - visibleWidth(searchPrompt)))[0] ?? '';
+
+    const commandRows = filtering
+      ? visibleCommands.length > 0
+        ? visibleCommands.map((command) => {
+            const usage = formatTuiCommandUsage(command);
+            return formatHelpRow(usage, command.description, commandLabelWidth, width, (value) =>
+              chalk.hex(colors.signal)(value),
+            );
+          })
+        : [
+            truncateToWidth(
+              `    ${chalk.hex(colors.muted)(`No commands match "${query}"`)}`,
+              width,
+            ),
+          ]
+      : this.commands.map((command) => {
+          const usage = formatTuiCommandUsage(command);
+          return formatHelpRow(usage, command.description, commandLabelWidth, width, (value) =>
+            chalk.hex(colors.signal)(value),
+          );
+        });
 
     return [
       `  ${chalk.bold.hex(colors.text)('Keyboard shortcuts')}`,
@@ -135,12 +239,10 @@ export class TuiHelpPanel implements Component {
       ),
       '',
       `  ${chalk.bold.hex(colors.text)('Slash commands')}`,
-      ...this.commands.map((command) => {
-        const usage = formatTuiCommandUsage(command);
-        return formatHelpRow(usage, command.description, commandLabelWidth, width, (value) =>
-          chalk.hex(colors.signal)(value),
-        );
-      }),
+      ...(filtering || this.searchActive
+        ? [`  ${searchPrompt}${searchLine}`]
+        : []),
+      ...commandRows,
     ];
   }
 
@@ -152,7 +254,11 @@ export class TuiHelpPanel implements Component {
       ? `showing ${String(position.first)}-${String(position.last)} of ${String(position.total)}`
       : '';
     const scroll = `↑↓ / ${formatTuiKeybinding('interaction.scroll-up', keybindings)} / ${formatTuiKeybinding('interaction.scroll-down', keybindings)} scroll`;
-    return renderTuiActionHint([range, scroll, close].filter(Boolean).join(' · '));
+    const searchHint =
+      !this.searchActive && this.searchInput.getValue().trim() === ''
+        ? 'type to search commands'
+        : '';
+    return renderTuiActionHint([range, scroll, searchHint, close].filter(Boolean).join(' · '));
   }
 
   private pageStep(): number {
