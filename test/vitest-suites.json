@@ -88,6 +88,7 @@
       "packages/config/test/ptc-turn.test.ts",
       "packages/config/test/request-media-config.test.ts",
       "packages/config/test/retry-config.test.ts",
+      "packages/config/test/subagents-config.test.ts",
       "packages/config/test/web-search-config.test.ts",
       "packages/link/test/unit/limits.test.ts",
       "packages/link/test/unit/loop-guard.test.ts",

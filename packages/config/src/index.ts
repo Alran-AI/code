@@ -64,6 +64,18 @@ export type {
   ConversationStopValueSource,
 } from './conversation-config.js';
 export {
+  SUBAGENT_CONFIG_BOUNDS,
+  SUBAGENT_CONFIG_DEFAULTS,
+  parseSubagentsConfig,
+  readSubagentsConfig,
+} from './subagents-config.js';
+export type {
+  SubagentsConfig,
+  SubagentsConfigRead,
+  SubagentsReadFailure,
+  SubagentsValueSource,
+} from './subagents-config.js';
+export {
   OTTILI_API_BASE_ENV,
   OTTILI_API_KEY_CONSOLE_ENV,
   OTTILI_API_KEY_ENV,

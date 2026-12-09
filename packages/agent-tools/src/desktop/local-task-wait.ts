@@ -42,8 +42,11 @@ export class LocalTaskWaitTool
       (task) =>
         `  <task task_id="${escapeXmlAttribute(task.task_id)}" status="${task.status}"${task.kind ? ` kind="${escapeXmlAttribute(task.kind)}"` : ''}${task.description ? ` description="${escapeXmlAttribute(task.description)}"` : ''}/>`,
     );
+    // The effective cap comes from the runtime (subagents.maxWaitMs, default
+    // 600000); report the actual number back so the text stays truthful when
+    // an operator raised or lowered it.
     const clampedHint = result.wait_ms_clamped
-      ? 'Your wait_ms exceeded 600000 ms and was capped at 600000 ms. '
+      ? `Your wait_ms exceeded the configured cap and was capped at ${result.effective_wait_ms} ms. `
       : '';
     const timeoutHint = result.timedOut
       ? 'The wait limit was reached; the tasks are still running and their completion will resume this conversation. '

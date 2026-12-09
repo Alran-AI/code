@@ -671,7 +671,7 @@ export type LocalTaskSpawnToolInput = Static<typeof LocalTaskSpawnSchema>;
 
 export const LOCAL_TASK_SPAWN_TOOL_DESCRIPTION = `Start several background child Agents in one call and return all task handles together.
 
-Use this for a fan-out of independent investigations or scoped implementations. Every entry becomes its own background task with its own child Session. At most eight child Agents run at once; entries beyond that stay queued with their own task id until a slot frees. The call returns immediately with all handles: report the start to the user and end your turn. When a child finishes, the owning conversation is resumed automatically with a <background-task-finished> notice, and you can then read the result with task_output.
+Use this for a fan-out of independent investigations or scoped implementations. Every entry becomes its own background task with its own child Session. Only a configured number of child Agents run at once (8 by default; see the 'subagents.maxConcurrent' config key); entries beyond that stay queued with their own task id until a slot frees. The call returns immediately with all handles: report the start to the user and end your turn. When a child finishes, the owning conversation is resumed automatically with a <background-task-finished> notice, and you can then read the result with task_output.
 
 Only call task_wait with the returned task_ids when you deliberately want to stay in this turn and wait for the group. Parallel writers must own disjoint files. Canonical Worker Agents cannot delegate.`;
 
@@ -686,7 +686,7 @@ const LOCAL_TASK_WAIT_TOOL_DESCRIPTION = `Park this turn until background tasks 
 
 The runtime wakes the owning conversation automatically when each task finishes. This tool is for the case where you have nothing useful to do in parallel and want to wait for a group of results in one place. It returns a status line per task; it never stops or cancels the work.
 
-Pass task_ids from task, task_spawn, task_query or a background Bash receipt. Omit task_ids to wait for every active task owned by this session. wait_ms is the maximum time to park; the runtime caps it at 600000 ms (10 minutes) and reports the cap. A timed-out wait is not an error: the completion notice will still resume this conversation later.`;
+Pass task_ids from task, task_spawn, task_query or a background Bash receipt. Omit task_ids to wait for every active task owned by this session. wait_ms is the maximum time to park; the runtime caps it (600000 ms by default; see the 'subagents.maxWaitMs' config key) and reports the effective cap. A timed-out wait is not an error: the completion notice will still resume this conversation later.`;
 
 export const LocalTaskWaitToolDef = {
   name: 'task_wait',
@@ -704,7 +704,7 @@ export const LocalTaskWaitToolDef = {
         Type.Integer({
           minimum: 0,
           description:
-            'Maximum milliseconds to park, default 30000. Values above 600000 are capped at 600000 ms without an error.',
+            'Maximum milliseconds to park, default 30000. Values above the configured cap (600000 ms by default) are capped at that cap without an error.',
         }),
       ),
     },
@@ -798,7 +798,7 @@ const LocalTaskOutputSchema = Type.Object({
     Type.Integer({
       minimum: 0,
       description:
-        'Maximum milliseconds to wait for output after the selected offset or for task completion. Optional non-negative integer; defaults to 0 (return immediately). Values above 30000 are accepted and capped at 30000 ms (30 seconds). Existing output or a terminal task status returns immediately.',
+        'Maximum milliseconds to wait for output after the selected offset or for task completion. Optional non-negative integer; defaults to 0 (return immediately). Values above the configured poll cap (30000 ms by default; see the subagents.maxOutputPollMs config key) are accepted and capped at that cap. Existing output or a terminal task status returns immediately.',
     }),
   ),
 });
@@ -808,7 +808,7 @@ export const LocalTaskOutputToolDef = {
   name: 'task_output',
   executionMode: 'parallel',
   description:
-    "Read output from a local background task. Completion automatically notifies and resumes the owning conversation; do not poll frequently while waiting. For an incremental read, pass the previous next_offset as offset, or consistently omit offset to use this session's automatic cursor. wait_ms waits up to 30000 ms; larger integer values are capped at 30000 ms without an error. Existing output or a terminal task status returns immediately, so wait_ms is not a minimum polling interval. Reading or reaching the wait limit does not stop the background task.",
+    "Read output from a local background task. Completion automatically notifies and resumes the owning conversation; do not poll frequently while waiting. For an incremental read, pass the previous next_offset as offset, or consistently omit offset to use this session's automatic cursor. wait_ms waits up to the configured poll cap (30000 ms by default); larger integer values are capped at that cap without an error. Existing output or a terminal task status returns immediately, so wait_ms is not a minimum polling interval. Reading or reaching the wait limit does not stop the background task.",
   schema: LocalTaskOutputSchema,
 } as const satisfies ToolDefinition;
 

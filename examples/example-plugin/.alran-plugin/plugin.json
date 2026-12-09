@@ -1,0 +1,16 @@
+{
+  "$schema": "urn:alran:plugin:manifest:v1",
+  "schemaVersion": 1,
+  "name": "example-plugin",
+  "version": "1.0.0",
+  "description": "Example plugin contributing a read-only review subagent.",
+  "author": "Alran",
+  "icon": "icon.png",
+  "darkIcon": "icon.png",
+  "category": "Code",
+  "exampleQueries": ["Review this change for correctness"],
+  "apps": [],
+  "mcpServers": [],
+  "skills": ["skills/review/SKILL.md"],
+  "agents": ["agents/reviewer.md"]
+}
