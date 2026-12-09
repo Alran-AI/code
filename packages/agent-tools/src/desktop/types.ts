@@ -113,6 +113,18 @@ export interface LocalRuntimeToolContext extends ToolExecutionContext {
    */
   readonly pluginAgents?: LocalPluginAgentRoster;
   /** Parent-turn Plugin Hook generation inherited by a user-visible child Agent. */
+  /**
+   * Host seam for `skill` with `background: true`: starts the skill as a
+   * background task and returns a handle consumable via `task_output`.
+   * Optional — absent means background skill requests fail gracefully in the
+   * tool (no inline fallback). Wiring: the host that assembles
+   * `LocalRuntimeToolContext` per turn sets this from its `LocalTaskAdapter`
+   * (e.g. `taskAdapter.startBackground(ctx, {agent_name, prompt: <skill content>})`).
+   */
+  readonly spawnBackgroundSkill?: (
+    input: LocalSkillBackgroundSpawnInput,
+    signal?: AbortSignal,
+  ) => Promise<LocalSkillBackgroundSpawnResult>;
   readonly pluginSubagentLifecycle?: {
     start(
       input: {
@@ -150,6 +162,31 @@ export interface LocalSkillReader {
     signal?: AbortSignal,
   ): Promise<LocalSkillContent | undefined>;
 }
+
+/** Input handed to the host background-skill spawn port (`LocalRuntimeToolContext.spawnBackgroundSkill`). */
+export interface LocalSkillBackgroundSpawnInput {
+  /** Exact skill name requested by the model (catalog name, plugin prefix preserved). */
+  readonly name: string;
+  /** Turn agent name from the tool context, when present. */
+  readonly agentName?: string;
+  /**
+   * Skill content resolved by the host port itself. The tool deliberately does
+   * not inline-read the skill for a background start; the port resolves the
+   * instructions when it builds the background task prompt.
+   */
+  readonly prompt?: string;
+}
+
+/**
+ * Host spawn outcome. `not_found` means the named skill does not exist (the
+ * tool surfaces `found: false` and spawns nothing); `failed` carries a
+ * user-actionable `errorMessage`; `started` carries the task handle. A port
+ * that throws is treated by the tool as `failed` with the thrown message.
+ */
+export type LocalSkillBackgroundSpawnResult =
+  | { status: 'started'; taskId: string }
+  | { status: 'not_found' }
+  | { status: 'failed'; errorMessage: string };
 
 /**
  * Browser-specific session receipt. Other Skills continue to use the existing

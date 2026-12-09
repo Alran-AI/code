@@ -283,6 +283,12 @@ export const LocalSkillToolDef = {
       description:
         'Exact skill name from the catalog or user, without a leading slash; preserve any plugin prefix.',
     }),
+    background: Type.Optional(
+      Type.Boolean({
+        description:
+          'Optional; defaults to false (load the skill inline and return its full content). True starts the skill in a background task and returns a task id immediately; read its result with task_output.',
+      }),
+    ),
   }),
 } as const satisfies ToolDefinition;
 export type LocalSkillToolInput = Static<typeof LocalSkillToolDef.schema>;

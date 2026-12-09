@@ -1,7 +1,11 @@
 import { bindTool, type ToolImpl, type ToolResult } from '@alran/agent-core/tools';
 
 import { LocalSkillToolDef, type LocalSkillToolInput } from './builtin-defs.js';
-import type { LocalRuntimeToolContext, LocalSkillReader } from './types.js';
+import type {
+  LocalRuntimeToolContext,
+  LocalSkillBackgroundSpawnResult,
+  LocalSkillReader,
+} from './types.js';
 
 @bindTool(LocalSkillToolDef)
 export class LocalSkillTool implements ToolImpl<
@@ -17,6 +21,9 @@ export class LocalSkillTool implements ToolImpl<
   ): Promise<ToolResult> {
     if (signal?.aborted) throw new Error('Operation aborted');
     const name = (typeof input.name === 'string' && input.name.trim()) || 'unknown-skill';
+    if (input.background === true) {
+      return this.executeBackground(ctx, name, signal);
+    }
     const skill = await this.reader.readSkill(name, ctx.agentName, signal);
     if (signal?.aborted) throw new Error('Operation aborted');
     if (!skill) {
@@ -25,7 +32,14 @@ export class LocalSkillTool implements ToolImpl<
         tool_name: LocalSkillToolDef.name,
         text,
         content: [{ type: 'text', text }],
-        details: { kind: 'skill', skill: name, found: false, readable: false, owner: 'desktop' },
+        details: {
+          kind: 'skill',
+          skill: name,
+          found: false,
+          readable: false,
+          owner: 'desktop',
+          background: false,
+        },
       };
     }
     ctx.loadedSkills?.add(name);
@@ -40,8 +54,113 @@ export class LocalSkillTool implements ToolImpl<
         found: true,
         readable: true,
         owner: 'desktop',
+        background: false,
         source: skill.sourceKind,
         location: skill.location,
+      },
+    };
+  }
+
+  private async executeBackground(
+    ctx: LocalRuntimeToolContext,
+    name: string,
+    signal?: AbortSignal,
+  ): Promise<ToolResult> {
+    const spawn = ctx.spawnBackgroundSkill;
+    if (!spawn) {
+      const spawnError =
+        'Background skill execution is not available in this runtime (no spawnBackgroundSkill port configured).';
+      const text = `Failed to start skill ${name} in background: ${spawnError}`;
+      return {
+        tool_name: LocalSkillToolDef.name,
+        text,
+        content: [{ type: 'text', text }],
+        details: {
+          kind: 'skill',
+          skill: name,
+          found: true,
+          readable: false,
+          owner: 'desktop',
+          background: true,
+          spawnError,
+        },
+      };
+    }
+
+    let started: LocalSkillBackgroundSpawnResult;
+    try {
+      started = await spawn({ name, agentName: ctx.agentName }, signal);
+    } catch (error) {
+      if (signal?.aborted) throw new Error('Operation aborted');
+      const spawnError = error instanceof Error ? error.message : String(error);
+      const text = `Failed to start skill ${name} in background: ${spawnError}`;
+      return {
+        tool_name: LocalSkillToolDef.name,
+        text,
+        content: [{ type: 'text', text }],
+        details: {
+          kind: 'skill',
+          skill: name,
+          found: true,
+          readable: false,
+          owner: 'desktop',
+          background: true,
+          spawnError,
+        },
+      };
+    }
+    if (signal?.aborted) throw new Error('Operation aborted');
+
+    if (started.status === 'not_found') {
+      const text = `Local skill not found: ${name}`;
+      return {
+        tool_name: LocalSkillToolDef.name,
+        text,
+        content: [{ type: 'text', text }],
+        details: {
+          kind: 'skill',
+          skill: name,
+          found: false,
+          readable: false,
+          owner: 'desktop',
+          background: true,
+        },
+      };
+    }
+    if (started.status !== 'started' || !started.taskId) {
+      const spawnError =
+        started.status === 'failed' && started.errorMessage
+          ? started.errorMessage
+          : 'Background skill task failed to start';
+      const text = `Failed to start skill ${name} in background: ${spawnError}`;
+      return {
+        tool_name: LocalSkillToolDef.name,
+        text,
+        content: [{ type: 'text', text }],
+        details: {
+          kind: 'skill',
+          skill: name,
+          found: true,
+          readable: false,
+          owner: 'desktop',
+          background: true,
+          spawnError,
+        },
+      };
+    }
+
+    ctx.loadedSkills?.add(name);
+    const text = `Skill ${name} started in background (task ${started.taskId}). Use task_output to read its result.`;
+    return {
+      tool_name: LocalSkillToolDef.name,
+      text,
+      content: [{ type: 'text', text }],
+      details: {
+        kind: 'skill',
+        skill: name,
+        found: true,
+        background: true,
+        taskId: started.taskId,
       },
     };
   }
