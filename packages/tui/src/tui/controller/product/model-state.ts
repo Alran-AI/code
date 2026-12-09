@@ -43,6 +43,51 @@ export function filterPickerModels(models: readonly TuiPickerModel[]): TuiPicker
   });
 }
 
+/**
+ * Search threshold for the `/model` picker: the one-line search field only
+ * appears — and typing only filters — when the shown list has more than
+ * this many models, mirroring upstream Claude Code. At or below it the
+ * picker renders and behaves exactly as it did before the search box.
+ */
+export const MODEL_SEARCH_THRESHOLD = 25;
+
+/** Whether the `/model` picker offers search for a shown list of `count` models. */
+export function modelSearchEnabled(count: number): boolean {
+  return count > MODEL_SEARCH_THRESHOLD;
+}
+
+/**
+ * Case-insensitive substring filter over the models already shown in the
+ * picker (i.e. after {@link filterPickerModels} retired filtering), matching
+ * the display name and the model id. An empty query returns the shown list
+ * unchanged, so the retired-but-in-use model stays visible (with its
+ * suffix) while idle; once a query is active, matches only are shown — the
+ * in-use model appears only if it matches. This is the upstream semantic:
+ * search applies over the shown list.
+ */
+export function filterModelsByQuery<T extends Pick<TuiModel, 'modelId' | 'displayName'>>(
+  models: readonly T[],
+  query: string,
+): T[] {
+  const normalized = query.trim().toLocaleLowerCase();
+  if (!normalized) return [...models];
+  return models.filter((model) =>
+    `${model.displayName ?? model.modelId} ${model.modelId}`.toLocaleLowerCase().includes(normalized),
+  );
+}
+
+/**
+ * The picker composition: retired filtering first, then the search query
+ * over what remains. Models without a `retired` flag pass through
+ * {@link filterPickerModels} untouched, then match {@link filterModelsByQuery}.
+ */
+export function filterPickerModelsByQuery(
+  models: readonly TuiPickerModel[],
+  query: string,
+): TuiPickerModel[] {
+  return filterModelsByQuery(filterPickerModels(models), query);
+}
+
 export type TuiModelSelectionResult =
   | { readonly status: 'selected'; readonly model: TuiModel }
   | { readonly status: 'rejected' | 'stale' | 'superseded' };
