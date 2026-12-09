@@ -88,7 +88,11 @@ export interface TuiExecInput {
   maxSteps?: number;
   outputSchema?: Readonly<Record<string, unknown>>;
   outputLastMessagePath?: string;
-  reviewRequest?: { readonly scope: "local_changes" };
+  reviewRequest?: {
+    readonly scope: "local_changes";
+    readonly guidanceBlock?: string;
+    readonly guidanceSources?: readonly string[];
+  };
   diagnosticsDir?: string;
 }
 
@@ -369,7 +373,11 @@ export async function runTuiExec(
           error: projected.error,
         };
       } else {
-        reviewResult = projected.result;
+        reviewResult =
+          input.reviewRequest.guidanceSources?.length &&
+          !projected.result.guidanceSources?.length
+            ? { ...projected.result, guidanceSources: input.reviewRequest.guidanceSources }
+            : projected.result;
       }
     }
     originalAnswer = outcome.answer;

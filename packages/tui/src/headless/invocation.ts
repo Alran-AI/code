@@ -18,6 +18,7 @@ import {
   type SystemPromptOverrides,
 } from '../cli/system-prompt-options.js';
 import type { TuiExecFormat } from './output.js';
+import { loadReviewGuidance } from '../review/review-guidance.js';
 import type { AlranContextMode } from '@alran/protocol/local';
 
 export type TuiInputFormat = 'text' | 'json';
@@ -72,7 +73,13 @@ export interface ResolvedTuiExecInvocation {
   format: TuiExecFormat;
   outputSchema?: Readonly<Record<string, unknown>>;
   outputLastMessagePath?: string;
-  reviewRequest?: { readonly scope: 'local_changes' };
+  reviewRequest?: {
+    readonly scope: 'local_changes';
+    /** REVIEW.md guidance block; forwarded to the runtime prompt when supported. */
+    readonly guidanceBlock?: string;
+    /** Repo-relative REVIEW.md paths applied to this review. */
+    readonly guidanceSources?: readonly string[];
+  };
   diagnosticsDir?: string;
   systemPromptOverrides?: SystemPromptOverrides;
   /** Link display name for this run (--link-name); overrides config. */
@@ -263,6 +270,9 @@ async function resolveTuiExecReviewInvocation(
     options.outputLastMessage === undefined
       ? undefined
       : await resolveOutputPath(options.outputLastMessage, workspaceDir);
+  throwIfAborted(signal);
+  const guidance = await loadReviewGuidance(workspaceDir).catch(() => undefined);
+  throwIfAborted(signal);
   return {
     prompt: 'Please review my uncommitted changes.',
     workspaceDir,
@@ -276,7 +286,15 @@ async function resolveTuiExecReviewInvocation(
     ...(maxSteps === undefined ? {} : { maxSteps }),
     format,
     ...(outputLastMessagePath === undefined ? {} : { outputLastMessagePath }),
-    reviewRequest: { scope: 'local_changes' },
+    reviewRequest: {
+      scope: 'local_changes',
+      ...(guidance && guidance.sources.length > 0
+        ? {
+            guidanceBlock: guidance.block,
+            guidanceSources: guidance.sources.map((source) => source.path),
+          }
+        : {}),
+    },
     ...(systemPromptOverrides ? { systemPromptOverrides } : {}),
   };
 }

@@ -68,6 +68,7 @@ import {
   type TuiSubmissionSnapshot,
 } from '../../features/composer/submission.js';
 import { rebuildSessionMutationTransport } from '../../features/session-mutation/transport.js';
+import { loadReviewGuidance } from '../../../review/review-guidance.js';
 import { toTuiTranscriptAttachments } from '../../features/composer/attachments.js';
 import { resolveTuiRuntimeFailure } from '../runtime/runtime-error-presentation.js';
 import type {
@@ -1203,6 +1204,7 @@ export class TuiCommandFlow {
       },
       review: async () => {
         const sessionId = this.options.controller.snapshot().session?.sessionId;
+        const guidance = await loadReviewGuidance(this.options.workspaceDir).catch(() => undefined);
         return this.submit(
           '/review',
           {
@@ -1218,7 +1220,9 @@ export class TuiCommandFlow {
           },
           {
             forceMessage: true,
-            transportContent: TUI_REVIEW_PROMPT,
+            transportContent: guidance?.block
+              ? `${TUI_REVIEW_PROMPT}\n\n${guidance.block}`
+              : TUI_REVIEW_PROMPT,
             reviewRequest: { scope: 'local_changes' },
           },
         );

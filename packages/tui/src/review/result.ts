@@ -28,6 +28,11 @@ export interface ReviewResultV1 {
   readonly summary: string;
   readonly findings: readonly TuiReviewFinding[];
   readonly mode?: TuiReviewMode;
+  /**
+   * Repo-relative REVIEW.md paths whose guidance was applied to this review
+   * (see review-guidance.ts). Optional for backward compatibility.
+   */
+  readonly guidanceSources?: readonly string[];
 }
 
 interface XmlNode {
@@ -125,7 +130,12 @@ export function isReviewResultV1(value: unknown): value is ReviewResultV1 {
     !value.summary.trim() ||
     !Array.isArray(value.findings) ||
     !value.findings.every(isTuiReviewFinding) ||
-    (value.mode !== undefined && value.mode !== 'inline' && value.mode !== 'subagent')
+    (value.mode !== undefined && value.mode !== 'inline' && value.mode !== 'subagent') ||
+    (value.guidanceSources !== undefined &&
+      (!Array.isArray(value.guidanceSources) ||
+        !value.guidanceSources.every(
+          (source) => typeof source === 'string' && SAFE_RELATIVE_PATH_RE.test(source),
+        )))
   ) {
     return false;
   }
@@ -133,7 +143,11 @@ export function isReviewResultV1(value: unknown): value is ReviewResultV1 {
 }
 
 export function renderReviewResultText(result: ReviewResultV1): string {
-  if (result.verdict === 'pass') return sanitizeTerminalText(result.summary);
+  const guidanceNote = result.guidanceSources?.length
+    ? `\n\nFollowed REVIEW.md guidance from: ${result.guidanceSources.join(', ')}`
+    : '';
+  if (result.verdict === 'pass')
+    return sanitizeTerminalText(result.summary) + sanitizeTerminalText(guidanceNote);
   return [
     sanitizeTerminalText(result.summary),
     ...result.findings.flatMap((finding) => [
@@ -142,6 +156,7 @@ export function renderReviewResultText(result: ReviewResultV1): string {
       sanitizeTerminalText(formatFindingLocation(finding)),
       sanitizeTerminalText(finding.content),
     ]),
+    ...(guidanceNote ? ['', sanitizeTerminalText(guidanceNote.trim())] : []),
   ].join('\n');
 }
 
