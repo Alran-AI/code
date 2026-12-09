@@ -80,6 +80,11 @@ import { TuiSessionForkFlow } from '../session-fork-flow.js';
 import { hyperlink } from '../../engine/public.js';
 import { sanitizeTerminalText } from '../../rendering/terminal-text.js';
 import { ALRAN_CODE_VERSION } from '../../../build-info.js';
+import {
+  appendFrontmatterTooLargeStatusSection,
+  appendFrontmatterTooLargeStatusWarnings,
+  readStatusSkillDiagnostics,
+} from './status-diagnostics.js';
 
 const OFFICIAL_MODEL_LOGIN_HINT = 'Sign in with /login to use official Alran models.';
 const SESSION_MANAGER_PAGE_SIZE = 50;
@@ -1188,9 +1193,18 @@ export class TuiFeatureFlow {
           }),
         });
         const account = await accountRequest;
+        const skillDiagnostics = await readStatusSkillDiagnostics(
+          this.options.runtime,
+        );
         return {
-          content: formatTuiAccountStatus(account, presentation),
-          inspection: createTuiAccountStatusInspection(account, presentation),
+          content: appendFrontmatterTooLargeStatusSection(
+            formatTuiAccountStatus(account, presentation),
+            skillDiagnostics,
+          ),
+          inspection: appendFrontmatterTooLargeStatusWarnings(
+            createTuiAccountStatusInspection(account, presentation),
+            skillDiagnostics,
+          ),
         };
       },
       { summary: "Couldn't load account status.", nextStep: 'Retry /status.' },
