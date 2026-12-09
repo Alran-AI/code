@@ -1,4 +1,10 @@
-import { constants as fsConstants, promises as fs, readdirSync, statSync } from 'node:fs';
+import {
+  constants as fsConstants,
+  promises as fs,
+  lstatSync,
+  readdirSync,
+  statSync,
+} from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 
@@ -580,13 +586,98 @@ function allowsDirectorySymlinkOutsideRoot(root: SkillSourceRoot): boolean {
   );
 }
 
+/**
+ * Directory names never descended into while walking a `.git/skills`
+ * subtree (see `discoverSkillEntryDirs`). First-level children of a root
+ * keep their historical behavior — including a `node_modules` directory
+ * that itself contains a `SKILL.md` — because the first-level walk has
+ * never excluded anything.
+ */
+const GIT_SKILLS_EXCLUDED_NAMES = new Set(['node_modules']);
+
+/**
+ * Discover the directories under a skill root that may contain a
+ * `SKILL.md`. Historically this was exactly the first level of the root.
+ *
+ * Claude Code parity: skills can live under a `.git` directory (plugin and
+ * worktree layouts place them at `<root>/.git/skills/<name>/SKILL.md`), so
+ * the `.git/skills` subtree is walked as well — `<root>/.git/skills` is a
+ * container whose children are skills, and a child without its own
+ * `SKILL.md` may be one category level holding skills. Only that subtree
+ * is descended into; other `.git` internals (`hooks/`, `objects/`, ...)
+ * are never enumerated, so discovery stays bounded by the configured
+ * roots plus directories reachable through them. A directory that
+ * contains a `SKILL.md` is a leaf: the walk never continues into it.
+ *
+ * The same walk backs both scanning (`listSkillFiles`) and watch-target
+ * selection (`listWatchableSkillDirs`), so a skill under `.git` is watched
+ * exactly when it is loadable.
+ */
+function discoverSkillEntryDirs(rootPath: string): string[] {
+  const dirs: string[] = [];
+  const seen = new Set<string>();
+  const push = (dir: string): void => {
+    if (!seen.has(dir)) {
+      seen.add(dir);
+      dirs.push(dir);
+    }
+  };
+  const readChildren = (dir: string) => {
+    try {
+      return readdirSync(dir, { withFileTypes: true });
+    } catch {
+      return [];
+    }
+  };
+  const hasSkillFile = (dir: string): boolean => {
+    try {
+      return statSync(path.join(dir, 'SKILL.md')).isFile();
+    } catch {
+      return false;
+    }
+  };
+
+  for (const child of readChildren(rootPath)) {
+    if (!child.isDirectory() && !child.isSymbolicLink()) continue;
+    const entryDir = path.join(rootPath, child.name);
+    push(entryDir);
+    if (child.name !== '.git') continue;
+
+    // `.git/skills` container: its children are skill directories, except
+    // that a child without a SKILL.md is treated as one category level.
+    const containerDir = path.join(entryDir, 'skills');
+    const visitCategory = (dir: string): void => {
+      for (const grandchild of readChildren(dir)) {
+        if (!grandchild.isDirectory() && !grandchild.isSymbolicLink()) continue;
+        if (GIT_SKILLS_EXCLUDED_NAMES.has(grandchild.name)) continue;
+        push(path.join(dir, grandchild.name));
+      }
+    };
+    for (const skillChild of readChildren(containerDir)) {
+      if (!skillChild.isDirectory() && !skillChild.isSymbolicLink()) continue;
+      if (GIT_SKILLS_EXCLUDED_NAMES.has(skillChild.name)) continue;
+      const skillDir = path.join(containerDir, skillChild.name);
+      push(skillDir);
+      if (!hasSkillFile(skillDir)) visitCategory(skillDir);
+    }
+    // Watch/scan the container itself so skills created under it after
+    // startup are picked up (a SKILL.md placed directly in the container
+    // loads as a skill named "skills", matching first-level behavior).
+    try {
+      if (statSync(containerDir).isDirectory()) push(containerDir);
+    } catch {
+      // No `.git/skills` subtree in this root; nothing more to discover.
+    }
+  }
+  return dirs.sort();
+}
+
 async function listSkillFiles(
   root: CanonicalRoot,
   diagnostics: SkillDiagnostic[],
 ): Promise<SkillFileCandidate[]> {
-  let children;
   try {
-    children = await fs.readdir(root.canonicalPath, { withFileTypes: true });
+    await fs.readdir(root.canonicalPath, { withFileTypes: true });
   } catch (error) {
     diagnostics.push({
       level: 'warning',
@@ -598,13 +689,12 @@ async function listSkillFiles(
   }
 
   const files: SkillFileCandidate[] = [];
-  for (const child of children) {
-    if (!child.isDirectory() && !child.isSymbolicLink()) continue;
-
-    const entryDir = path.join(root.canonicalPath, child.name);
+  for (const entryDir of discoverSkillEntryDirs(root.canonicalPath)) {
     let contentDir = entryDir;
     let allowOutsideRoot = false;
-    if (child.isSymbolicLink()) {
+    const childStat = await fs.lstat(entryDir).catch(() => undefined);
+    if (!childStat) continue;
+    if (childStat.isSymbolicLink()) {
       try {
         if (!(await fs.stat(entryDir)).isDirectory()) {
           diagnostics.push({
@@ -922,19 +1012,23 @@ function sameSkillFileStat(expected: SkillFileStat, actual: SkillFileStat): bool
 function listWatchableSkillDirs(root: SkillSourceRoot): string[] {
   const { rootPath } = root;
   try {
-    return readdirSync(rootPath, { withFileTypes: true })
-      .filter((child) => {
-        if (child.isDirectory()) return true;
-        if (!child.isSymbolicLink() || !allowsDirectorySymlinkOutsideRoot(root)) return false;
-        try {
-          // Watch linked directories even before they contain a SKILL.md.
-          return statSync(path.join(rootPath, child.name)).isDirectory();
-        } catch {
-          return false;
-        }
-      })
-      .map((child) => path.join(rootPath, child.name))
-      .sort();
+    // Same walk as scanning, so every loadable skill directory — including
+    // skills under `<root>/.git/skills` — gets a non-recursive watcher.
+    // `directory-watcher.ts` watches one directory at a time on every
+    // platform (no recursive `fs.watch`), so including the `.git/skills`
+    // container and its children here is what makes edits under `.git`
+    // reload live.
+    return discoverSkillEntryDirs(rootPath).filter((entryDir) => {
+      try {
+        const entryStat = lstatSync(entryDir);
+        if (entryStat.isDirectory()) return true;
+        if (!entryStat.isSymbolicLink() || !allowsDirectorySymlinkOutsideRoot(root)) return false;
+        // Watch linked directories even before they contain a SKILL.md.
+        return statSync(entryDir).isDirectory();
+      } catch {
+        return false;
+      }
+    });
   } catch {
     return [];
   }
