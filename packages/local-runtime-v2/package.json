@@ -121,7 +121,7 @@
     "@types/proper-lockfile": "^4",
     "dependency-cruiser": "18.9.0",
     "jscpd": "^5.4.3",
-    "knip": "^6.50.0",
+    "knip": "^6.51.0",
     "typescript": "^5",
     "vitest": "^2"
   },
