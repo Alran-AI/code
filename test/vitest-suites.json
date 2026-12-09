@@ -395,6 +395,7 @@
       "packages/tui/test/unit/tui/features/ci/ci-wizard.test.ts",
       "packages/tui/test/unit/tui/features/composer/attachments.test.ts",
       "packages/tui/test/unit/tui/features/composer/prompt-suggestion.test.ts",
+      "packages/tui/test/unit/tui/features/help/help-panel.test.ts",
       "packages/tui/test/unit/tui/features/interaction/plan-path.test.ts",
       "packages/tui/test/unit/tui/features/mascot/mascot.test.ts",
       "packages/tui/test/unit/tui/features/settings/hotkeys-picker.test.ts",
