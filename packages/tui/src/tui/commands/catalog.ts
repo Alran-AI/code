@@ -401,6 +401,19 @@ const COMMAND_SOURCES: readonly TuiCommandSource[] = [
     ]),
   },
   {
+    name: 'output-style',
+    description: 'Choose the answer style appended to the system prompt',
+    category: 'Application',
+    // Kept for scripts and habit; a preference, not a primary verb.
+    discoverability: 'search-only',
+    argumentHint: '[default | concise | explanatory | <style text>]',
+    getArgumentCompletions: argumentCompleter([
+      ['default', 'No style instruction added'],
+      ['concise', 'Brief and direct answers'],
+      ['explanatory', 'Teach as you go, explain trade-offs'],
+    ]),
+  },
+  {
     name: 'statusline',
     description: 'Choose, reorder, and preview status line items',
     category: 'Application',

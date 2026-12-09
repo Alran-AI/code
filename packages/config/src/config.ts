@@ -36,6 +36,7 @@ import {
   type PermissionConfig,
 } from "./permission-config.js";
 import { parseAutoApproveConfig } from "./auto-approve-config.js";
+import { parseOutputStyle } from "./output-style-config.js";
 import type { AutoApproveConfig } from "@alran/auto-approve";
 
 import type { SkillEvolveConfig } from "./skill-evolve-config.js";
@@ -1081,6 +1082,12 @@ export interface Config {
   attribution: AttributionConfig;
   /** Post-turn next-user-prompt suggestion — see `PromptSuggestionConfig`. */
   promptSuggestion: PromptSuggestionConfig;
+  /**
+   * User-chosen output style appended to the system prompt (`default`,
+   * `concise`, `explanatory`, or custom text ≤500 chars) — see
+   * `./output-style-config.ts`. `default` adds no prompt text.
+   */
+  outputStyle: string;
   /** CLI feature flags. */
   cli: CliConfig;
   /** Browser provider options; activation is owned by V2 Plugin/config policy. */
@@ -1881,6 +1888,8 @@ const DEFAULTS: Omit<
   promptSuggestion: {
     // Unset: the effective default is resolved with the remote policy.
   },
+  // No prompt addition until the user picks a style. See `./output-style-config.ts`.
+  outputStyle: "default",
   cli: {
     spawn: {
       enabled: false,
@@ -2026,7 +2035,7 @@ const KNOWN_SETTINGS_KEYS: ReadonlySet<string> = new Set([
   "conversation", "cuBackend", "custom_provider", "defaultLightModel", "defaultModel",
   "defaultModelContextWindow", "defaultModelThinking", "defaultModelVariant", "devPort",
   "goal", "link", "lockedEffortLevel", "logLevel", "logRetentionDays", "mcpToolSearch",
-  "memory", "nexus", "notifications", "opencode", "permission", "permissionMode",
+  "memory", "nexus", "notifications", "opencode", "outputStyle", "permission", "permissionMode",
   "promptConfig", "promptSuggestion", "provider", "rateLimit", "requestMedia", "retry",
   "review", "runawayGuard", "sandbox", "sessionRotate", "sessionTitle", "skillEvolve",
   "skills", "skipWindowsHardSafetyChecks", "sseErrorPush", "telemetry",
@@ -2364,6 +2373,7 @@ export function resolveConfigFromRaw(
     sessionTitle: parseSessionTitleConfig(raw),
     attribution: parseAttributionConfig(raw),
     promptSuggestion: parsePromptSuggestionConfig(raw),
+    outputStyle: parseOutputStyle(raw.outputStyle),
     cli: parseCliConfig(raw),
     browser: parseBrowserConfig(raw.browser),
     tui: parseTuiConfig(raw),

@@ -35,6 +35,16 @@ export {
 } from './prompt-suggestion-config.js';
 export type { PromptSuggestionRemotePolicy } from './prompt-suggestion-config.js';
 export {
+  CONCISE_OUTPUT_STYLE_PROMPT,
+  EXPLANATORY_OUTPUT_STYLE_PROMPT,
+  OUTPUT_STYLE_BUILTINS,
+  OUTPUT_STYLE_MAX_LENGTH,
+  normalizeOutputStyle,
+  outputStylePromptAddition,
+  parseOutputStyle,
+} from './output-style-config.js';
+export type { OutputStyleBuiltin, OutputStyleNormalization } from './output-style-config.js';
+export {
   BRAND,
   DEFAULT_PORT,
   getConfig,

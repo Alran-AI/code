@@ -81,6 +81,11 @@ import type { TuiAttachment, TuiTransportAttachment } from '../../../types/invoc
 import { sessionMutationText } from '../../features/session-mutation/copy.js';
 import { parseTuiBashInput } from '../../commands/bash-input.js';
 import type { TuiBashFlow } from './bash-flow.js';
+import {
+  applyOutputStyle,
+  outputStyleUsageHint,
+  TuiOutputStyleTooLongError,
+} from './output-style-flow.js';
 
 export interface TuiCommandFlowOptions {
   readonly bashFlow?: TuiBashFlow;
@@ -115,6 +120,14 @@ export interface TuiCommandFlowOptions {
   readonly promptSuggestionSetting?: {
     read(): Promise<boolean | undefined>;
     write(enabled: boolean): Promise<boolean | undefined>;
+  };
+  /**
+   * User-chosen output style appended to the system prompt; absent, or
+   * resolving undefined, when the Runtime cannot read or persist it.
+   */
+  readonly outputStyleSetting?: {
+    read(): Promise<string | undefined>;
+    write(style: string): Promise<string | undefined>;
   };
   /**
    * Programmatic Tool Calling switch (`beta.ptc`, shared with Desktop); absent,
@@ -1406,6 +1419,43 @@ export class TuiCommandFlow {
             ? 'Next-message suggestions on · shown after each turn · /suggestions off to stop'
             : 'Next-message suggestions off · /suggestions on to resume',
         );
+        this.options.onChanged();
+      },
+      'output-style': async ({ args }) => {
+        const setting = this.options.outputStyleSetting;
+        const reportUnavailable = () =>
+          this.options.append('Output style is unavailable in this host.', 'warning');
+        if (!setting) {
+          reportUnavailable();
+          return;
+        }
+        let hint: string;
+        try {
+          hint = (await applyOutputStyle(setting, args)).hint;
+        } catch (error) {
+          if (error instanceof TuiOutputStyleTooLongError) {
+            this.options.append(
+              `Output style unchanged: custom styles are limited to ${error.maxLength} characters. ${outputStyleUsageHint()}`,
+              'warning',
+            );
+            return 'retained';
+          }
+          if (error instanceof Error && error.message === 'unavailable') {
+            reportUnavailable();
+            return;
+          }
+          this.options.append(
+            formatTuiActionFailure(error, {
+              summary: args.trim()
+                ? "Couldn't save the output style."
+                : "Couldn't read the output style.",
+              nextStep: 'Check config.yaml syntax and permissions, then retry.',
+            }),
+            'error',
+          );
+          return 'retained';
+        }
+        this.options.setHint(hint);
         this.options.onChanged();
       },
       login: () => {
