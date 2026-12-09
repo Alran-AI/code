@@ -1023,6 +1023,12 @@ export interface Config {
   lockedEffortLevel?: LockedEffortLevel;
   /** Non-fatal diagnostic when lockedEffortLevel is present but invalid (empty/non-string); the lock is then ignored. */
   lockedEffortLevelWarnings: readonly string[];
+  /**
+   * Non-fatal diagnostics for unknown keys / invalid typed values in the
+   * settings object (see validateManagedSettings). Warnings never block
+   * startup; resolution proceeds exactly as before.
+   */
+  managedSettingsWarnings: readonly ManagedSettingsWarning[];
   defaultModelContextWindow?: number;
   /** Optional lightweight model for auxiliary tasks (title gen, etc.). Falls back to defaultModel. Format: "providerID/modelID" */
   defaultLightModel?: string;
@@ -1931,6 +1937,7 @@ const DEFAULTS: Omit<
   link: { ...LINK_CONFIG_DEFAULTS },
   linkWarnings: [],
   lockedEffortLevelWarnings: [],
+  managedSettingsWarnings: [],
 };
 
 function ensureConfigFile(): void {
@@ -1993,6 +2000,92 @@ function readConfigFile(configPath = getConfigPath()): Record<string, unknown> {
 }
 
 let _cached: Config | null = null;
+
+// ── Managed settings validation (upstream Claude Code parity) ────
+//
+// config.ts loads a single settings object (config.yaml); there is no
+// separate managed/org layer, so this validates that topmost settings
+// object. Unknown keys and invalid values for known typed keys used to be
+// silently ignored (a mistyped `permissionMode` just fell back to the
+// default). They now surface as non-fatal warnings alongside the existing
+// *Warnings diagnostics on Config. Warnings never throw and never block
+// startup; existing hard errors stay hard.
+
+export interface ManagedSettingsWarning {
+  readonly key: string;
+  readonly reason: string;
+}
+
+// Top-level keys resolveConfigFromRaw and its sub-parsers actually read
+// (raw.<key> across config.ts and the config parser modules). Anything else
+// would have been ignored without a trace.
+const KNOWN_SETTINGS_KEYS: ReadonlySet<string> = new Set([
+  "agentRuntime", "agents", "agentStop", "alran_api", "alranModelContextLimits",
+  "alranModelSource", "askUser", "asr", "attribution", "autoApprove", "autoUpdate",
+  "autoUpdateChannel", "beta", "browser", "cli", "contentReview", "contextManagement",
+  "conversation", "cuBackend", "custom_provider", "defaultLightModel", "defaultModel",
+  "defaultModelContextWindow", "defaultModelThinking", "defaultModelVariant", "devPort",
+  "goal", "link", "lockedEffortLevel", "logLevel", "logRetentionDays", "mcpToolSearch",
+  "memory", "nexus", "notifications", "opencode", "permission", "permissionMode",
+  "promptConfig", "promptSuggestion", "provider", "rateLimit", "requestMedia", "retry",
+  "review", "runawayGuard", "sandbox", "sessionRotate", "sessionTitle", "skillEvolve",
+  "skills", "skipWindowsHardSafetyChecks", "sseErrorPush", "telemetry",
+  "toolResultCompaction", "tui", "webSearch", "worktreeRefreshBeforeCreate",
+]);
+
+// Accepted values mirror the loader: `permissionMode` falls back unless the
+// value is one of these (config.ts), `cuBackend`/`autoUpdateChannel` likewise
+// (cu-backend.ts, resolveConfigFromRaw). No `forceLoginMethod` key exists in
+// Alran settings, so it is covered by the unknown-key warning instead.
+const SETTINGS_ENUMS: Readonly<Record<string, readonly string[]>> = {
+  permissionMode: ["default", "bypassPermissions", "auto", "off"],
+  cuBackend: ["native", "mcp"],
+  autoUpdateChannel: ["latest", "stable"],
+  alranModelSource: ["token_plan", "alran_api_key"],
+};
+
+/**
+ * Pure validation of a settings object: one warning per unknown key and per
+ * invalid value for a known typed key. Never throws; non-object settings
+ * yield no warnings.
+ */
+export function validateManagedSettings(
+  settings: unknown,
+): { readonly warnings: readonly ManagedSettingsWarning[] } {
+  if (settings == null || typeof settings !== "object" || Array.isArray(settings)) {
+    return { warnings: [] };
+  }
+  const record = settings as Record<string, unknown>;
+  const warnings: ManagedSettingsWarning[] = [];
+  for (const key of Object.keys(record)) {
+    if (!KNOWN_SETTINGS_KEYS.has(key)) {
+      warnings.push({
+        key,
+        reason: `Unknown settings key "${key}"; it is ignored. Check for a mistyped key name.`,
+      });
+    }
+  }
+  const locked = parseLockedEffortLevel(record.lockedEffortLevel);
+  for (const reason of locked.warnings) {
+    warnings.push({ key: "lockedEffortLevel", reason });
+  }
+  for (const [key, accepted] of Object.entries(SETTINGS_ENUMS)) {
+    const value = record[key];
+    if (value !== undefined && !(typeof value === "string" && accepted.includes(value))) {
+      warnings.push({
+        key,
+        reason: `Invalid value for "${key}": expected one of ${accepted.join(", ")}; ignoring it.`,
+      });
+    }
+  }
+  if (record.logLevel !== undefined && typeof record.logLevel !== "string") {
+    warnings.push({
+      key: "logLevel",
+      reason: 'Invalid value for "logLevel": expected a string; ignoring it.',
+    });
+  }
+  return { warnings };
+}
 
 function parseNotificationsConfig(
   raw: unknown,
@@ -2174,6 +2267,7 @@ export function resolveConfigFromRaw(
     // replaced above — it is not model-bound user state.
     lockedEffortLevel: lockedEffort.lockedEffortLevel,
     lockedEffortLevelWarnings: lockedEffort.warnings,
+    managedSettingsWarnings: validateManagedSettings(raw).warnings,
     defaultModelContextWindow:
       !availableDefault.replaced &&
       Number.isSafeInteger(raw.defaultModelContextWindow) &&

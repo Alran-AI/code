@@ -27,6 +27,15 @@ import {
   type ClassifiedPluginSelector,
 } from './plugin-git-address.js';
 
+/** Origins provisioned by an organization (bundled/official registry, or a store id marking one). */
+function isOrganizationProvisionedOrigin(origin: string): boolean {
+  return origin === 'official' || origin === 'bundled' || /managed|org|enterprise/iu.test(origin);
+}
+
+function failureReason(error: unknown): string {
+  return error instanceof Error ? error.message : String(error);
+}
+
 /** What the store commands need from their surroundings; tests supply their own. */
 export interface StoreCliHost {
   readonly store: AlranStoreApplication;
@@ -326,7 +335,8 @@ export async function installPluginFromGit(
   try {
     cloned = await clone(classified);
   } catch (error) {
-    const detail = error instanceof Error ? error.message : String(error);
+    const detail = failureReason(error);
+    host.notify(`warning: Could not install Plugin from ${classified.gitUrl}: ${detail}`);
     throw new StoreError('INSTALL_FAILED', `Could not install a Plugin from ${classified.gitUrl}: ${detail}`, { cause: error });
   }
   host.notify('cloned; inspecting the Plugin …');
@@ -414,7 +424,18 @@ export async function installItem(
       ? JSON.stringify({ ...toCliItem(item), changed: false }, null, 2)
       : `${WORD[kind]} ${itemSelector(item)} is already installed (${item.installedVersion ?? item.version ?? 'unknown version'}).`;
   }
-  const result = await installOne(host, item, options.yes);
+  let result: Awaited<ReturnType<typeof installOne>>;
+  try {
+    result = await installOne(host, item, options.yes);
+  } catch (error) {
+    // An organization-provisioned Plugin that cannot be installed must not fail
+    // silently: warn naming the Plugin and the reason, then re-throw untouched
+    // (exit code and error are unchanged).
+    if (kind === 'plugin' && isOrganizationProvisionedOrigin(item.origin)) {
+      host.notify(`warning: Could not install Plugin ${item.name}@${item.origin}: ${failureReason(error)}`);
+    }
+    throw error;
+  }
   const after = host.store.resolve(await host.store.catalog(), kind, `${item.name}@${item.origin}`);
   if (options.json) {
     return JSON.stringify({ ...toCliItem(after), changed: true, executes: result.executes, warnings: result.warnings }, null, 2);
