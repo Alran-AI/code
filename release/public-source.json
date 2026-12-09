@@ -2793,6 +2793,7 @@
     "packages/oauth-core/test/platform-oauth.test.ts",
     "packages/oauth-core/test/unit/commit-external-login.test.ts",
     "packages/oauth-core/test/unit/refresh-owner.test.ts",
+    "packages/oauth-core/test/unit/token-refresh-half-life.test.ts",
     "packages/oauth-core/test/unit/watch.test.ts",
     "packages/oauth-lease-protocol/README.md",
     "packages/oauth-lease-protocol/package.json",
