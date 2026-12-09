@@ -149,7 +149,20 @@ export async function updateLocalModelSelection(
     (typeof input.thinking.effort !== 'string' || !input.thinking.effort.trim())
   )
     throw new LocalModelProviderConfigValidationError('Invalid default effort');
-  return withLockedConfig(async (raw) => {
+  return withLockedConfig(async (raw, currentConfig) => {
+    // Managed effort lock: never persist a conflicting effort. Equal-to-lock
+    // is allowed (idempotent re-selection); undefined (clear) is allowed only
+    // when it does not hide a conflict — a clear would silently drop the
+    // user's stored choice the lock overrides anyway, but persisting *any*
+    // effort different from the lock is rejected so the file can never
+    // contradict the managed setting.
+    const lockedEffortLevel = currentConfig.lockedEffortLevel?.trim();
+    const requestedEffort = input.thinking?.effort?.trim();
+    if (lockedEffortLevel && requestedEffort && requestedEffort !== lockedEffortLevel) {
+      throw new LocalModelProviderConfigValidationError(
+        `lockedEffortLevel "${lockedEffortLevel}" is managed and overrides the requested effort "${requestedEffort}"; refusing to persist a conflicting default effort`,
+      );
+    }
     raw.defaultModel = modelKey;
     if (input.contextLimit === undefined) delete raw.defaultModelContextWindow;
     else raw.defaultModelContextWindow = input.contextLimit;

@@ -50,6 +50,7 @@ import {
   type AgentRuntimeConfig,
 } from "./agent-runtime-config.js";
 import { resolveDataDir } from "./data-dir.js";
+import { parseLockedEffortLevel, type LockedEffortLevel } from "./locked-effort.js";
 import type { ProviderAuthMode } from "./provider-auth-mode.js";
 import { parseAgentsConfig, type AgentsConfig } from "./agent-capabilities.js";
 import {
@@ -1012,6 +1013,16 @@ export interface Config {
   /** Persisted variant for the default model, such as a reasoning effort. */
   defaultModelVariant?: string;
   defaultModelThinking?: { effort?: string };
+  /**
+   * Managed effort lock (upstream Claude Code `lockedEffortLevel`). When set
+   * (non-empty after trim) it overrides defaultModelThinking, per-model
+   * defaultEffort, and any runtime user selection — see resolveEffectiveEffort
+   * in locked-effort.ts. Parsed from the top level of config.yaml, the only
+   * settings layer this loader has; absent/invalid means no lock.
+   */
+  lockedEffortLevel?: LockedEffortLevel;
+  /** Non-fatal diagnostic when lockedEffortLevel is present but invalid (empty/non-string); the lock is then ignored. */
+  lockedEffortLevelWarnings: readonly string[];
   defaultModelContextWindow?: number;
   /** Optional lightweight model for auxiliary tasks (title gen, etc.). Falls back to defaultModel. Format: "providerID/modelID" */
   defaultLightModel?: string;
@@ -1919,6 +1930,7 @@ const DEFAULTS: Omit<
   webSearchWarnings: [],
   link: { ...LINK_CONFIG_DEFAULTS },
   linkWarnings: [],
+  lockedEffortLevelWarnings: [],
 };
 
 function ensureConfigFile(): void {
@@ -2132,6 +2144,7 @@ export function resolveConfigFromRaw(
     raw.alranModelContextLimits,
   );
   const beta = parseBetaConfig(raw);
+  const lockedEffort = parseLockedEffortLevel(raw.lockedEffortLevel);
 
   return {
     logLevel:
@@ -2157,6 +2170,10 @@ export function resolveConfigFromRaw(
         "string"
         ? { effort: (raw.defaultModelThinking as { effort: string }).effort }
         : undefined,
+    // Managed lock: deliberately NOT cleared when the default model was
+    // replaced above — it is not model-bound user state.
+    lockedEffortLevel: lockedEffort.lockedEffortLevel,
+    lockedEffortLevelWarnings: lockedEffort.warnings,
     defaultModelContextWindow:
       !availableDefault.replaced &&
       Number.isSafeInteger(raw.defaultModelContextWindow) &&
