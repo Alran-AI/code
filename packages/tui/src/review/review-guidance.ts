@@ -1,12 +1,31 @@
-import { execFile } from 'node:child_process';
-import { readFile, realpath, stat } from 'node:fs/promises';
+import { execFile, spawn } from 'node:child_process';
+import { open, realpath, stat } from 'node:fs/promises';
 import { dirname, isAbsolute, relative, resolve, sep } from 'node:path';
 import { promisify } from 'node:util';
 
 const execFileAsync = promisify(execFile);
 
-/** Files larger than this are skipped, mirroring upstream's 150KB rule cap. */
-export const REVIEW_MD_MAX_BYTES = 150_000;
+/**
+ * Maximum bytes of a REVIEW.md included in review guidance. Files larger
+ * than this are truncated to this bound (with a continuation marker), never
+ * skipped and never read unbounded — the upstream fix for 2.1.337
+ * ("Fixed `/code-review` skipping some REVIEW.md rules: past 150,000 bytes,
+ * in folders with brackets or parentheses in their name, and sometimes in
+ * every folder of a large repository").
+ */
+export const REVIEW_MD_READ_LIMIT_BYTES = 150_000;
+
+/** @deprecated Renamed to {@link REVIEW_MD_READ_LIMIT_BYTES}; kept as an alias. */
+export const REVIEW_MD_MAX_BYTES = REVIEW_MD_READ_LIMIT_BYTES;
+
+/** Appended when a REVIEW.md file is truncated at the read limit. */
+const REVIEW_MD_TRUNCATED_MARKER = '\n…[truncated]\n';
+
+/** Upper bound on `git show` output retained for a REVIEW.md read. */
+const REVIEW_MD_GIT_MAX_BUFFER_BYTES = REVIEW_MD_READ_LIMIT_BYTES * 4 + 1024 * 1024;
+
+/** Upper bound on stdout retained from file-listing git commands (64 MiB). */
+const GIT_FILE_LIST_MAX_BUFFER_BYTES = 64 * 1024 * 1024;
 
 export type ReviewGuidanceOrigin = 'default-branch' | 'folder';
 
@@ -47,8 +66,10 @@ export interface LoadReviewGuidanceOptions {
  *   The default-branch root source takes precedence over a working-tree root
  *   file (same repo-relative path `REVIEW.md`).
  *
- * Files over {@link REVIEW_MD_MAX_BYTES}, unreadable files, and files whose
- * real path escapes the repository (symlinks) are skipped.
+ * Files over {@link REVIEW_MD_READ_LIMIT_BYTES} are included truncated to
+ * that bound (with a continuation marker) instead of being skipped.
+ * Unreadable files and files whose real path escapes the repository
+ * (symlinks) are skipped.
  */
 export async function loadReviewGuidance(
   workspaceDir: string,
@@ -69,7 +90,7 @@ export async function loadReviewGuidance(
     const defaultBranch = await resolveDefaultBranch(workspaceDir);
     if (defaultBranch) {
       const content = await gitShowFile(workspaceDir, `${defaultBranch}:REVIEW.md`);
-      const text = acceptableText(content);
+      const text = boundedText(content);
       if (text !== undefined) add({ path: 'REVIEW.md', origin: 'default-branch', content: text });
     }
 
@@ -138,12 +159,6 @@ async function discoverChangedFiles(
   defaultBranch: string | undefined,
 ): Promise<string[]> {
   const files = new Set<string>();
-  const addLines = (output: string | undefined) => {
-    for (const line of (output ?? '').split('\n')) {
-      const trimmed = line.trim();
-      if (trimmed) files.add(trimmed);
-    }
-  };
   const addNul = (output: string | undefined) => {
     for (const entry of (output ?? '').split('\0')) {
       const trimmed = entry.trim();
@@ -151,28 +166,46 @@ async function discoverChangedFiles(
     }
   };
   // Working-tree changes vs HEAD (covers staged + unstaged tracked).
-  addLines(await gitText(workspaceDir, ['diff', '--name-only', 'HEAD', '--']));
+  // `-z` output is NUL-separated with raw (unquoted) paths, so folder names
+  // with spaces, brackets or parentheses survive enumeration literally.
+  addNul(await gitText(workspaceDir, ['diff', '--name-only', '-z', 'HEAD', '--']));
   addNul(await gitText(workspaceDir, ['ls-files', '--others', '--exclude-standard', '-z']));
   // Committed changes on this branch vs the default branch.
   if (defaultBranch) {
     const base = (await gitText(workspaceDir, ['merge-base', defaultBranch, 'HEAD']))?.trim();
-    if (base) addLines(await gitText(workspaceDir, ['diff', '--name-only', base, 'HEAD', '--']));
+    if (base) addNul(await gitText(workspaceDir, ['diff', '--name-only', '-z', base, 'HEAD', '--']));
   }
   return [...files];
 }
 
+/**
+ * Read a REVIEW.md from the working tree, bounded at
+ * {@link REVIEW_MD_READ_LIMIT_BYTES}. Oversized files are truncated (with a
+ * marker) rather than skipped. Path components are joined with `path.resolve`
+ * segments, never globbed, so folder names containing `[`, `]`, `(`, `)` or
+ * other pattern characters are handled literally.
+ */
 async function readRepoFile(repoRoot: string, relDir: string): Promise<string | undefined> {
   const relPath = relDir === '.' ? 'REVIEW.md' : `${relDir.split(sep).join('/')}/REVIEW.md`;
   const absolute = resolve(repoRoot, ...relPath.split('/'));
   if (!isInside(repoRoot, absolute)) return undefined;
+  let handle: Awaited<ReturnType<typeof open>> | undefined;
   try {
     const info = await stat(absolute);
-    if (!info.isFile() || info.size > REVIEW_MD_MAX_BYTES) return undefined;
+    if (!info.isFile()) return undefined;
     const real = await realpath(absolute);
     if (!isInside(repoRoot, real)) return undefined;
-    return acceptableText(await readFile(real));
+    // Read at most limit+1 bytes: the extra byte proves a truncation is
+    // needed without ever loading an unbounded file into memory.
+    handle = await open(real, 'r');
+    const buffer = Buffer.alloc(REVIEW_MD_READ_LIMIT_BYTES + 1);
+    const { bytesRead } = await handle.read(buffer, 0, buffer.length, 0);
+    const limited = buffer.subarray(0, bytesRead);
+    return boundedText(limited, limited.length > REVIEW_MD_READ_LIMIT_BYTES);
   } catch {
     return undefined;
+  } finally {
+    await handle?.close().catch(() => undefined);
   }
 }
 
@@ -181,12 +214,43 @@ async function gitShowFile(workspaceDir: string, ref: string): Promise<Buffer | 
     const { stdout } = await execFileAsync('git', ['show', ref], {
       cwd: workspaceDir,
       encoding: 'buffer',
-      maxBuffer: REVIEW_MD_MAX_BYTES * 4,
+      maxBuffer: REVIEW_MD_GIT_MAX_BUFFER_BYTES,
     });
     return stdout as unknown as Buffer;
   } catch {
-    return undefined;
+    // A default-branch REVIEW.md larger than the retained buffer fails with
+    // ERR_CHILD_PROCESS_STDIO_MAXBUFFER; fall back to a streamed bounded read
+    // so oversized files are truncated, not skipped.
+    return gitShowBounded(workspaceDir, ref);
   }
+}
+
+/** Stream `git show <ref>` retaining at most limit+1 bytes of stdout. */
+function gitShowBounded(workspaceDir: string, ref: string): Promise<Buffer | undefined> {
+  return new Promise((resolvePromise) => {
+    const child = spawn('git', ['show', ref], { cwd: workspaceDir });
+    const chunks: Buffer[] = [];
+    let retained = 0;
+    let overflow = false;
+    child.stdout.on('data', (chunk: Buffer) => {
+      if (retained >= REVIEW_MD_READ_LIMIT_BYTES + 1) {
+        overflow = true;
+        return;
+      }
+      const keep = Math.min(chunk.length, REVIEW_MD_READ_LIMIT_BYTES + 1 - retained);
+      chunks.push(chunk.subarray(0, keep));
+      retained += keep;
+      if (keep < chunk.length) overflow = true;
+    });
+    child.stdout.on('error', () => resolvePromise(undefined));
+    child.on('error', () => resolvePromise(undefined));
+    child.on('close', (code) => {
+      if (code !== 0) return resolvePromise(undefined);
+      const buffer = Buffer.concat(chunks);
+      // The extra retained byte (or any overflow) proves truncation.
+      resolvePromise(overflow || buffer.length > REVIEW_MD_READ_LIMIT_BYTES ? buffer : buffer);
+    });
+  });
 }
 
 async function gitText(workspaceDir: string, args: readonly string[]): Promise<string | undefined> {
@@ -194,7 +258,7 @@ async function gitText(workspaceDir: string, args: readonly string[]): Promise<s
     const { stdout } = await execFileAsync('git', [...args], {
       cwd: workspaceDir,
       encoding: 'utf8',
-      maxBuffer: 16 * 1024 * 1024,
+      maxBuffer: GIT_FILE_LIST_MAX_BUFFER_BYTES,
     });
     return stdout;
   } catch {
@@ -202,12 +266,19 @@ async function gitText(workspaceDir: string, args: readonly string[]): Promise<s
   }
 }
 
-/** Decode as UTF-8 text; reject oversized or binary-looking content. */
-function acceptableText(content: Buffer | undefined): string | undefined {
-  if (!content || content.length > REVIEW_MD_MAX_BYTES) return undefined;
-  if (content.includes(0)) return undefined;
-  const text = content.toString('utf8');
-  return text.trim() ? text : undefined;
+/**
+ * Decode as UTF-8 text, truncating to {@link REVIEW_MD_READ_LIMIT_BYTES}
+ * (with a continuation marker) when oversized. Binary-looking content
+ * (NUL bytes) and blank content are rejected.
+ */
+function boundedText(content: Buffer | undefined, truncated = false): string | undefined {
+  if (!content || content.length === 0) return undefined;
+  const isTruncated = truncated || content.length > REVIEW_MD_READ_LIMIT_BYTES;
+  const slice = isTruncated ? content.subarray(0, REVIEW_MD_READ_LIMIT_BYTES) : content;
+  if (slice.includes(0)) return undefined;
+  const text = slice.toString('utf8');
+  if (!text.trim()) return undefined;
+  return isTruncated ? `${text}${REVIEW_MD_TRUNCATED_MARKER}` : text;
 }
 
 function repoRelative(repoRoot: string, file: string): string | undefined {

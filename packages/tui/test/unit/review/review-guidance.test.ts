@@ -78,16 +78,81 @@ describe('review REVIEW.md guidance', () => {
     expect(guidance.block).toContain('Foo folder rule.');
   });
 
-  it('skips a REVIEW.md larger than 150KB', async () => {
+  // Behavior change: upstream 2.1.337 fixed "/code-review skipping some
+  // REVIEW.md rules: past 150,000 bytes" — oversized files are now included
+  // truncated (bounded read + marker) rather than skipped entirely.
+  it('loads a REVIEW.md larger than 150KB truncated with a marker, not skipped', async () => {
     const root = await repo();
-    await write(root, 'big/REVIEW.md', 'x'.repeat(150_001));
+    await write(root, 'big/REVIEW.md', `RULE-START ${'x'.repeat(150_001)}`);
     await write(root, 'big/f.ts', 'export const f = 1;\n');
     await commit(root, 'main');
     await write(root, 'big/f.ts', 'export const f = 2;\n');
 
     const guidance = await loadReviewGuidance(root);
-    expect(guidance.sources).toEqual([]);
-    expect(guidance.block).toBe('');
+    const source = guidance.sources.find((s) => s.path === 'big/REVIEW.md');
+    expect(source?.origin).toBe('folder');
+    expect(source?.content).toContain('RULE-START');
+    expect(source?.content).toContain('…[truncated]');
+    expect(Buffer.byteLength(source?.content ?? '')).toBeLessThanOrEqual(150_000 + 32);
+  });
+
+  it('loads an oversized default-branch REVIEW.md truncated, not skipped', async () => {
+    const root = await repo();
+    await write(root, 'REVIEW.md', `ROOT-RULE ${'y'.repeat(200_000)}`);
+    await write(root, 'src/a.ts', 'export const a = 1;\n');
+    await commit(root, 'main');
+
+    git(root, 'checkout', '-q', '-b', 'feature');
+    await write(root, 'src/a.ts', 'export const a = 2;\n');
+
+    const guidance = await loadReviewGuidance(root);
+    const source = guidance.sources.find((s) => s.path === 'REVIEW.md');
+    expect(source?.origin).toBe('default-branch');
+    expect(source?.content).toContain('ROOT-RULE');
+    expect(source?.content).toContain('…[truncated]');
+  });
+
+  it('loads REVIEW.md from folders with brackets or parentheses in their name', async () => {
+    const root = await repo();
+    await write(root, 'src (v2)/REVIEW.md', 'Paren folder rule.\n');
+    await write(root, 'pkg [old]/REVIEW.md', 'Bracket folder rule.\n');
+    await write(root, 'src (v2)/code.ts', 'export const a = 1;\n');
+    await write(root, 'pkg [old]/code.ts', 'export const b = 1;\n');
+    await commit(root, 'main');
+
+    await write(root, 'src (v2)/code.ts', 'export const a = 2;\n');
+    await write(root, 'pkg [old]/code.ts', 'export const b = 2;\n');
+
+    const guidance = await loadReviewGuidance(root);
+    const paths = guidance.sources.map((s) => s.path);
+    expect(paths).toContain('src (v2)/REVIEW.md');
+    expect(paths).toContain('pkg [old]/REVIEW.md');
+    expect(guidance.block).toContain('Paren folder rule.');
+    expect(guidance.block).toContain('Bracket folder rule.');
+  });
+
+  it('enumerates changes across 300 files in a large repository', async () => {
+    const root = await repo();
+    await write(root, 'pkg-late/REVIEW.md', 'Late folder rule.\n');
+    await write(root, 'src/target.ts', 'export const t = 1;\n');
+    for (let i = 0; i < 300; i++) {
+      await write(root, `bulk/f${String(i).padStart(3, '0')}.ts`, `export const v${i} = 1;\n`);
+    }
+    await commit(root, 'main');
+
+    git(root, 'checkout', '-q', '-b', 'feature');
+    // A REVIEW.md-bearing folder changed among hundreds of other files must
+    // still be discovered (changed-file enumeration must not truncate).
+    await write(root, 'pkg-late/REVIEW.md', 'Late folder rule v2.\n');
+    for (let i = 0; i < 300; i++) {
+      await write(root, `bulk/f${String(i).padStart(3, '0')}.ts`, `export const v${i} = 2;\n`);
+    }
+    await commit(root, 'bulk change');
+
+    const guidance = await loadReviewGuidance(root);
+    const source = guidance.sources.find((s) => s.path === 'pkg-late/REVIEW.md');
+    expect(source?.origin).toBe('folder');
+    expect(source?.content).toContain('Late folder rule v2.');
   });
 
   it('is a no-op success when no REVIEW.md exists and outside a git repo', async () => {
