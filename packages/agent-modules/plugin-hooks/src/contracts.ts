@@ -71,6 +71,27 @@ export interface PluginHookSet {
   readonly diagnostics: readonly PluginHookDiagnostic[];
 }
 
+/**
+ * Detail for one MCP server visible to a hook invocation.
+ *
+ * `builtIn` mirrors the runtime-owned classification used by the MCP
+ * runtime: servers the host registers itself (`builtin` /
+ * `builtin-matrix`, e.g. the builtin Matrix server and Ottili app tools)
+ * are built-in, while user/project-configured servers are not. The runner
+ * always serializes this classification as snake-case `built_in` on the
+ * wire, defaulting unknown classifications to `false` rather than omitting
+ * the field (matching upstream Claude Code, where Claude Desktop marks its
+ * own servers — some of which run commands or control the computer).
+ */
+export interface PluginHookMcpServerDetail {
+  readonly name: string;
+  /** True only for runtime-owned/builtin MCP servers. Absent = unknown = `false` on the wire. */
+  readonly builtIn?: boolean;
+  /** Runtime provenance when known (e.g. `builtin-matrix` / `builtin` / `configured`). */
+  readonly source?: string;
+  readonly [key: string]: unknown;
+}
+
 export interface PluginHookEventInput {
   readonly event: PluginHookEventName;
   readonly sessionId: string;
@@ -111,6 +132,13 @@ export interface PluginHookEventInput {
    * matcher value) by the runner; mirrored into `payload.interrupted_by`.
    */
   readonly interruptedBy?: PluginHookInterruptedBy;
+  /**
+   * MCP server details for this hook invocation. Serialized by the runner as
+   * `mcp_servers`, with `built_in` always present on every entry (unknown
+   * classification => `false`). Takes precedence over any `mcp_servers`
+   * entries supplied through `payload`.
+   */
+  readonly mcpServers?: readonly PluginHookMcpServerDetail[];
   readonly payload?: Readonly<Record<string, unknown>>;
 }
 

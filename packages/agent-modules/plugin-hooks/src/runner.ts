@@ -8,6 +8,7 @@ import type {
   PluginHookEventInput,
   PluginHookInterruptedBy,
   PluginHookLogger,
+  PluginHookMcpServerDetail,
   PluginHookObserver,
   PluginHookPermissionUpdate,
   PluginHookPermissionUpdateDestination,
@@ -1710,6 +1711,77 @@ function boundedInjectedText(value: string): string {
   return value.slice(0, MAX_INJECTED_TEXT_CHARS);
 }
 
+/**
+ * Runtime-owned MCP server sources, mirroring the host classification in
+ * `local-runtime-v2/src/service/mcp/contracts.ts`
+ * (`source: 'builtin-matrix' | 'builtin' | 'configured'`) and
+ * `LocalMcpService` (`config.builtin === true`, builtin-matrix servers
+ * built with `builtin: true`). Anything else — including unknown/absent
+ * provenance — is external and serialized as `built_in: false`.
+ */
+const BUILTIN_MCP_SERVER_SOURCES: ReadonlySet<string> = new Set(['builtin', 'builtin-matrix']);
+
+/**
+ * Effective built-in classification for one MCP server detail.
+ * Explicit `builtIn` wins; otherwise a known runtime-owned `source`
+ * (`builtin` / `builtin-matrix`) counts as built-in. Unknown => `false`.
+ */
+export function isPluginHookMcpServerBuiltIn(
+  server: Pick<PluginHookMcpServerDetail, 'builtIn' | 'source'>,
+): boolean {
+  if (typeof server.builtIn === 'boolean') return server.builtIn;
+  return typeof server.source === 'string' && BUILTIN_MCP_SERVER_SOURCES.has(server.source);
+}
+
+function normalizeMcpServerDetail(server: PluginHookMcpServerDetail): Record<string, unknown> {
+  const builtIn = isPluginHookMcpServerBuiltIn(server);
+  const wire: Record<string, unknown> = {};
+  for (const [key, value] of Object.entries(server)) {
+    if (key === 'builtIn' || key === 'built_in') continue;
+    wire[key] = value;
+  }
+  if (!('name' in wire) && typeof server.name === 'string') wire.name = server.name;
+  wire.built_in = builtIn;
+  return wire;
+}
+
+function normalizePayloadMcpServerDetails(value: unknown): readonly Record<string, unknown>[] | undefined {
+  if (!Array.isArray(value)) return undefined;
+  const details: Record<string, unknown>[] = [];
+  for (const entry of value) {
+    if (!isRecord(entry)) return undefined;
+    const builtIn =
+      entry.built_in === true ||
+      entry.builtIn === true ||
+      (typeof entry.source === 'string' && BUILTIN_MCP_SERVER_SOURCES.has(entry.source));
+    const wire: Record<string, unknown> = {};
+    for (const [key, entryValue] of Object.entries(entry)) {
+      if (key === 'builtIn' || key === 'built_in') continue;
+      wire[key] = entryValue;
+    }
+    wire.built_in = builtIn;
+    details.push(wire);
+  }
+  return details;
+}
+
+function toTypedMcpServerDetails(value: unknown): readonly PluginHookMcpServerDetail[] | undefined {
+  if (!Array.isArray(value)) return undefined;
+  const details: PluginHookMcpServerDetail[] = [];
+  for (const entry of value) {
+    if (!isRecord(entry)) return undefined;
+    const name = typeof entry.name === 'string' ? entry.name : '';
+    const builtIn =
+      entry.built_in === true ||
+      entry.builtIn === true ||
+      (typeof entry.source === 'string' && BUILTIN_MCP_SERVER_SOURCES.has(entry.source));
+    const detail: Record<string, unknown> = { ...entry, name, builtIn };
+    delete detail.built_in;
+    details.push(detail as PluginHookMcpServerDetail);
+  }
+  return details;
+}
+
 /** Typed Interrupt cause, falling back to the payload mirror. */
 export function resolvePluginHookInterruptedBy(
   input: PluginHookEventInput,
@@ -1724,8 +1796,14 @@ export function resolvePluginHookInterruptedBy(
 function serializeHookInput(input: PluginHookEventInput): string | undefined {
   try {
     const interruptedBy = resolvePluginHookInterruptedBy(input);
+    const payloadMcpServers = normalizePayloadMcpServerDetails(input.payload?.mcp_servers);
+    const typedMcpServers =
+      input.mcpServers !== undefined
+        ? input.mcpServers.map((server) => normalizeMcpServerDetail(server))
+        : payloadMcpServers;
     const serialized = JSON.stringify({
       ...(input.payload ?? {}),
+      ...(typedMcpServers !== undefined ? { mcp_servers: typedMcpServers } : {}),
       ...(interruptedBy ? { interrupted_by: interruptedBy } : {}),
       hook_event_name: input.event,
       session_id: input.sessionId,
@@ -2152,6 +2230,8 @@ function adaptCommonInputMetadata(
       input.event === 'Stop');
   return {
     ...input,
+    mcpServers:
+      input.mcpServers ?? toTypedMcpServerDetails(input.payload?.mcp_servers) ?? input.mcpServers,
     sessionId: usesParentAgentSession ? subagentContext.parentSessionId : input.sessionId,
     transcriptPath:
       sourceFormat === 'CODEX'

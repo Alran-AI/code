@@ -56,6 +56,14 @@ export interface ResolvedMcpServer {
   name: string;
   transport: TransportConfig;
   enabled: boolean;
+  /**
+   * True only for runtime-owned/builtin MCP servers (registered by the host
+   * itself, e.g. builtin-matrix / Ottili app tools); user/project-configured
+   * servers are `false`. Additive: absent means unknown/not built-in.
+   * Plumbing this flag through lets hosts surface `built_in` in hook MCP
+   * server details (see plugin-hooks `PluginHookMcpServerDetail`).
+   */
+  builtIn?: boolean;
   /** Per-server tool-call timeout override (ms). */
   timeout?: number;
 }
