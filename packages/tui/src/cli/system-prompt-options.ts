@@ -1,6 +1,7 @@
 import { readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
 import { Option, type Command } from 'commander';
+import { expandTildeOptionValue } from './path-flags.js';
 
 /** Launch-scoped main-Agent prompt overrides; held in process memory only. */
 export interface SystemPromptOverrides {
@@ -42,7 +43,7 @@ export function applySystemPromptCliOptions(command: Command): Command {
       new Option(
         '--system-prompt-file <path>',
         'read the replacement main Agent identity prompt from a file',
-      ),
+      ).argParser((value: string) => expandTildeOptionValue(value)),
     )
     .addOption(
       new Option(
@@ -54,7 +55,7 @@ export function applySystemPromptCliOptions(command: Command): Command {
       new Option(
         '--append-system-prompt-file <path>',
         'read the appended main Agent prompt text from a file',
-      ),
+      ).argParser((value: string) => expandTildeOptionValue(value)),
     );
 }
 

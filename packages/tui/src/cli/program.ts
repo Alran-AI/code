@@ -32,6 +32,10 @@ import {
   type RawSystemPromptOptions,
   type SystemPromptOverrides,
 } from './system-prompt-options.js';
+import {
+  collectTildePathOptionValue,
+  expandTildeOptionValue,
+} from './path-flags.js';
 import type { AlranTelemetryCliAction } from './telemetry-command.js';
 import { registerAutoApproveCommand } from './auto-approve-command.js';
 import { registerMascotCommand } from './mascot-command.js';
@@ -118,11 +122,18 @@ export function createTuiProgram(options: CreateTuiProgramOptions): Command {
     // Session Project resolution only accepts absolute workspace paths, so the
     // default '.' and any relative directory must be resolved at the CLI boundary.
     .action((directory: string) =>
-      options.launchTui(withLane({ initialPrompt: '/init', workspaceDir: resolve(directory) })),
+      options.launchTui(
+        withLane({
+          initialPrompt: '/init',
+          workspaceDir: resolve(expandTildeOptionValue(directory)),
+        }),
+      ),
     );
 
   const exec = program.command('exec').description('Run one prompt without starting the TUI');
-  applyExecCliContract(exec).action(
+  applyExecCliContract(exec);
+  applyTildePathFlagParsers(exec);
+  exec.action(
     (prompt: string | undefined, commandOptions: RawTuiExecOptions) => {
       const resolved = inheritSystemPromptOptions(exec, commandOptions);
       return activeLane
@@ -130,9 +141,12 @@ export function createTuiProgram(options: CreateTuiProgramOptions): Command {
         : options.runExec(prompt, resolved);
     },
   );
-  applyExecReviewCliContract(
-    exec.command('review').description('Review staged, unstaged, and untracked local changes'),
-  ).action((_commandOptions: RawTuiExecOptions, command: Command) => {
+  const execReview = exec
+    .command('review')
+    .description('Review staged, unstaged, and untracked local changes');
+  applyExecReviewCliContract(execReview);
+  applyTildePathFlagParsers(execReview);
+  execReview.action((_commandOptions: RawTuiExecOptions, command: Command) => {
     const reviewOptions = inheritSystemPromptOptions(
       command,
       resolveExecReviewOptions(exec, command),
@@ -678,6 +692,48 @@ function requireAcpRunner(options: CreateTuiProgramOptions) {
 function requireTelemetryRunner(options: CreateTuiProgramOptions) {
   if (!options.runTelemetry) throw new Error('Telemetry inspection is unavailable.');
   return options.runTelemetry;
+}
+
+/**
+ * Filesystem-path flags on the exec contracts (defined in contract.ts):
+ * bare-`~` and surrounding-quote expansion must happen before the values are
+ * resolved against the workspace, including the `--flag=~/path` form a shell
+ * never expands. `--output-schema` is deliberately excluded: it also accepts
+ * an inline JSON document, so expanding/stripping there could corrupt a
+ * schema value that starts with `~` or quotes.
+ */
+const EXEC_PATH_FLAGS = new Set([
+  'cwd',
+  'file',
+  'config',
+  'diagnosticsDir',
+  'outputLastMessage',
+  'systemPromptFile',
+  'appendSystemPromptFile',
+]);
+
+/**
+ * Attaches tilde/quotes-expanding argParsers to the path flags already
+ * declared on `command`. `--file` is repeatable, so it keeps collecting onto
+ * its array default; every other listed flag is a plain string option.
+ * Flags not in EXEC_PATH_FLAGS (model, effort, session ids, prompts, ...)
+ * are never touched: their values are not filesystem paths.
+ */
+function applyTildePathFlagParsers(command: Command): void {
+  for (const option of command.options) {
+    const name = option.attributeName();
+    if (!EXEC_PATH_FLAGS.has(name)) continue;
+    if (name === 'file') {
+      option.argParser((value: string, previous: string[]) =>
+        collectTildePathOptionValue(
+          value,
+          Array.isArray(previous) ? previous : [],
+        ),
+      );
+    } else {
+      option.argParser((value: string) => expandTildeOptionValue(value));
+    }
+  }
 }
 
 function parsePositiveSafeInteger(value: string): number {
