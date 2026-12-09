@@ -6,6 +6,7 @@ import type {
   PluginHookCommandHandler,
   PluginHookDecision,
   PluginHookEventInput,
+  PluginHookInterruptedBy,
   PluginHookLogger,
   PluginHookObserver,
   PluginHookPermissionUpdate,
@@ -198,6 +199,9 @@ export class PluginHookRunner {
       delete blockedDecision.updatedInput;
       decision = blockedDecision;
     }
+    // Interrupt is observational only: handler output can never block, deny,
+    // continue, or otherwise alter the (already interrupted) Turn.
+    if (input.event === 'Interrupt') decision = defaultDecision(input.event);
     observeEvent(this.observer, {
       event: input.event,
       outcome: eventOutcome(decision, diagnostics),
@@ -634,6 +638,8 @@ function parseWireDecision(
   const specific = isRecord(specificValue) ? specificValue : undefined;
   if (specific && specific.hookEventName !== event) return undefined;
   const base: PluginHookDecision = { ...defaultDecision(event), ...universal };
+  // Interrupt is observational: no block/continue/additionalContext effect.
+  if (event === 'Interrupt') return base;
   if (base.continue === false && !(event === 'PostToolUse' && sourceFormat === 'CODEX')) {
     return base;
   }
@@ -1174,6 +1180,7 @@ function parseUniversalOutput(
       return undefined;
   }
   const discardContinue =
+    event === 'Interrupt' ||
     (sourceFormat === 'CODEX' && event === 'SubagentStart') ||
     (sourceFormat === 'CODEX' && event === 'SessionEnd') ||
     (sourceFormat === 'CLAUDE' &&
@@ -1414,6 +1421,7 @@ function allowedWireOutputKeys(
       return new Set([...common, ...(sourceFormat === 'CODEX' ? [] : ['decision', 'reason'])]);
     case 'PostCompact':
     case 'SessionEnd':
+    case 'Interrupt':
       return new Set(common);
   }
 }
@@ -1702,10 +1710,23 @@ function boundedInjectedText(value: string): string {
   return value.slice(0, MAX_INJECTED_TEXT_CHARS);
 }
 
+/** Typed Interrupt cause, falling back to the payload mirror. */
+export function resolvePluginHookInterruptedBy(
+  input: PluginHookEventInput,
+): PluginHookInterruptedBy | undefined {
+  if (input.interruptedBy) return input.interruptedBy;
+  const payloadValue = input.payload?.interrupted_by;
+  return payloadValue === 'person' || payloadValue === 'session' || payloadValue === 'system'
+    ? payloadValue
+    : undefined;
+}
+
 function serializeHookInput(input: PluginHookEventInput): string | undefined {
   try {
+    const interruptedBy = resolvePluginHookInterruptedBy(input);
     const serialized = JSON.stringify({
       ...(input.payload ?? {}),
+      ...(interruptedBy ? { interrupted_by: interruptedBy } : {}),
       hook_event_name: input.event,
       session_id: input.sessionId,
       ...(input.turnId ? { turn_id: input.turnId } : {}),
@@ -1775,6 +1796,8 @@ function isValidWireInput(handler: PluginHookCommandHandler, input: PluginHookEv
       );
     case 'Stop':
       return has('stop_hook_active') && has('last_assistant_message');
+    case 'Interrupt':
+      return resolvePluginHookInterruptedBy(input) !== undefined;
     case 'PreCompact':
       return has('trigger');
     case 'PostCompact':
@@ -1814,7 +1837,9 @@ function safeHookEnvironment(): NodeJS.ProcessEnv {
 }
 
 function matches(handler: PluginHookCommandHandler, input: PluginHookEventInput): boolean {
-  if (input.event === 'UserPromptSubmit' || input.event === 'Stop') return true;
+  // Interrupt has no matcher semantics (like Stop): every handler matches.
+  if (input.event === 'UserPromptSubmit' || input.event === 'Stop' || input.event === 'Interrupt')
+    return true;
   const pattern = handler.matcher;
   const values = matcherValues(handler, input);
   if (!pattern || pattern === '*') return true;
@@ -2011,6 +2036,17 @@ function adaptVendorInput(
       ),
     };
   }
+  if (input.event === 'Interrupt') {
+    const interruptedBy = resolvePluginHookInterruptedBy(input);
+    return {
+      ...common,
+      matcherValue: interruptedBy,
+      payload: pickVendorPayload(
+        { ...payload, interrupted_by: interruptedBy },
+        ['interrupted_by'],
+      ),
+    };
+  }
   if (input.event === 'SubagentStart' || input.event === 'SubagentStop') {
     const agentType =
       typeof payload.agent_type === 'string'
@@ -2101,6 +2137,7 @@ function adaptCommonInputMetadata(
         input.event === 'PermissionRequest' ||
         input.event === 'PostToolUse' ||
         input.event === 'Stop' ||
+        input.event === 'Interrupt' ||
         input.event === 'SubagentStop'
       : input.event !== 'SessionEnd' &&
         input.event !== 'PreCompact' &&

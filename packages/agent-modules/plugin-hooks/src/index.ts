@@ -6,6 +6,7 @@ export {
   mergePluginHookDecisions,
   PluginHookRunner,
   renderPluginHookRejectionReminder,
+  resolvePluginHookInterruptedBy,
   resolvePluginDataDirectory,
 } from './runner.js';
 export {
@@ -23,6 +24,7 @@ export {
   type PluginHookEventInput,
   type PluginHookEventName,
   type PluginHookEffort,
+  type PluginHookInterruptedBy,
   type PluginHookLogger,
   type PluginHookObserver,
   type PluginHookPermissionAutoApproval,

@@ -9,6 +9,7 @@ export const PLUGIN_HOOK_EVENTS = [
   'SubagentStart',
   'SubagentStop',
   'Stop',
+  'Interrupt',
   'PreCompact',
   'PostCompact',
 ] as const;
@@ -20,6 +21,9 @@ export type PluginHookSourceFormat = 'ALRAN' | 'CLAUDE' | 'CODEX';
 export interface PluginHookEffort {
   readonly level: 'low' | 'medium' | 'high' | 'xhigh' | 'max';
 }
+
+/** Who stopped the Turn. `'person'` = user stop, `'session'` = another session, `'system'` = system. */
+export type PluginHookInterruptedBy = 'person' | 'session' | 'system';
 
 export type PluginHookSessionStartSource =
   | 'startup'
@@ -102,6 +106,11 @@ export interface PluginHookEventInput {
     readonly pluginName: string;
   };
   readonly matcherValue?: string;
+  /**
+   * Interrupt-only: who stopped the Turn. Serialized as `interrupted_by` (and
+   * matcher value) by the runner; mirrored into `payload.interrupted_by`.
+   */
+  readonly interruptedBy?: PluginHookInterruptedBy;
   readonly payload?: Readonly<Record<string, unknown>>;
 }
 

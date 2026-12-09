@@ -15,6 +15,7 @@ export interface AgentHostPluginHookHandler {
     | 'SubagentStart'
     | 'SubagentStop'
     | 'Stop'
+    | 'Interrupt'
     | 'PreCompact'
     | 'PostCompact';
   readonly matcher?: string;
