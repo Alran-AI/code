@@ -153,6 +153,8 @@ export {
   ALRAN_API_PROVIDER_ID,
   EXTERNAL_ALRAN_PROVIDER_ID,
   isFirstPartyAlranRoute,
+  isRetiredModelConfig,
+  listPickerModelIds,
   listRouteModelIds,
   resolveModelAvailability,
   resolveModelCallRoute,
@@ -348,7 +350,12 @@ export type {
   ResolvedProviderAuthMode,
 } from './provider-auth-mode.js';
 export { PRIVATE_CONFIG_FILE_MODE, writePrivateConfigFileSync } from './private-config-file.js';
-export { ALRAN_MODELS } from './alran-model-catalog.js';
+export {
+  ALRAN_MODELS,
+  isRetiredAlranModel,
+  retiredAlranModelIds,
+} from './alran-model-catalog.js';
+export type { AlranModelConfig } from './alran-model-catalog.js';
 export {
   ATTRIBUTION_DEFAULTS,
   ATTRIBUTION_EMAIL,

@@ -1,6 +1,34 @@
 import type { ModelCapabilitiesConfig, ModelConfig } from "./config.js";
 
 /**
+ * Catalog entry shape. `retired` marks a model the gateway no longer serves:
+ * it is kept in the catalog so persisted selections naming it still resolve,
+ * but the `/model` picker hides it unless it is the model in use. This is
+ * distinct from `ModelConfig.status: "deprecated"`, which is a lifecycle
+ * hint with no picker behaviour.
+ */
+export interface AlranModelConfig extends ModelConfig {
+  readonly retired?: boolean;
+}
+
+/** Whether `modelId` is flagged `retired` in the given catalog. */
+export function isRetiredAlranModel(
+  catalog: Readonly<Record<string, AlranModelConfig>>,
+  modelId: string,
+): boolean {
+  return catalog[modelId]?.retired === true;
+}
+
+/** Ids of every entry flagged `retired` in the given catalog, in catalog order. */
+export function retiredAlranModelIds(
+  catalog: Readonly<Record<string, AlranModelConfig>>,
+): readonly string[] {
+  return Object.entries(catalog)
+    .filter(([, model]) => model.retired === true)
+    .map(([modelId]) => modelId);
+}
+
+/**
  * Shared first-run catalog; an existing remote snapshot remains authoritative.
  *
  * The keys are the CLI's internal model identities. They own thinking modes,
@@ -40,7 +68,7 @@ const ALRAN_EXTERNAL_ATTACHMENT_CAPABILITIES: ModelCapabilitiesConfig = {
  * (a key configured in Alran Code itself) are configured separately and are called directly, never
  * through the gateway.
  */
-export const ALRAN_MODELS: Record<string, ModelConfig> = {
+export const ALRAN_MODELS: Record<string, AlranModelConfig> = {
   // Werk -> ottili/werk-1.1. The default model, and the one the welcome credit pays for.
   "Alran-Werk": {
     name: "Ottili Werk 1.1",

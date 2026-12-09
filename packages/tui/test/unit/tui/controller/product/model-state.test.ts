@@ -1,18 +1,60 @@
 import { describe, expect, it, vi } from 'vitest';
 
 import type { TuiModel } from '../../../../../src/runtime/port.js';
-import { TuiModelState } from '../../../../../src/tui/controller/product/model-state.js';
+import {
+  filterPickerModels,
+  TuiModelState,
+} from '../../../../../src/tui/controller/product/model-state.js';
 
-function model(modelId: string, selected = false): TuiModel {
+function model(modelId: string, selected = false, extra: Partial<TuiModel> = {}): TuiModel {
   return {
     providerId: 'alran',
     modelId,
     displayName: modelId,
     selected,
+    ...extra,
   };
 }
 
+describe('filterPickerModels', () => {
+  it('hides retired models unless they are the selected one', () => {
+    const models = [
+      model('current'),
+      model('old', false, { retired: true } as Partial<TuiModel>),
+      model('active-old', true, { retired: true } as Partial<TuiModel>),
+    ];
+    expect(filterPickerModels(models).map((entry) => entry.modelId)).toEqual([
+      'current',
+      'active-old',
+    ]);
+    expect(filterPickerModels(models)[1]?.displayName).toContain('(retired · in use)');
+  });
+
+  it('leaves non-retired models untouched and handles an empty catalog', () => {
+    const models = [model('current'), model('other')];
+    expect(filterPickerModels(models)).toEqual(models);
+    expect(filterPickerModels([])).toEqual([]);
+  });
+});
+
 describe('TuiModelState', () => {
+  it('restores a retired model that is still the selected one', async () => {
+    const runtime = {
+      listModels: vi.fn(async () => [
+        model('current'),
+        model('old', true, { retired: true } as Partial<TuiModel>),
+      ]),
+      selectModel: vi.fn(async () => true),
+    };
+    const state = new TuiModelState({
+      runtime: runtime as never,
+      currentSessionId: () => undefined,
+      onChanged: vi.fn(),
+    });
+    await state.refresh();
+    expect(state.selected()).toMatchObject({ modelId: 'old' });
+  });
+
   it('restores the saved global effort on a fresh welcome screen', async () => {
     const runtime = {
       listModels: vi.fn(async () => [

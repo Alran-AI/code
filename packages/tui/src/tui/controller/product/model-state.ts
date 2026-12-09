@@ -15,6 +15,34 @@ type ModelRuntime = Pick<TuiConfigurationPort, 'listModels' | 'selectModel'> &
 
 type TuiModelSelectionInput = TuiModelSelection & Partial<Omit<TuiModel, keyof TuiModelSelection>>;
 
+/**
+ * A picker roster entry. `retired` is carried on the row so the picker can
+ * hide retired models except the one in use (mirrors the catalog flag in
+ * `@alran/config`); plain `TuiModel` rows without it are never hidden.
+ */
+export type TuiPickerModel = TuiModel & { readonly retired?: boolean };
+
+/**
+ * Models shown in the `/model` picker: retired models are excluded unless
+ * they are the selected (in-use) model, which stays visible with a
+ * ` (retired · in use)` display-name suffix — there is no existing active
+ * marker beyond `selected`, so the suffix is the indication. Non-retired
+ * entries pass through unchanged.
+ */
+export function filterPickerModels(models: readonly TuiPickerModel[]): TuiPickerModel[] {
+  return models.flatMap((model) => {
+    if (!model.retired) return [model];
+    if (!model.selected) return [];
+    const label = model.displayName ?? model.modelId;
+    return [
+      {
+        ...model,
+        displayName: label.endsWith('(retired · in use)') ? label : `${label} (retired · in use)`,
+      },
+    ];
+  });
+}
+
 export type TuiModelSelectionResult =
   | { readonly status: 'selected'; readonly model: TuiModel }
   | { readonly status: 'rejected' | 'stale' | 'superseded' };
@@ -86,6 +114,8 @@ export class TuiModelState {
     ) {
       return this.selectedValue;
     }
+    // The in-use model is found on the unfiltered roster so a retired-but-
+    // active model still restores as the selection (brief §3).
     this.selectedValue = models.find((model) => model.selected);
     this.selectedEffortValue = this.selectedValue ? sessionEffort : undefined;
     this.options.onChanged();
