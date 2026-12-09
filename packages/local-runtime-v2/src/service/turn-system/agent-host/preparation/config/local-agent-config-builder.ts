@@ -11,7 +11,11 @@ import {
   OUTPUT_REVISION_PROMPT_KEY,
   RETRY_CONTINUATION_PROMPT_KEY,
 } from './prompt-templates.js';
-import { resolveAgentCapabilities, type ResolvedAgentCapabilities } from '@alran/config';
+import {
+  outputStylePromptAddition,
+  resolveAgentCapabilities,
+  type ResolvedAgentCapabilities,
+} from '@alran/config';
 import type { SessionRecord, TaskSessionBinding } from '../../../../session-system/index.js';
 import type {
   AgentExecutionSnapshot,
@@ -263,6 +267,7 @@ export class LocalAgentConfigBuilder {
       customConfig,
       overrides: this.options.systemPromptOverrides,
       profile,
+      outputStyleAddition: readOutputStyleAddition(() => this.options.config()),
     });
     return createAgentConfig({
       input: turnInput,
@@ -756,8 +761,10 @@ function buildSystemPrompt(scope: {
   readonly customConfig: LocalAgentCustomConfigResult | undefined;
   readonly overrides: SystemPromptOverrides | undefined;
   readonly profile: LocalAgentExecutionProfile | undefined;
+  readonly outputStyleAddition: string;
 }): ComposedPrompt {
-  const { agent, sessionType, layers, customConfig, overrides, profile } = scope;
+  const { agent, sessionType, layers, customConfig, overrides, profile, outputStyleAddition } =
+    scope;
   const interactiveSurface =
     profile?.surface === undefined
       ? (sessionType ?? 'root') === 'root'
@@ -785,6 +792,7 @@ function buildSystemPrompt(scope: {
       : []),
     ...layers.memoryBlocks.map((text) => ({ text, kind: 'MEMORY' as const })),
     { text: layers.catalog.trim(), kind: 'SKILLS' },
+    { text: outputStyleAddition },
   ]);
 }
 
@@ -864,6 +872,25 @@ function composePromptParts(parts: readonly PromptPart[]): ComposedPrompt {
       },
       { text: '', ranges: [] },
     );
+}
+
+/**
+ * The user-chosen output style (config `outputStyle`), rendered once per Turn.
+ * `LocalConversationRuntimeConfig` does not declare the field yet, so it is
+ * read defensively off the config object: a throwing getter, a missing field,
+ * or a non-string all degrade to `default` (empty addition) rather than fail
+ * prompt assembly — the same try/catch idiom as `readCompactionTriggerAt` in
+ * `automatic-context-compactor.ts`.
+ */
+export function readOutputStyleAddition(
+  config: () => LocalConversationRuntimeConfig,
+): string {
+  try {
+    const outputStyle = (config() as { readonly outputStyle?: unknown }).outputStyle;
+    return outputStylePromptAddition(typeof outputStyle === 'string' ? outputStyle : undefined);
+  } catch {
+    return '';
+  }
 }
 
 function profilePromptMetadata(profile: LocalAgentExecutionProfile | undefined) {
