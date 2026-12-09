@@ -2,6 +2,18 @@ export { isTelemetryChannelEnabled, type TelemetryChannel } from './telemetry-po
 export { isLocalSourceProvenanceEnabled } from './source-provenance.js';
 export { isPtcTurnEnabled, type PtcTurnFacts } from './ptc-turn.js';
 export { writeTuiStatusLineSetting } from './tui-status-line-write.js';
+export {
+  getLockedEffortLevel,
+  parseLockedEffortLevel,
+  resolveEffectiveEffort,
+} from './locked-effort.js';
+export type {
+  EffectiveEffortResolution,
+  EffectiveEffortSource,
+  LockedEffortLevel,
+  LockedEffortParseResult,
+  ResolveEffectiveEffortInput,
+} from './locked-effort.js';
 export { parseRunawayGuardOverride, resolveRunawayGuardConfig } from './runaway-guard-config.js';
 export type { RunawayGuardSettings, RunawayGuardOverride } from './runaway-guard-config.js';
 export {
@@ -368,3 +380,9 @@ export type {
   RateLimitConfigParseResult,
   RateLimitMode,
 } from './rate-limit-config.js';
+export {
+  parseEnvDurationMs,
+  parseEnvInteger,
+  parseEnvNumber,
+} from './env-numeric.js';
+export type { ParseEnvNumberOptions } from './env-numeric.js';
