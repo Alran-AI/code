@@ -1,18 +1,36 @@
 import { execFileSync } from 'node:child_process';
-import { mkdtemp, mkdir, rm, symlink, writeFile } from 'node:fs/promises';
+import { chmod, mkdtemp, mkdir, rm, symlink, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 
 import { afterEach, describe, expect, it } from 'vitest';
 
-import { loadReviewGuidance } from '../../../src/review/review-guidance.js';
+import {
+  loadReviewGuidance,
+  REVIEW_GUIDANCE_GIT_TIMEOUT_MS,
+} from '../../../src/review/review-guidance.js';
 import { resolveTuiExecInvocation } from '../../../src/headless/invocation.js';
 
 const roots: string[] = [];
+const originalPath = process.env.PATH;
 
 afterEach(async () => {
+  process.env.PATH = originalPath;
   await Promise.all(roots.splice(0).map((root) => rm(root, { recursive: true, force: true })));
 });
+
+async function fakeGitDir(script: string): Promise<string> {
+  const dir = await mkdtemp(join(tmpdir(), 'alran-fake-git-guidance-'));
+  roots.push(dir);
+  const file = join(dir, 'git');
+  await writeFile(file, script, 'utf8');
+  await chmod(file, 0o755);
+  return dir;
+}
+
+function useFakeGit(dir: string): void {
+  process.env.PATH = `${dir}:${originalPath ?? ''}`;
+}
 
 function git(cwd: string, ...args: string[]): string {
   return execFileSync('git', args, { cwd, encoding: 'utf8' });
@@ -196,5 +214,68 @@ describe('review REVIEW.md guidance', () => {
     expect(invocation.reviewRequest?.scope).toBe('local_changes');
     expect(invocation.reviewRequest?.guidanceSources).toEqual(['REVIEW.md']);
     expect(invocation.reviewRequest?.guidanceBlock).toContain('Flag exported symbols.');
+  });
+
+  it('exports a 60s default git ceiling', () => {
+    expect(REVIEW_GUIDANCE_GIT_TIMEOUT_MS).toBe(60_000);
+  });
+
+  it('resolves no guidance quickly when git hangs past the injected ceiling', async () => {
+    const root = await repo();
+    await write(root, 'src/a.ts', 'export const a = 1;\n');
+    await commit(root, 'main');
+    useFakeGit(await fakeGitDir('#!/bin/sh\nsleep 10\n'));
+
+    const started = Date.now();
+    const guidance = await loadReviewGuidance(root, { timeoutMs: 200 });
+
+    expect(Date.now() - started).toBeLessThan(5_000);
+    expect(guidance).toEqual({ sources: [], block: '' });
+  });
+
+  it('bounds the streamed git show fallback when git hangs after failing fast', async () => {
+    const root = await repo();
+    await write(root, 'REVIEW.md', 'Root rule.\n');
+    await write(root, 'src/a.ts', 'export const a = 1;\n');
+    await commit(root, 'main');
+    // First `git show` fails fast (buffer path), the streamed fallback hangs:
+    // it must still settle to no guidance within the ceiling + grace, not hang.
+    const realGit = execFileSync('/bin/sh', ['-c', 'command -v git'], { encoding: 'utf8' }).trim();
+    const script = [
+      '#!/bin/sh',
+      'if [ "$1" = "show" ]; then',
+      '  if [ -e "$FAKE_GIT_SHOW_COUNT" ]; then sleep 10; fi',
+      '  touch "$FAKE_GIT_SHOW_COUNT"',
+      '  exit 1',
+      'fi',
+      `exec ${realGit} "$@"`,
+      '',
+    ].join('\n');
+    const dir = await fakeGitDir(script);
+    roots.push(dir);
+    const rootReal = await mkdtemp(join(tmpdir(), 'alran-fake-git-show-'));
+    roots.push(rootReal);
+    process.env.FAKE_GIT_SHOW_COUNT = join(rootReal, 'count');
+    useFakeGit(dir);
+    try {
+      const started = Date.now();
+      const guidance = await loadReviewGuidance(root, { timeoutMs: 200 });
+      expect(Date.now() - started).toBeLessThan(5_000);
+      expect(guidance.sources.map((s) => s.path)).not.toContain('REVIEW.md');
+    } finally {
+      delete process.env.FAKE_GIT_SHOW_COUNT;
+    }
+  });
+
+  it('fast git is unaffected by an injected timeout ceiling', async () => {
+    const root = await repo();
+    await write(root, 'REVIEW.md', 'Fast rule.\n');
+    await write(root, 'a.ts', 'export const a = 1;\n');
+    await commit(root, 'main');
+    await write(root, 'a.ts', 'export const a = 2;\n');
+
+    const guidance = await loadReviewGuidance(root, { timeoutMs: 5_000 });
+    expect(guidance.sources.map((s) => s.path)).toContain('REVIEW.md');
+    expect(guidance.sources[0]?.content).toContain('Fast rule.');
   });
 });

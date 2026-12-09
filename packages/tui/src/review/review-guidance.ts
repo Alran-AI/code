@@ -1,9 +1,6 @@
-import { execFile, spawn } from 'node:child_process';
+import { execFile as execFileCallback, spawn } from 'node:child_process';
 import { open, realpath, stat } from 'node:fs/promises';
 import { dirname, isAbsolute, relative, resolve, sep } from 'node:path';
-import { promisify } from 'node:util';
-
-const execFileAsync = promisify(execFile);
 
 /**
  * Maximum bytes of a REVIEW.md included in review guidance. Files larger
@@ -26,6 +23,17 @@ const REVIEW_MD_GIT_MAX_BUFFER_BYTES = REVIEW_MD_READ_LIMIT_BYTES * 4 + 1024 * 1
 
 /** Upper bound on stdout retained from file-listing git commands (64 MiB). */
 const GIT_FILE_LIST_MAX_BUFFER_BYTES = 64 * 1024 * 1024;
+
+/**
+ * Ceiling for every git invocation in this module (mirrors the Batch 5
+ * 60s ceiling in local-runtime-v2's git-process). A hung git in the review
+ * path must never hang `/review`: the child is sent SIGTERM at this bound
+ * and SIGKILL after {@link REVIEW_GUIDANCE_GIT_KILL_GRACE_MS} if it does not
+ * exit; slow calls degrade to "no guidance" instead of hanging.
+ */
+export const REVIEW_GUIDANCE_GIT_TIMEOUT_MS = 60_000;
+/** Grace between SIGTERM and SIGKILL once a git call exceeds its ceiling. */
+const REVIEW_GUIDANCE_GIT_KILL_GRACE_MS = 2_000;
 
 export type ReviewGuidanceOrigin = 'default-branch' | 'folder';
 
@@ -50,6 +58,12 @@ export interface LoadReviewGuidanceOptions {
    * merge-base-to-HEAD committed range against the default branch.
    */
   readonly changedFiles?: readonly string[];
+  /**
+   * Ceiling in ms per git invocation. Defaults to
+   * {@link REVIEW_GUIDANCE_GIT_TIMEOUT_MS}. A call exceeding it degrades to
+   * no guidance for that lookup; the promise never hangs on a wedged git.
+   */
+  readonly timeoutMs?: number;
 }
 
 /**
@@ -75,10 +89,11 @@ export async function loadReviewGuidance(
   workspaceDir: string,
   options: LoadReviewGuidanceOptions = {},
 ): Promise<ReviewGuidance> {
+  const timeoutMs = resolveTimeoutMs(options.timeoutMs);
   const sources: ReviewGuidanceSource[] = [];
   const seen = new Set<string>();
   try {
-    const repoRoot = await gitText(workspaceDir, ['rev-parse', '--show-toplevel']);
+    const repoRoot = await gitText(workspaceDir, ['rev-parse', '--show-toplevel'], timeoutMs);
     if (!repoRoot) return emptyGuidance();
     const rootReal = await realpath(repoRoot.trim()).catch(() => repoRoot.trim());
     const add = (source: ReviewGuidanceSource) => {
@@ -87,15 +102,15 @@ export async function loadReviewGuidance(
       sources.push(source);
     };
 
-    const defaultBranch = await resolveDefaultBranch(workspaceDir);
+    const defaultBranch = await resolveDefaultBranch(workspaceDir, timeoutMs);
     if (defaultBranch) {
-      const content = await gitShowFile(workspaceDir, `${defaultBranch}:REVIEW.md`);
+      const content = await gitShowFile(workspaceDir, `${defaultBranch}:REVIEW.md`, timeoutMs);
       const text = boundedText(content);
       if (text !== undefined) add({ path: 'REVIEW.md', origin: 'default-branch', content: text });
     }
 
     const changed =
-      options.changedFiles ?? (await discoverChangedFiles(workspaceDir, defaultBranch));
+      options.changedFiles ?? (await discoverChangedFiles(workspaceDir, defaultBranch, timeoutMs));
     const candidateDirs = new Set<string>();
     for (const file of changed) {
       const rel = repoRelative(rootReal, file);
@@ -140,15 +155,18 @@ function emptyGuidance(): ReviewGuidance {
   return { sources: [], block: '' };
 }
 
-async function resolveDefaultBranch(workspaceDir: string): Promise<string | undefined> {
-  const originHead = await gitText(workspaceDir, ['symbolic-ref', '--short', 'refs/remotes/origin/HEAD']);
+async function resolveDefaultBranch(
+  workspaceDir: string,
+  timeoutMs: number,
+): Promise<string | undefined> {
+  const originHead = await gitText(workspaceDir, ['symbolic-ref', '--short', 'refs/remotes/origin/HEAD'], timeoutMs);
   const fromOrigin = originHead?.trim().replace(/^origin\//u, '');
   if (fromOrigin) return fromOrigin;
   for (const candidate of ['main', 'master']) {
-    if ((await gitText(workspaceDir, ['rev-parse', '--verify', '--quiet', candidate]))?.trim()) {
+    if ((await gitText(workspaceDir, ['rev-parse', '--verify', '--quiet', candidate], timeoutMs))?.trim()) {
       return candidate;
     }
-    const remote = await gitText(workspaceDir, ['rev-parse', '--verify', '--quiet', `origin/${candidate}`]);
+    const remote = await gitText(workspaceDir, ['rev-parse', '--verify', '--quiet', `origin/${candidate}`], timeoutMs);
     if (remote?.trim()) return `origin/${candidate}`;
   }
   return undefined;
@@ -157,6 +175,7 @@ async function resolveDefaultBranch(workspaceDir: string): Promise<string | unde
 async function discoverChangedFiles(
   workspaceDir: string,
   defaultBranch: string | undefined,
+  timeoutMs: number,
 ): Promise<string[]> {
   const files = new Set<string>();
   const addNul = (output: string | undefined) => {
@@ -168,12 +187,12 @@ async function discoverChangedFiles(
   // Working-tree changes vs HEAD (covers staged + unstaged tracked).
   // `-z` output is NUL-separated with raw (unquoted) paths, so folder names
   // with spaces, brackets or parentheses survive enumeration literally.
-  addNul(await gitText(workspaceDir, ['diff', '--name-only', '-z', 'HEAD', '--']));
-  addNul(await gitText(workspaceDir, ['ls-files', '--others', '--exclude-standard', '-z']));
+  addNul(await gitText(workspaceDir, ['diff', '--name-only', '-z', 'HEAD', '--'], timeoutMs));
+  addNul(await gitText(workspaceDir, ['ls-files', '--others', '--exclude-standard', '-z'], timeoutMs));
   // Committed changes on this branch vs the default branch.
   if (defaultBranch) {
-    const base = (await gitText(workspaceDir, ['merge-base', defaultBranch, 'HEAD']))?.trim();
-    if (base) addNul(await gitText(workspaceDir, ['diff', '--name-only', '-z', base, 'HEAD', '--']));
+    const base = (await gitText(workspaceDir, ['merge-base', defaultBranch, 'HEAD'], timeoutMs))?.trim();
+    if (base) addNul(await gitText(workspaceDir, ['diff', '--name-only', '-z', base, 'HEAD', '--'], timeoutMs));
   }
   return [...files];
 }
@@ -209,29 +228,126 @@ async function readRepoFile(repoRoot: string, relDir: string): Promise<string | 
   }
 }
 
-async function gitShowFile(workspaceDir: string, ref: string): Promise<Buffer | undefined> {
+function resolveTimeoutMs(timeoutMs: number | undefined): number {
+  return typeof timeoutMs === 'number' && Number.isFinite(timeoutMs) && timeoutMs > 0
+    ? timeoutMs
+    : REVIEW_GUIDANCE_GIT_TIMEOUT_MS;
+}
+
+/** SIGTERM now, SIGKILL after the grace window if the child ignores it. */
+function killWithGrace(child: { kill(signal?: NodeJS.Signals): boolean }): void {
   try {
-    const { stdout } = await execFileAsync('git', ['show', ref], {
-      cwd: workspaceDir,
-      encoding: 'buffer',
-      maxBuffer: REVIEW_MD_GIT_MAX_BUFFER_BYTES,
-    });
-    return stdout as unknown as Buffer;
+    child.kill('SIGTERM');
   } catch {
-    // A default-branch REVIEW.md larger than the retained buffer fails with
-    // ERR_CHILD_PROCESS_STDIO_MAXBUFFER; fall back to a streamed bounded read
-    // so oversized files are truncated, not skipped.
-    return gitShowBounded(workspaceDir, ref);
+    // Child may already be gone.
+  }
+  const timer = setTimeout(() => {
+    try {
+      child.kill('SIGKILL');
+    } catch {
+      // Child may already be gone.
+    }
+  }, REVIEW_GUIDANCE_GIT_KILL_GRACE_MS);
+  timer.unref?.();
+}
+
+/**
+ * Run git with a bounded buffer and a watchdog: on timeout the child is
+ * escalated SIGTERM -> SIGKILL and the promise rejects promptly (callers
+ * degrade to no guidance) instead of waiting out a wedged child's grace
+ * period. Mirrors the Batch 5 pattern in local-runtime-v2's git-process.
+ */
+function execGit(
+  args: readonly string[],
+  workspaceDir: string,
+  options: { encoding: 'utf8'; maxBuffer: number },
+  timeoutMs: number,
+): Promise<{ stdout: string }>;
+function execGit(
+  args: readonly string[],
+  workspaceDir: string,
+  options: { encoding: 'buffer'; maxBuffer: number },
+  timeoutMs: number,
+): Promise<{ stdout: Buffer }>;
+function execGit(
+  args: readonly string[],
+  workspaceDir: string,
+  options: { encoding: 'utf8' | 'buffer'; maxBuffer: number },
+  timeoutMs: number,
+): Promise<{ stdout: string | Buffer }> {
+  return new Promise((resolvePromise, reject) => {
+    let timedOut = false;
+    let watchdog: ReturnType<typeof setTimeout> | undefined;
+    const child = execFileCallback(
+      'git',
+      [...args],
+      { cwd: workspaceDir, encoding: options.encoding, maxBuffer: options.maxBuffer },
+      (error, stdout) => {
+        if (watchdog) clearTimeout(watchdog);
+        if (timedOut) {
+          reject(new Error(`git timed out after ${timeoutMs}ms`));
+        } else if (error) {
+          reject(error);
+        } else {
+          resolvePromise({ stdout: stdout as string | Buffer });
+        }
+      },
+    );
+    watchdog = setTimeout(() => {
+      timedOut = true;
+      killWithGrace(child);
+      reject(new Error(`git timed out after ${timeoutMs}ms`));
+    }, timeoutMs);
+    watchdog.unref?.();
+  });
+}
+
+async function gitShowFile(
+  workspaceDir: string,
+  ref: string,
+  timeoutMs: number,
+): Promise<Buffer | undefined> {
+  try {
+    const { stdout } = await execGit(
+      ['show', ref],
+      workspaceDir,
+      { encoding: 'buffer', maxBuffer: REVIEW_MD_GIT_MAX_BUFFER_BYTES },
+      timeoutMs,
+    );
+    return stdout as unknown as Buffer;
+  } catch (error) {
+    // A timeout must not fall through to the streamed retry — that would
+    // double the hang on a wedged git. Only buffer-overflow (and other
+    // fast failures) get the bounded streamed fallback, so oversized files
+    // are truncated, not skipped.
+    if (error instanceof Error && error.message.startsWith('git timed out')) return undefined;
+    return gitShowBounded(workspaceDir, ref, timeoutMs);
   }
 }
 
 /** Stream `git show <ref>` retaining at most limit+1 bytes of stdout. */
-function gitShowBounded(workspaceDir: string, ref: string): Promise<Buffer | undefined> {
+function gitShowBounded(
+  workspaceDir: string,
+  ref: string,
+  timeoutMs: number,
+): Promise<Buffer | undefined> {
   return new Promise((resolvePromise) => {
     const child = spawn('git', ['show', ref], { cwd: workspaceDir });
     const chunks: Buffer[] = [];
     let retained = 0;
     let overflow = false;
+    let settled = false;
+    const settle = (value: Buffer | undefined) => {
+      if (settled) return;
+      settled = true;
+      clearTimeout(watchdog);
+      resolvePromise(value);
+    };
+    const watchdog = setTimeout(() => {
+      killWithGrace(child);
+      settle(undefined);
+    }, timeoutMs);
+    watchdog.unref?.();
     child.stdout.on('data', (chunk: Buffer) => {
       if (retained >= REVIEW_MD_READ_LIMIT_BYTES + 1) {
         overflow = true;
@@ -242,24 +358,29 @@ function gitShowBounded(workspaceDir: string, ref: string): Promise<Buffer | und
       retained += keep;
       if (keep < chunk.length) overflow = true;
     });
-    child.stdout.on('error', () => resolvePromise(undefined));
-    child.on('error', () => resolvePromise(undefined));
+    child.stdout.on('error', () => settle(undefined));
+    child.on('error', () => settle(undefined));
     child.on('close', (code) => {
-      if (code !== 0) return resolvePromise(undefined);
+      if (code !== 0) return settle(undefined);
       const buffer = Buffer.concat(chunks);
       // The extra retained byte (or any overflow) proves truncation.
-      resolvePromise(overflow || buffer.length > REVIEW_MD_READ_LIMIT_BYTES ? buffer : buffer);
+      settle(buffer.length > REVIEW_MD_READ_LIMIT_BYTES || overflow ? buffer : buffer);
     });
   });
 }
 
-async function gitText(workspaceDir: string, args: readonly string[]): Promise<string | undefined> {
+async function gitText(
+  workspaceDir: string,
+  args: readonly string[],
+  timeoutMs: number,
+): Promise<string | undefined> {
   try {
-    const { stdout } = await execFileAsync('git', [...args], {
-      cwd: workspaceDir,
-      encoding: 'utf8',
-      maxBuffer: GIT_FILE_LIST_MAX_BUFFER_BYTES,
-    });
+    const { stdout } = await execGit(
+      args,
+      workspaceDir,
+      { encoding: 'utf8', maxBuffer: GIT_FILE_LIST_MAX_BUFFER_BYTES },
+      timeoutMs,
+    );
     return stdout;
   } catch {
     return undefined;
