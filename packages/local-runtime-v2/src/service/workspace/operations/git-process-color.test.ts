@@ -68,6 +68,16 @@ describe('git-process color suppression (color.ui/color.diff=always)', () => {
     expect(out).toContain('+changed');
   });
 
+  it('git() status (session-start context) has no ANSI escapes under color.ui=always', async () => {
+    const dir = await makeRepo([['color.ui', 'always']]);
+    dirs.push(dir);
+
+    const result = await git(['status', '--porcelain=v1', '-z', '--untracked-files=all'], dir);
+    expect(result.code).toBe(0);
+    expect(result.stdout).not.toContain(ESC);
+    expect(result.stdout).toContain('file.txt');
+  });
+
   it('output equals raw `git -c color.ui=never diff` (default repo unchanged)', async () => {
     const dir = await makeRepo([]);
     dirs.push(dir);
