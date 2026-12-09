@@ -1,6 +1,10 @@
 import { describe, expect, it } from 'vitest';
 
-import { stripDataHeredocBodies } from '../../../../src/tools/bash-safety-scan.js';
+import {
+  bashCommandIsSafe,
+  stripDataHeredocBodies,
+} from '../../../../src/tools/bash-safety-scan.js';
+import { evaluateBashStatic } from '../../../../src/tools/bash-permission.js';
 
 describe('stripDataHeredocBodies', () => {
   it('drops a data heredoc body and keeps the next command on its own line', () => {
@@ -65,5 +69,59 @@ describe('stripDataHeredocBodies', () => {
     ["git commit -F - <<'EOF'\nfix: drop --edit\nEOF", "git commit -F - <<'EOF'\n"],
   ])('treats substitution text as data when the shell does not run it: %j', (command, expected) => {
     expect(stripDataHeredocBodies(command)).toBe(expected);
+  });
+});
+
+// Regression: upstream "worktree sessions and subagents refusing commands
+// that name a path or branch such as `tests/eval` or `x/source`".
+// `/\beval\b/` treats `eval` as a *path segment* (`tests/eval`, `a/b/c/eval`)
+// as the shell `eval` builtin because `/` is a regex word boundary, so any
+// command naming an `eval` segment is refused (ask) even though it is a
+// plain path/branch argument, not code execution. `source` is already
+// anchored to command position (`^\s*source\s+`), so `x/source` is fine.
+describe('bashCommandIsSafe eval path-segment false positive', () => {
+  const ctx = { workingDirectory: '/tmp/ws', homeDir: '/tmp/home' } as never;
+
+  it.each([
+    'cat tests/eval/foo.txt',
+    'cat tests/eval',
+    'cat a/b/c/eval',
+    'cat tests/eval.ts',
+    'ls tests/eval',
+    'git checkout tests/eval',
+    'git checkout x/source',
+    'cat x/source',
+    'cat a/b/c.txt',
+    'cat ./rel/path.txt',
+    'cat tests/source/x',
+  ])('allows a path/branch token containing slash segments: %j', (command) => {
+    expect(bashCommandIsSafe(command)).toBeNull();
+    expect(evaluateBashStatic(command, [], ctx, 'default').verdict).toBe('allow');
+  });
+
+  it.each([
+    'eval foo',
+    'eval $(cat x)',
+    'cat foo; eval bar',
+    'ls | eval x',
+    'command eval foo',
+    'env eval foo',
+    'sudo eval foo',
+    'xargs eval foo',
+    'timeout 5 eval foo',
+    'FOO=1 eval foo',
+    '/bin/eval foo',
+    '(eval foo)',
+    'source x/source',
+    'cat ../escape',
+  ])('still refuses a real eval/source invocation: %j', (command) => {
+    if (command === 'cat ../escape') {
+      // Workspace-escape is a different layer (local-runtime checkers);
+      // here we only assert eval/source does not fire on a traversal path.
+      expect(bashCommandIsSafe(command)).toBeNull();
+      return;
+    }
+    expect(bashCommandIsSafe(command)).not.toBeNull();
+    expect(evaluateBashStatic(command, [], ctx, 'default').verdict).not.toBe('allow');
   });
 });
