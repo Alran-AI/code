@@ -1,4 +1,5 @@
 import { bindTool, type ToolImpl, type ToolResult } from '@alran/agent-core/tools';
+import { substituteSkillArguments, type SkillArguments } from '@alran/skills';
 
 import { LocalSkillToolDef, type LocalSkillToolInput } from './builtin-defs.js';
 import type {
@@ -21,8 +22,9 @@ export class LocalSkillTool implements ToolImpl<
   ): Promise<ToolResult> {
     if (signal?.aborted) throw new Error('Operation aborted');
     const name = (typeof input.name === 'string' && input.name.trim()) || 'unknown-skill';
+    const skillArguments = skillArgumentsFromInput(input);
     if (input.background === true) {
-      return this.executeBackground(ctx, name, signal);
+      return this.executeBackground(ctx, name, skillArguments, signal);
     }
     const skill = await this.reader.readSkill(name, ctx.agentName, signal);
     if (signal?.aborted) throw new Error('Operation aborted');
@@ -43,7 +45,11 @@ export class LocalSkillTool implements ToolImpl<
       };
     }
     ctx.loadedSkills?.add(name);
-    const text = formatSkillContent(name, skill.content, skill.location);
+    const content =
+      skillArguments === undefined
+        ? skill.content
+        : substituteSkillArguments(skill.content, skillArguments);
+    const text = formatSkillContent(name, content, skill.location);
     return {
       tool_name: LocalSkillToolDef.name,
       text,
@@ -57,6 +63,12 @@ export class LocalSkillTool implements ToolImpl<
         background: false,
         source: skill.sourceKind,
         location: skill.location,
+        ...(skillArguments?.arguments === undefined
+          ? {}
+          : { arguments: [...skillArguments.arguments] }),
+        ...(skillArguments?.namedArguments === undefined
+          ? {}
+          : { namedArguments: { ...skillArguments.namedArguments } }),
       },
     };
   }
@@ -64,6 +76,7 @@ export class LocalSkillTool implements ToolImpl<
   private async executeBackground(
     ctx: LocalRuntimeToolContext,
     name: string,
+    skillArguments: SkillArguments | undefined,
     signal?: AbortSignal,
   ): Promise<ToolResult> {
     const spawn = ctx.spawnBackgroundSkill;
@@ -89,7 +102,15 @@ export class LocalSkillTool implements ToolImpl<
 
     let started: LocalSkillBackgroundSpawnResult;
     try {
-      started = await spawn({ name, agentName: ctx.agentName }, signal);
+      started = await spawn(
+        {
+          name,
+          agentName: ctx.agentName,
+          arguments: skillArguments?.arguments,
+          namedArguments: skillArguments?.namedArguments,
+        },
+        signal,
+      );
     } catch (error) {
       if (signal?.aborted) throw new Error('Operation aborted');
       const spawnError = error instanceof Error ? error.message : String(error);
@@ -161,9 +182,24 @@ export class LocalSkillTool implements ToolImpl<
         found: true,
         background: true,
         taskId: started.taskId,
+        ...(skillArguments?.arguments === undefined
+          ? {}
+          : { arguments: [...skillArguments.arguments] }),
+        ...(skillArguments?.namedArguments === undefined
+          ? {}
+          : { namedArguments: { ...skillArguments.namedArguments } }),
       },
     };
   }
+}
+
+/** undefined when neither field was provided (byte-identical legacy behavior). */
+function skillArgumentsFromInput(input: LocalSkillToolInput): SkillArguments | undefined {
+  if (input.arguments === undefined && input.namedArguments === undefined) return undefined;
+  return {
+    ...(input.arguments === undefined ? {} : { arguments: input.arguments }),
+    ...(input.namedArguments === undefined ? {} : { namedArguments: input.namedArguments }),
+  };
 }
 
 function formatSkillContent(name: string, content: string, location?: string): string {

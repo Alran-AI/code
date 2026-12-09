@@ -43,6 +43,7 @@
     "@alran/context-manager": "workspace:^",
     "@alran/link": "workspace:^",
     "@alran/config": "workspace:^",
+    "@alran/skills": "workspace:^",
     "@alran/protocol": "workspace:^",
     "@alran/shared": "workspace:^",
     "@alran/system-reminder": "workspace:^",

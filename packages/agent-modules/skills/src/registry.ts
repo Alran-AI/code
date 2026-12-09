@@ -6,6 +6,7 @@ import yaml from 'js-yaml';
 import { subscribeToSkillDirectory } from './directory-watcher.js';
 
 import type {
+  SkillArguments,
   SkillCatalogRender,
   SkillDiagnostic,
   SkillEntry,
@@ -67,6 +68,96 @@ export function resolveSkillContentVariables(content: string): string {
   // Normalize Windows backslashes to forward slashes
   const normalizedDir = dataDir.replace(/\\/g, '/');
   return content.split('{{DATA_DIR}}').join(normalizedDir);
+}
+
+/**
+ * Upstream caps (Claude Code): only the first 64 named arguments are filled,
+ * and placeholder names are truncated to 64 characters before lookup. This
+ * bounds invocation work for skills declaring huge argument lists.
+ */
+export const MAX_SKILL_ARGUMENT_NAMES = 64;
+export const MAX_SKILL_ARGUMENT_NAME_CHARS = 64;
+
+const SKILL_ARGUMENT_NAME_CHAR = /[A-Za-z0-9_-]/u;
+const SKILL_ARGUMENT_NAME_START = /[A-Za-z_]/u;
+
+/**
+ * Fill skill content placeholders in a single left-to-right pass:
+ * `$1`..`$9` positional (1-based), `$ARGUMENTS` all positional args joined
+ * by a space (empty when none), `$name` from `namedArguments` where name is
+ * `[A-Za-z_][A-Za-z0-9_-]*`. `$$` escapes to a literal `$`. Unknown or
+ * missing placeholders are preserved literally; substituted values are
+ * never rescanned. Positional wins for digits even if a named argument
+ * claims that key. Empty/absent args leave content unchanged — except that
+ * `$ARGUMENTS` with a present-but-empty args object still expands to empty
+ * (matching upstream: the placeholder itself opts into expansion).
+ *
+ * Apply AFTER `resolveSkillContentVariables` so `{{DATA_DIR}}` resolves
+ * first and argument values containing `{{DATA_DIR}}` stay literal.
+ */
+export function substituteSkillArguments(
+  content: string,
+  args: SkillArguments | undefined,
+): string {
+  if (args === undefined) return content;
+  const positional = args.arguments ?? [];
+  const namedSource = args.namedArguments ?? {};
+  // First 64 named entries in insertion order are fillable.
+  const named = new Map<string, string>();
+  for (const [key, value] of Object.entries(namedSource)) {
+    if (named.size >= MAX_SKILL_ARGUMENT_NAMES) break;
+    named.set(key, value);
+  }
+  if (positional.length === 0 && named.size === 0 && !content.includes('$ARGUMENTS')) {
+    return content;
+  }
+
+  let out = '';
+  let index = 0;
+  while (index < content.length) {
+    const dollar = content.indexOf('$', index);
+    if (dollar === -1) {
+      out += content.slice(index);
+      break;
+    }
+    out += content.slice(index, dollar);
+    const next = content[dollar + 1];
+    if (next === '$') {
+      out += '$';
+      index = dollar + 2;
+      continue;
+    }
+    if (next !== undefined && next >= '1' && next <= '9') {
+      const value = positional[Number(next) - 1];
+      out += value === undefined ? `$${next}` : value;
+      index = dollar + 2;
+      continue;
+    }
+    if (next !== undefined && SKILL_ARGUMENT_NAME_START.test(next)) {
+      let end = dollar + 1;
+      while (end < content.length && SKILL_ARGUMENT_NAME_CHAR.test(content[end] ?? '')) {
+        end += 1;
+      }
+      const rawName = content.slice(dollar + 1, end);
+      if (rawName === 'ARGUMENTS') {
+        out += positional.join(' ');
+        index = end;
+        continue;
+      }
+      const lookupName =
+        rawName.length > MAX_SKILL_ARGUMENT_NAME_CHARS
+          ? rawName.slice(0, MAX_SKILL_ARGUMENT_NAME_CHARS)
+          : rawName;
+      const value = named.get(lookupName);
+      out += value === undefined ? content.slice(dollar, end) : value;
+      index = end;
+      continue;
+    }
+    // `$0`, `$-`, trailing `$`, etc. are not placeholders.
+    out += '$';
+    index = dollar + 1;
+  }
+  return out;
 }
 
 const SOURCE_RANK: Record<SkillSourceKind, number> = {

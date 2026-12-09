@@ -1,12 +1,16 @@
 export {
   MAX_FRONTMATTER_BYTES,
+  MAX_SKILL_ARGUMENT_NAMES,
+  MAX_SKILL_ARGUMENT_NAME_CHARS,
   SkillRegistry,
   createSkillRegistry,
   dumpSkillRegistry,
   renderAvailableSkillsCatalog,
   resolveSkillContentVariables,
+  substituteSkillArguments,
 } from './registry.js';
 export type {
+  SkillArguments,
   SkillCatalogRender,
   SkillDiagnostic,
   SkillDiagnosticLevel,

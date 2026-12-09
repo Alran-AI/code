@@ -169,6 +169,10 @@ export interface LocalSkillBackgroundSpawnInput {
   readonly name: string;
   /** Turn agent name from the tool context, when present. */
   readonly agentName?: string;
+  /** Positional skill arguments forwarded for the port's placeholder filling; undefined when omitted. */
+  readonly arguments?: readonly string[];
+  /** Named skill arguments forwarded for the port's placeholder filling; undefined when omitted. */
+  readonly namedArguments?: Readonly<Record<string, string>>;
   /**
    * Skill content resolved by the host port itself. The tool deliberately does
    * not inline-read the skill for a background start; the port resolves the
