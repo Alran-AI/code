@@ -193,9 +193,13 @@ async function finishPluginStopAndTrack(
   const closed = await finishPluginStop(input, hookFollowUps, {
     stopHookActive: state.active,
     stopContinuationCount: state.continuationCount,
-    ...(closeContext.lastAssistantMessage
-      ? { lastAssistantMessage: closeContext.lastAssistantMessage }
-      : {}),
+    // Explicit null (not an omitted key) marks "this close boundary produced
+    // no assistant text"; the coordinator owns the empty/whitespace -> null
+    // normalization and must never substitute an earlier turn's reply.
+    lastAssistantMessage:
+      closeContext.lastAssistantMessage && closeContext.lastAssistantMessage.trim().length > 0
+        ? closeContext.lastAssistantMessage
+        : null,
   });
   if (!closed) {
     state.active = true;
@@ -318,7 +322,7 @@ async function finishPluginStop(
   context: {
     readonly stopHookActive: boolean;
     readonly stopContinuationCount: number;
-    readonly lastAssistantMessage?: string;
+    readonly lastAssistantMessage?: string | null;
   },
 ): Promise<boolean> {
   const result = await pluginHookCoordinator.finishTurn({
@@ -328,7 +332,9 @@ async function finishPluginStop(
     cwd: input.session.workspaceDir,
     ...input.pluginHookRuntimeContext,
     stopHookActive: context.stopHookActive,
-    ...(context.lastAssistantMessage ? { lastAssistantMessage: context.lastAssistantMessage } : {}),
+    // Always pass the explicit value (including null for a textless close)
+    // so the coordinator never has to guess whether text was absent.
+    lastAssistantMessage: context.lastAssistantMessage ?? null,
     signal: input.lease.signal,
   });
   await emitLocalPluginHookWarnings({

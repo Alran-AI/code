@@ -429,12 +429,12 @@ export class PluginHookCoordinator {
             agent_id: inherited.agentId,
             agent_type: inherited.agentType,
             agent_transcript_path: inherited.agentTranscriptPath ?? null,
-            last_assistant_message: input.lastAssistantMessage ?? null,
+            last_assistant_message: normalizedLastAssistantMessage(input.lastAssistantMessage),
           },
         }
       : eventInput('Stop', input, {
           stop_hook_active: input.stopHookActive ?? false,
-          last_assistant_message: input.lastAssistantMessage ?? null,
+          last_assistant_message: normalizedLastAssistantMessage(input.lastAssistantMessage),
         });
     const result = await this.runner.run(
       inherited?.handlers ?? input.handlers,
@@ -1305,6 +1305,16 @@ function mergeRunResults(results: readonly PluginHookRunResult[]): PluginHookRun
     decision,
     diagnostics: results.flatMap((result) => result.diagnostics),
   };
+}
+
+/**
+ * Stop/SubagentStop `last_assistant_message` for the turn that just ended.
+ * Only this turn's own text is valid: absent, empty, or whitespace-only text
+ * means the turn ended without assistant text and must serialize as `null` —
+ * never as a previous turn's reply.
+ */
+function normalizedLastAssistantMessage(value: string | null | undefined): string | null {
+  return value && value.trim().length > 0 ? value : null;
 }
 
 function eventInput(
