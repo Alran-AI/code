@@ -1714,11 +1714,15 @@ function shouldEnforceManagedProviderProtection(): boolean {
 }
 
 function syncManagedPresetBaseUrl(configPath: string): void {
-  if (!isManagedRuntime() || !fs.existsSync(configPath)) {
+  if (!isManagedRuntime() || !configPathExists(configPath)) {
     return;
   }
 
-  const raw = readConfigFile(configPath);
+  // Never rewrite a file we could not read successfully: a failed read must
+  // not become a chance to persist a (partially) defaulted document over it.
+  const read = readConfigFileResult(configPath);
+  if (!read.ok) return;
+  const raw = read.raw;
   const { provider } = raw;
   if (
     provider == null ||
@@ -1953,15 +1957,28 @@ const DEFAULTS: Omit<
   managedSettingsWarnings: [],
 };
 
-function ensureConfigFile(): void {
+function configPathExists(configPath: string): boolean {
+  try {
+    fs.statSync(configPath);
+    return true;
+  } catch (error) {
+    if ((error as NodeJS.ErrnoException).code === "ENOENT") return false;
+    // Transient I/O errors must not look like "no file yet": callers gate
+    // default-writing on absence, so an unknown stat failure is treated as
+    // "present" and the read path fails soft without any write.
+    return true;
+  }
+}
+
+function ensureConfigFile(): boolean {
   const configPath = getConfigPath();
   const dir = path.dirname(configPath);
-  if (!fs.existsSync(dir)) {
+  if (!configPathExists(dir)) {
     fs.mkdirSync(dir, { recursive: true });
   }
-  if (fs.existsSync(configPath)) {
+  if (configPathExists(configPath)) {
     prepareConfigFileForRead(configPath);
-    return;
+    return true;
   }
 
   // In non-managed runtime (pnpm dev / npm package), the UI onboarding flow
@@ -1977,11 +1994,11 @@ function ensureConfigFile(): void {
   if (!isManagedRuntime()) {
     const defaultDataDir = resolveDataDir({ homeDir: os.homedir() });
     const defaultConfigPath = path.join(defaultDataDir, "config.yaml");
-    if (configPath !== defaultConfigPath && fs.existsSync(defaultConfigPath)) {
+    if (configPath !== defaultConfigPath && configPathExists(defaultConfigPath)) {
       restrictConfigFileSync(defaultConfigPath);
       writePrivateConfigFileSync(configPath, fs.readFileSync(defaultConfigPath), true);
     }
-    return;
+    return true;
   }
 
   const preset = DEFAULT_MODEL_PRESETS[getRuntimePresetKey()];
@@ -1993,9 +2010,16 @@ function ensureConfigFile(): void {
     skipWindowsHardSafetyChecks: DEFAULTS.skipWindowsHardSafetyChecks,
   });
   writePrivateConfigFileSync(configPath, content, true);
+  return true;
 }
 
-function readConfigFile(configPath = getConfigPath()): Record<string, unknown> {
+type ConfigReadResult =
+  | { readonly ok: true; readonly raw: Record<string, unknown> }
+  | { readonly ok: false; readonly reason: string };
+
+function readConfigFileResult(
+  configPath = getConfigPath(),
+): ConfigReadResult {
   try {
     const raw = fs.readFileSync(configPath, "utf-8");
     const parsed = yaml.load(raw);
@@ -2004,12 +2028,29 @@ function readConfigFile(configPath = getConfigPath()): Record<string, unknown> {
       typeof parsed === "object" &&
       !Array.isArray(parsed)
     ) {
-      return parsed as Record<string, unknown>;
+      return { ok: true, raw: parsed as Record<string, unknown> };
     }
-    return {};
-  } catch {
-    return {};
+    return { ok: true, raw: {} };
+  } catch (error) {
+    const code = (error as NodeJS.ErrnoException).code;
+    // Missing file is a first-run state (handled by ensureConfigFile), not a
+    // read failure. Anything else — EIO/timeout/EISDIR/parse errors — must
+    // fail soft WITHOUT writes so defaults are never persisted over a real
+    // but currently unreadable config. Never leak the error message or path
+    // contents into warnings: parse/I/O errors can embed file text (and
+    // potentially credentials).
+    if (code === "ENOENT") return { ok: true, raw: {} };
+    return {
+      ok: false,
+      reason:
+        "config file could not be read or parsed; using default settings for this run and leaving the file unchanged",
+    };
   }
+}
+
+function readConfigFile(configPath = getConfigPath()): Record<string, unknown> {
+  const result = readConfigFileResult(configPath);
+  return result.ok ? result.raw : {};
 }
 
 let _cached: Config | null = null;
@@ -2097,6 +2138,60 @@ export function validateManagedSettings(
       reason: 'Invalid value for "logLevel": expected a string; ignoring it.',
     });
   }
+  for (const key of [
+    "outputStyle",
+    "defaultModel",
+    "defaultLightModel",
+    "defaultModelVariant",
+    "devPort",
+    "logRetentionDays",
+    "defaultModelContextWindow",
+  ] as const) {
+    const value = record[key];
+    if (value === undefined) continue;
+    const valid =
+      key === "devPort" || key === "logRetentionDays"
+        ? typeof value === "number"
+        : key === "defaultModelContextWindow"
+          ? Number.isSafeInteger(value)
+          : typeof value === "string";
+    if (!valid) {
+      warnings.push({
+        key,
+        reason: `Invalid value for "${key}": wrong type; ignoring it.`,
+      });
+    }
+  }
+  const skillEvolve = record.skillEvolve;
+  if (
+    skillEvolve != null &&
+    typeof skillEvolve === "object" &&
+    !Array.isArray(skillEvolve)
+  ) {
+    const lifecycle = (skillEvolve as Record<string, unknown>).lifecycle;
+    if (
+      lifecycle != null &&
+      typeof lifecycle === "object" &&
+      !Array.isArray(lifecycle)
+    ) {
+      const lc = lifecycle as Record<string, unknown>;
+      const stale = lc.staleThresholdDays;
+      const archive = lc.archiveThresholdDays;
+      const staleValid =
+        typeof stale === "number" && Number.isFinite(stale) && stale > 0;
+      const archiveValid =
+        typeof archive === "number" && Number.isFinite(archive) && archive > 0;
+      const effectiveStale = staleValid ? stale : 15;
+      const effectiveArchive = archiveValid ? archive : 30;
+      if (!(effectiveStale < effectiveArchive)) {
+        warnings.push({
+          key: "skillEvolve",
+          reason:
+            'Invalid values for "skillEvolve.lifecycle": staleThresholdDays must be less than archiveThresholdDays; using defaults.',
+        });
+      }
+    }
+  }
   return { warnings };
 }
 
@@ -2153,8 +2248,24 @@ export function getConfig(): Config {
   if (_cached) return _cached;
 
   ensureConfigFile();
-  const raw = readConfigFile();
-  _cached = resolveConfigFromRaw(raw, getDataDir());
+  // When the file exists but cannot be read/parsed, the read below returns
+  // defaults in memory only — no write has happened (ensureConfigFile only
+  // writes for a genuinely missing file) and none is performed here, so the
+  // real file is never replaced with defaults after a transient I/O error.
+  const read = readConfigFileResult();
+  const resolved = resolveConfigFromRaw(
+    read.ok ? read.raw : {},
+    getDataDir(),
+  );
+  _cached = read.ok
+    ? resolved
+    : {
+        ...resolved,
+        managedSettingsWarnings: [
+          { key: "config", reason: read.reason },
+          ...resolved.managedSettingsWarnings,
+        ],
+      };
   return _cached;
 }
 
@@ -2671,11 +2782,16 @@ function parseSkillEvolveConfig(
       : {};
   const staleThresholdDays = parsePositiveDays(lc.staleThresholdDays, defaults.lifecycle.staleThresholdDays); // prettier-ignore
   const archiveThresholdDays = parsePositiveDays(lc.archiveThresholdDays, defaults.lifecycle.archiveThresholdDays); // prettier-ignore
-  if (!(staleThresholdDays < archiveThresholdDays)) {
-    throw new Error(
-      `Invalid skillEvolve.lifecycle config: staleThresholdDays (${staleThresholdDays}) must be strictly less than archiveThresholdDays (${archiveThresholdDays}).`,
-    );
-  }
+  // An invalid value must never crash startup (Claude Code 2.1.340 parity):
+  // fall back per key to the lifecycle defaults, which satisfy the invariant.
+  // validateManagedSettings surfaces this as a "skillEvolve" warning.
+  const lifecycleValid = staleThresholdDays < archiveThresholdDays;
+  const effectiveStale = lifecycleValid
+    ? staleThresholdDays
+    : defaults.lifecycle.staleThresholdDays;
+  const effectiveArchive = lifecycleValid
+    ? archiveThresholdDays
+    : defaults.lifecycle.archiveThresholdDays;
 
   return {
     enabled,
@@ -2702,7 +2818,10 @@ function parseSkillEvolveConfig(
       minMessageCount: proposalMinMessageCount,
       skipPassiveSessionEnd: proposalSkipPassiveSessionEnd,
     },
-    lifecycle: { staleThresholdDays, archiveThresholdDays },
+    lifecycle: {
+      staleThresholdDays: effectiveStale,
+      archiveThresholdDays: effectiveArchive,
+    },
   };
 }
 
