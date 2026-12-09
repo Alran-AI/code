@@ -10,6 +10,10 @@ import {
   REVIEW_GUIDANCE_GIT_TIMEOUT_MS,
 } from '../../../src/review/review-guidance.js';
 import { resolveTuiExecInvocation } from '../../../src/headless/invocation.js';
+import {
+  renderReviewResultText,
+  type ReviewResultV1,
+} from '../../../src/review/result.js';
 
 const roots: string[] = [];
 const originalPath = process.env.PATH;
@@ -214,6 +218,137 @@ describe('review REVIEW.md guidance', () => {
     expect(invocation.reviewRequest?.scope).toBe('local_changes');
     expect(invocation.reviewRequest?.guidanceSources).toEqual(['REVIEW.md']);
     expect(invocation.reviewRequest?.guidanceBlock).toContain('Flag exported symbols.');
+  });
+
+  // Upstream Claude Code: Fixed `/code-review` with no target printing
+  // "REVIEW.md wasn't followed" in repos where only folders untouched by
+  // the committed changes have a REVIEW.md. Alran has no such negative
+  // message: `renderReviewResultText` in `../src/review/result.ts:195-198`
+  // prints `Followed REVIEW.md guidance from: …` ONLY when
+  // `guidanceSources?.length` is non-empty, and `loadReviewGuidance` only
+  // collects sources from changed-file ancestors (plus the default-branch
+  // root). These tests lock that silence in: a REVIEW.md that exists in an
+  // untouched folder must yield no sources, no invocation guidance, and no
+  // rendered REVIEW.md line at all — byte-identical to having no REVIEW.md.
+  it('is silent when REVIEW.md exists only in an untouched folder', async () => {
+    const root = await repo();
+    await write(root, 'untouched/REVIEW.md', 'Untouched folder rule.\n');
+    await write(root, 'untouched/code.ts', 'export const u = 1;\n');
+    await write(root, 'src/changed.ts', 'export const c = 1;\n');
+    await commit(root, 'main');
+
+    git(root, 'checkout', '-q', '-b', 'feature');
+    await write(root, 'src/changed.ts', 'export const c = 2;\n');
+    await commit(root, 'change src only');
+
+    const guidance = await loadReviewGuidance(root);
+    expect(guidance).toEqual({ sources: [], block: '' });
+
+    const invocation = await resolveTuiExecInvocation(
+      undefined,
+      { review: true, cwd: root },
+      async () => 'ignored',
+    );
+    expect(invocation.reviewRequest?.guidanceSources).toBeUndefined();
+    expect(invocation.reviewRequest?.guidanceBlock).toBeUndefined();
+
+    const pass: ReviewResultV1 = {
+      schemaVersion: 1,
+      type: 'review.result',
+      scope: 'local_changes',
+      verdict: 'pass',
+      summary: 'No issues found.',
+      findings: [],
+      ...(invocation.reviewRequest?.guidanceSources
+        ? { guidanceSources: invocation.reviewRequest.guidanceSources }
+        : {}),
+    };
+    const rendered = renderReviewResultText(pass);
+    expect(rendered).toBe('No issues found.');
+    expect(rendered).not.toContain('REVIEW.md');
+    expect(rendered).not.toMatch(/wasn't followed|was not followed|not followed/);
+  });
+
+  it('renders byte-identical output with no REVIEW.md anywhere', () => {
+    const withoutGuidance: ReviewResultV1 = {
+      schemaVersion: 1,
+      type: 'review.result',
+      scope: 'local_changes',
+      verdict: 'needs_changes',
+      summary: 'Found issues.',
+      findings: [
+        {
+          id: 'annotation_1',
+          priority: 'P1',
+          targetType: 'file',
+          path: 'src/demo.ts',
+          title: 'Issue.',
+          content: 'Body.',
+        },
+      ],
+    };
+    const withEmptyGuidance: ReviewResultV1 = { ...withoutGuidance, guidanceSources: [] };
+    const withUndefinedGuidance: ReviewResultV1 = {
+      ...withoutGuidance,
+      guidanceSources: undefined,
+    };
+    expect(renderReviewResultText(withoutGuidance)).toBe(renderReviewResultText(withEmptyGuidance));
+    expect(renderReviewResultText(withoutGuidance)).toBe(
+      renderReviewResultText(withUndefinedGuidance),
+    );
+    expect(renderReviewResultText(withoutGuidance)).not.toContain('REVIEW.md');
+  });
+
+  it('shows the Followed line only when folder guidance applies', async () => {
+    const root = await repo();
+    await write(root, 'pkg/REVIEW.md', 'Pkg folder rule.\n');
+    await write(root, 'pkg/code.ts', 'export const p = 1;\n');
+    await commit(root, 'main');
+
+    await write(root, 'pkg/code.ts', 'export const p = 2;\n');
+
+    const guidance = await loadReviewGuidance(root);
+    expect(guidance.sources.map((s) => s.path)).toEqual(['pkg/REVIEW.md']);
+
+    const result: ReviewResultV1 = {
+      schemaVersion: 1,
+      type: 'review.result',
+      scope: 'local_changes',
+      verdict: 'pass',
+      summary: 'No issues found.',
+      findings: [],
+      guidanceSources: guidance.sources.map((s) => s.path),
+    };
+    expect(renderReviewResultText(result)).toBe(
+      'No issues found.\n\nFollowed REVIEW.md guidance from: pkg/REVIEW.md',
+    );
+  });
+
+  it('shows the Followed line when root default-branch guidance applies', async () => {
+    const root = await repo();
+    await write(root, 'REVIEW.md', 'Root rule.\n');
+    await write(root, 'src/a.ts', 'export const a = 1;\n');
+    await commit(root, 'main');
+
+    git(root, 'checkout', '-q', '-b', 'feature');
+    await write(root, 'src/a.ts', 'export const a = 2;\n');
+
+    const guidance = await loadReviewGuidance(root);
+    expect(guidance.sources.map((s) => s.path)).toEqual(['REVIEW.md']);
+    expect(guidance.sources[0]?.origin).toBe('default-branch');
+
+    const result: ReviewResultV1 = {
+      schemaVersion: 1,
+      type: 'review.result',
+      scope: 'local_changes',
+      verdict: 'pass',
+      summary: 'No issues found.',
+      findings: [],
+      guidanceSources: guidance.sources.map((s) => s.path),
+    };
+    expect(renderReviewResultText(result)).toBe(
+      'No issues found.\n\nFollowed REVIEW.md guidance from: REVIEW.md',
+    );
   });
 
   it('exports a 60s default git ceiling', () => {
