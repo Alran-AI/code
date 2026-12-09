@@ -620,6 +620,45 @@ async function executeWithFailurePath<T>(path: string, run: () => Promise<T>): P
  * driven through pi's own edit pipeline (see `replace-all-edit.ts` for
  * why we don't model each occurrence as its own edit).
  */
+/**
+ * Decode literal `\uXXXX` escapes in edit text to their codepoints.
+ *
+ * Models sometimes emit edit inputs still carrying JSON-style escapes as
+ * literal backslash-u text (the upstream Claude Code bug was `\u2019`
+ * reaching the editor and being written into code as a curly quote, or
+ * failing to match the ASCII it names). Decoding `\u0027` to `'` lets the
+ * edit match the ASCII it denotes; decoding happens before matching, and
+ * the decoded newText is written verbatim — no smart-quote normalization
+ * is ever applied on write.
+ *
+ * Scope is deliberately narrow: only the `\uXXXX` form (exactly four hex
+ * digits, case-insensitive `u`), never `\n`/`\t`/`\r` etc., so literal
+ * backslash sequences that are real code/regex content (`"\n"`) survive
+ * untouched. A backslash directly preceding `\u` (`\\uXXXX`) escapes the
+ * escape and is preserved literally, matching JSON string semantics.
+ * Surrogate pairs (`\uD83D\uDE00`) decode to the astral codepoint via
+ * `String.fromCharCode` unit folding; a lone surrogate decodes to itself.
+ */
+const UNICODE_ESCAPE_RE = /\\u([0-9a-fA-F]{4})/g;
+
+export function decodeUnicodeEscapes(text: string): string {
+  if (!text.includes('\\u') && !text.includes('\\U')) return text;
+  let result = '';
+  let cursor = 0;
+  for (const match of text.matchAll(UNICODE_ESCAPE_RE)) {
+    const start = match.index;
+    // An odd run of preceding backslashes escapes this `\u`: `\uXXXX` after
+    // a single `\\` pair is literal text, not an escape to decode.
+    let backslashes = 0;
+    for (let i = start - 1; i >= 0 && text[i] === '\\'; i -= 1) backslashes += 1;
+    if (backslashes % 2 === 1) continue;
+    result += text.slice(cursor, start);
+    result += String.fromCharCode(Number.parseInt(match[1], 16));
+    cursor = start + match[0].length;
+  }
+  return result + text.slice(cursor);
+}
+
 async function buildPiEditInput(
   input: LocalEditToolInput,
   workspaceRoot: string,
@@ -628,6 +667,11 @@ async function buildPiEditInput(
   edits: Array<{ oldText: string; newText: string }>;
   replacedCount?: number;
 }> {
+  // Decode `\uXXXX` escapes reaching us as literal backslash-u text before
+  // matching (see decodeUnicodeEscapes). Applied to both single and
+  // replace-all edits; replace-all's own counting runs on decoded text.
+  const decodedOldString = decodeUnicodeEscapes(input.old_string);
+  const decodedNewString = decodeUnicodeEscapes(input.new_string);
   if (input.replace_all === true) {
     // replace_all reads the file itself (outside pi), so it MUST resolve the
     // path exactly like pi's createEditTool does: workspace-relative paths
@@ -639,8 +683,8 @@ async function buildPiEditInput(
     try {
       const replacement = await buildReplaceAllEdit(
         absolutePath,
-        input.old_string,
-        input.new_string,
+        decodedOldString,
+        decodedNewString,
       );
       return {
         path: replacement.path,
@@ -656,7 +700,7 @@ async function buildPiEditInput(
   }
   return {
     path: input.file_path,
-    edits: [{ oldText: input.old_string, newText: input.new_string }],
+    edits: [{ oldText: decodedOldString, newText: decodedNewString }],
   };
 }
 
