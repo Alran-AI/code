@@ -6,6 +6,25 @@ import { WorkspaceGitCommandError } from '../contracts.js';
 const GIT_MAX_BUFFER = 16 * 1024 * 1024;
 
 /**
+ * Flags prepended to every git invocation. `color.ui=never` /
+ * `color.diff=never` are load-bearing: a repo/user config of
+ * `color.ui=always` (or `color.diff=always`) otherwise injects ANSI escapes
+ * into diff/status output that downstream parsing renders as empty
+ * ("No diff content"). No caller of this helper needs color — all output is
+ * parsed programmatically (diff, status, ls-files, log, show, branch, …) —
+ * so forcing it off centrally is harmless for non-diff operations too.
+ */
+const GIT_BASE_ARGS = [
+  '-c',
+  'core.quotePath=false',
+  '-c',
+  'color.ui=never',
+  '-c',
+  'color.diff=never',
+  '--no-optional-locks',
+] as const;
+
+/**
  * Ceiling for interactive-path git calls (quit / resume / worktree). A hung
  * git must never hang the session: the child is sent SIGTERM at this bound
  * and SIGKILL after {@link GIT_KILL_GRACE_MS} if it still has not exited.
@@ -86,7 +105,7 @@ export async function git(
       let watchdog: ReturnType<typeof setTimeout> | undefined;
       const child = execFileCallback(
         'git',
-        ['-c', 'core.quotePath=false', '--no-optional-locks', ...args],
+        [...GIT_BASE_ARGS, ...args],
         {
           cwd: resolve(workspace),
           encoding: 'utf-8',
@@ -145,7 +164,7 @@ export async function gitStream(
   if (options.signal?.aborted) throw abortError();
   const timeoutMs = resolveTimeoutMs(options.timeoutMs);
   return new Promise((resolvePromise, reject) => {
-    const child = spawn('git', ['-c', 'core.quotePath=false', '--no-optional-locks', ...args], {
+    const child = spawn('git', [...GIT_BASE_ARGS, ...args], {
       cwd: resolve(workspace),
       env: gitEnv(),
       stdio: ['ignore', 'pipe', 'pipe'],
