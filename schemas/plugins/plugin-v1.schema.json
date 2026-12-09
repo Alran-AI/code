@@ -111,6 +111,16 @@
         "pattern": "^skills/[A-Za-z0-9._-]+/SKILL\\.md(?![\\s\\S])"
       }
     },
+    "agents": {
+      "type": "array",
+      "maxItems": 64,
+      "uniqueItems": true,
+      "items": {
+        "type": "string",
+        "maxLength": 512,
+        "pattern": "^agents/[a-z][a-z0-9_-]*\\.md(?![\\s\\S])"
+      }
+    },
     "hostBindings": {
       "type": "array",
       "maxItems": 64,

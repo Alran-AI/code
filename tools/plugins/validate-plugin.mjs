@@ -415,6 +415,57 @@ function validateSkill(skillPath, location) {
     fail("SKILL_NAME_MISMATCH", `${location}: name "${frontmatter.name}" != directory "${dirName}"`);
 }
 
+// Mirrors the runtime's Alran Agent acceptance for the fields a plugin may
+// declare: a non-empty description, a tools/disallowedTools list of strings
+// with no delegation tool inside, and no skill the package does not declare.
+// Deeper shape (x-alran features, list well-formedness) is enforced by the
+// runtime reader at install time; this check keeps obviously broken agents
+// from reaching it.
+function validateAgent(agentPath, reference, location, declaredSkills) {
+  if (!existsSync(agentPath)) {
+    fail("AGENT_MISSING", `${location}: ${agentPath} does not exist`);
+    return;
+  }
+  const text = readFileSync(agentPath, "utf8");
+  if (text.charCodeAt(0) === 0xfeff) fail("AGENT_BOM", `${location}: BOM is not allowed`);
+  if (!text.startsWith("---"))
+    fail("AGENT_FRONTMATTER", `${location}: must start with YAML frontmatter`);
+  const match = /^---\r?\n([\s\S]*?)\r?\n---/u.exec(text);
+  if (!match) {
+    fail("AGENT_FRONTMATTER", `${location}: frontmatter block is not closed`);
+    return;
+  }
+  const parsed = parseFrontmatter(match[1]);
+  if (parsed.error) {
+    fail("AGENT_YAML", `${location}: ${parsed.error}`);
+    return;
+  }
+  const frontmatter = parsed.result;
+  if (typeof frontmatter.description !== "string" || frontmatter.description.trim() === "")
+    fail("AGENT_DESCRIPTION", `${location}: frontmatter "description" is required`);
+  const stem = reference.split("/").pop().replace(/\.md$/u, "");
+  if (typeof frontmatter.name === "string" && frontmatter.name.trim() !== "" && frontmatter.name !== stem)
+    fail("AGENT_NAME_MISMATCH", `${location}: name "${frontmatter.name}" != file stem "${stem}"`);
+  for (const field of ["tools", "disallowedTools"]) {
+    const raw = frontmatter[field];
+    if (raw === undefined) continue;
+    const items = raw.startsWith("[") && raw.endsWith("]")
+      ? raw.slice(1, -1).split(",").map((item) => item.trim().replace(/^["']|["']$/gu, "")).filter(Boolean)
+      : [raw];
+    if (items.some((item) => item === "task" || item === "task_spawn" || ["alran", "agent"].includes(item)))
+      fail("AGENT_DELEGATION_TOOL", `${location}: Plugin Agents cannot delegate (field "${field}")`);
+  }
+  const rawSkills = frontmatter.skills;
+  if (rawSkills !== undefined) {
+    const items = rawSkills.startsWith("[") && rawSkills.endsWith("]")
+      ? rawSkills.slice(1, -1).split(",").map((item) => item.trim().replace(/^["']|["']$/gu, "")).filter(Boolean)
+      : [rawSkills];
+    for (const skill of items)
+      if (!declaredSkills.has(skill))
+        fail("AGENT_SKILL_UNDECLARED", `${location}: skill "${skill}" is not declared in plugin.json skills`);
+  }
+}
+
 function validatePackage(root) {
   const manifestPath = join(root, ".alran-plugin", "plugin.json");
   if (!existsSync(manifestPath)) {
@@ -460,6 +511,20 @@ function validatePackage(root) {
       validatePortablePath(reference, "plugin.json skills");
       if (typeof reference !== "string") continue;
       validateSkill(join(root, reference), `plugin.json skills: ${reference}`);
+    }
+  }
+
+  if (Array.isArray(manifest.agents)) {
+    const declaredSkills = new Set(
+      (Array.isArray(manifest.skills) ? manifest.skills : [])
+        .filter((reference) => typeof reference === "string")
+        .map((reference) => reference.split("/")[1])
+        .filter(Boolean),
+    );
+    for (const reference of manifest.agents) {
+      validatePortablePath(reference, "plugin.json agents");
+      if (typeof reference !== "string") continue;
+      validateAgent(join(root, reference), reference, `plugin.json agents: ${reference}`, declaredSkills);
     }
   }
 
