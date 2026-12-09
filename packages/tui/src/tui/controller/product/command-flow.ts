@@ -26,6 +26,7 @@ import {
 import {
   TUI_RATE_LIMIT_MODE_LABELS,
   TUI_RATE_LIMIT_MODES,
+  parseRateLimitCommand,
   TuiRateLimitPicker,
 } from '../../features/settings/rate-limit-picker.js';
 import { TuiHotkeysPicker } from '../../features/settings/hotkeys-picker.js';
@@ -126,7 +127,7 @@ export interface TuiCommandFlowOptions {
   /** Provider retry behavior; absent when this host cannot read or persist it. */
   readonly rateLimitSetting?: {
     read(): Promise<string | undefined>;
-    write(mode: string): Promise<string | undefined>;
+    write(mode: string, retryIntervalMs?: number): Promise<string | undefined>;
   };
   readonly auth?: AlranAuthPort;
   readonly openExternalTarget?: TuiExternalTargetOpener;
@@ -1427,7 +1428,7 @@ export class TuiCommandFlow {
       feedback: async ({ args }) => this.options.feedbackFlow.show(args),
       ci: async ({ args }) => this.options.ciFlow?.show(args),
       settings: () => this.showSettingsPicker(),
-      ratelimit: () => this.showRateLimitPicker(),
+      ratelimit: ({ args }) => this.handleRateLimitCommand(args),
       statusline: () => this.options.showStatusLine?.(),
       theme: () => this.options.showTheme?.(),
       mascot: () => this.options.showMascot?.(),
@@ -1848,6 +1849,36 @@ export class TuiCommandFlow {
     this.options.surface.show(picker);
   }
 
+  private async handleRateLimitCommand(args: string): Promise<void> {
+    const parsed = parseRateLimitCommand(args);
+    if (parsed.kind === 'picker') {
+      this.showRateLimitPicker();
+      return;
+    }
+    if (parsed.kind === 'error') {
+      this.options.append(parsed.message, 'warning');
+      return;
+    }
+    const setting = this.options.rateLimitSetting;
+    if (!setting) {
+      this.options.append('Provider retry options are not available in this host.', 'warning');
+      return;
+    }
+    try {
+      const { mode, retryIntervalMs } = parsed.settings;
+      const effective = await setting.write(mode, retryIntervalMs);
+      if (effective === undefined) throw new Error('provider retry setting unavailable');
+      this.options.setHint(
+        retryIntervalMs === undefined
+          ? `Provider errors: ${TUI_RATE_LIMIT_MODE_LABELS[mode]}`
+          : `Provider errors: retry forever every ${retryIntervalMs}ms`,
+      );
+      this.options.onChanged();
+    } catch {
+      this.options.append('Could not save provider retry settings. Check config.yaml, then retry.', 'warning');
+    }
+  }
+
   private showRateLimitPicker(): void {
     const setting = this.options.rateLimitSetting;
     if (!setting) {
@@ -1921,7 +1952,7 @@ export class TuiCommandFlow {
         id: 'rate-limit',
         label: 'Provider errors (429 / 5xx)',
         description:
-          'What happens after provider throttling or a server error; Enter cycles the behavior. /ratelimit opens the picker.',
+          'What happens after provider throttling or a server error. Use /ratelimit 500ms for unlimited retries at a fixed interval.',
         values: TUI_RATE_LIMIT_MODES.map((mode) => ({
           value: mode,
           label: TUI_RATE_LIMIT_MODE_LABELS[mode],

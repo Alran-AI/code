@@ -697,7 +697,11 @@ export function createTuiApp(options: CreateTuiAppOptions): TuiApp {
   const writeRateLimitMode = options.runtime.setRateLimitMode?.bind(options.runtime);
   const rateLimitSetting =
     readRateLimitMode && writeRateLimitMode
-      ? { read: () => readRateLimitMode(), write: (mode: string) => writeRateLimitMode(mode) }
+      ? {
+          read: () => readRateLimitMode(),
+          write: (mode: string, retryIntervalMs?: number) =>
+            writeRateLimitMode(mode, retryIntervalMs),
+        }
       : undefined;
   commandFlow = new TuiCommandFlow({
     bashFlow,

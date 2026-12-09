@@ -118,9 +118,12 @@ export class TuiProductAccess {
   }
 
   /** Undefined when this Runtime cannot persist the rate-limit behavior. */
-  async setRateLimitMode(mode: string): Promise<string | undefined> {
-    // The CLI/TUI boundary only carries strings; the mode is validated at the flag.
-    return this.context.service('config.rate-limit.write').setRateLimitMode(mode as RateLimitMode);
+  async setRateLimitMode(mode: string, retryIntervalMs?: number): Promise<string | undefined> {
+    // The CLI/TUI boundary only carries strings; the mode and interval are validated by the config writer.
+    return this.context.service('config.rate-limit.write').setRateLimitMode(
+      mode as RateLimitMode,
+      retryIntervalMs,
+    );
   }
 
   async listModels(sessionId?: string): Promise<TuiModel[]> {

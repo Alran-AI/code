@@ -1,3 +1,4 @@
+import { parseRateLimitIntervalMs } from '@alran/config';
 import { getKeybindings, matchesKey } from '../../engine/public.js';
 import type { Component } from '../../rendering/component.js';
 import { truncateToWidth, visibleWidth } from '../../rendering/text.js';
@@ -7,6 +8,42 @@ import { panelLayout } from '../../widgets/panel-frame.js';
 /** Provider retry behaviors, in picker order. `default` follows the general `retry:` block. */
 export const TUI_RATE_LIMIT_MODES = ['default', 'none', 'once', 'infinite'] as const;
 export type TuiRateLimitMode = (typeof TUI_RATE_LIMIT_MODES)[number];
+
+export interface ParsedRateLimitCommand {
+  readonly mode: TuiRateLimitMode;
+  readonly retryIntervalMs?: number;
+}
+
+export type RateLimitCommandParseResult =
+  | { readonly kind: 'picker' }
+  | { readonly kind: 'settings'; readonly settings: ParsedRateLimitCommand }
+  | { readonly kind: 'error'; readonly message: string };
+
+export function parseRateLimitCommand(args: string): RateLimitCommandParseResult {
+  const tokens = args.trim().split(/\s+/u).filter(Boolean);
+  if (tokens.length === 0) return { kind: 'picker' };
+  if (tokens.length > 2) {
+    return { kind: 'error', message: 'Usage: /ratelimit [default|none|once|infinite] [interval, e.g. 500ms].' };
+  }
+
+  const first = tokens[0]!;
+  const explicitMode = (TUI_RATE_LIMIT_MODES as readonly string[]).includes(first);
+  if (!explicitMode && tokens.length > 1) {
+    return { kind: 'error', message: 'Usage: /ratelimit 500ms or /ratelimit infinite 500ms.' };
+  }
+  const mode = explicitMode ? (first as TuiRateLimitMode) : 'infinite';
+  const intervalToken = explicitMode ? tokens[1] : first;
+  if (!intervalToken) return { kind: 'settings', settings: { mode } };
+  if (mode !== 'infinite') {
+    return { kind: 'error', message: 'A custom retry interval requires the infinite mode. Use /ratelimit infinite 500ms.' };
+  }
+
+  const intervalMs = parseRateLimitIntervalMs(intervalToken);
+  if (intervalMs === undefined) {
+    return { kind: 'error', message: 'Retry interval must be between 100ms and 1h (e.g. 500ms, 1s, or 2m).' };
+  }
+  return { kind: 'settings', settings: { mode, retryIntervalMs: intervalMs } };
+}
 
 export const TUI_RATE_LIMIT_MODE_LABELS: Record<TuiRateLimitMode, string> = {
   default: 'Default',

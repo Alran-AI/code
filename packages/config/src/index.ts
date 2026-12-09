@@ -360,6 +360,7 @@ export {
   RATE_LIMIT_MODES,
   combinedRetryPolicy,
   parseRateLimitConfig,
+  parseRateLimitIntervalMs,
   rateLimitPolicyFromConfig,
 } from './rate-limit-config.js';
 export type {

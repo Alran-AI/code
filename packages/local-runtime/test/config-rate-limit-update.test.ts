@@ -32,6 +32,19 @@ describe("rateLimit: config writer", () => {
     expect(config.rateLimit).toMatchObject({ mode: "infinite", maxRetries: 10 });
   });
 
+  it("persists an exact retry interval for infinite retries", async () => {
+    const { config } = await updateLocalConfigFile({
+      field: "rateLimit",
+      set: { mode: "infinite", retryIntervalMs: 500, maxRetries: 0, maxElapsedMs: 0 },
+    });
+    expect(config.rateLimit).toMatchObject({
+      mode: "infinite",
+      retryIntervalMs: 500,
+      maxRetries: 0,
+      maxElapsedMs: 0,
+    });
+  });
+
   it("rejects a mode the runtime does not know", async () => {
     await expect(
       updateLocalConfigFile({ field: "rateLimit.mode", set: "forever" }),
@@ -42,6 +55,12 @@ describe("rateLimit: config writer", () => {
     await expect(
       updateLocalConfigFile({ field: "rateLimit", set: { maxRetries: 1_000_000 } }),
     ).rejects.toThrow(/Invalid rateLimit\.maxRetries/);
+  });
+
+  it("rejects retry intervals outside the supported range", async () => {
+    await expect(
+      updateLocalConfigFile({ field: "rateLimit", set: { retryIntervalMs: 50 } }),
+    ).rejects.toThrow(/Invalid rateLimit\.retryIntervalMs/);
   });
 
   it("rejects keys the rateLimit block does not have", async () => {

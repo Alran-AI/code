@@ -46,6 +46,8 @@ export interface RateLimitRetryPolicy {
   baseDelayMs: number;
   maxDelayMs: number;
   maxRetryElapsedMs: number;
+  /** Optional exact wait between provider retries; omitted means exponential backoff with jitter. */
+  retryIntervalMs?: number;
 }
 
 export interface LLMRetryPolicy {
@@ -980,6 +982,14 @@ function retryDelayMs(
   params: RateLimitRetryPolicy,
   random: () => number,
 ): number {
+  if (params.retryIntervalMs !== undefined) {
+    // A configured fixed interval is exact unless the provider explicitly asks us to wait longer.
+    const providerWait =
+      retryAfterMs === undefined
+        ? 0
+        : Math.min(params.maxDelayMs, Math.max(0, retryAfterMs));
+    return Math.max(params.retryIntervalMs, providerWait);
+  }
   if (retryAfterMs !== undefined) return Math.min(params.maxDelayMs, Math.max(0, retryAfterMs));
   const exponential = Math.min(params.maxDelayMs, params.baseDelayMs * 2 ** (retryAttempt - 1));
   return Math.floor(exponential / 2 + (clampRandom(random()) * exponential) / 2);

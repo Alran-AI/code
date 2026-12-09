@@ -8,8 +8,25 @@ import {
   RATE_LIMIT_MODES,
   combinedRetryPolicy,
   parseRateLimitConfig,
+  parseRateLimitIntervalMs,
   rateLimitPolicyFromConfig,
 } from "../src/rate-limit-config.js";
+
+describe("rate-limit interval input", () => {
+  it.each([
+    ["500ms", 500],
+    ["500", 500],
+    ["1s", 1_000],
+    ["2m", 120_000],
+    ["0.5s", 500],
+  ])("parses %s as %i milliseconds", (input, expected) => {
+    expect(parseRateLimitIntervalMs(input)).toBe(expected);
+  });
+
+  it.each(["50ms", "1h1m", "tomorrow", "0", "1.5ms"])("rejects invalid interval %s", (input) => {
+    expect(parseRateLimitIntervalMs(input)).toBeUndefined();
+  });
+});
 
 describe("rate-limit config (`rateLimit:` in config.yaml)", () => {
   it("defaults to following the general retry block", () => {
@@ -28,6 +45,7 @@ describe("rate-limit config (`rateLimit:` in config.yaml)", () => {
       initialDelayMs: 3_000,
       maxDelayMs: 45_000,
       maxElapsedMs: 900_000,
+      retryIntervalMs: 500,
     });
     expect(warnings).toEqual([]);
     expect(config).toEqual({
@@ -36,6 +54,7 @@ describe("rate-limit config (`rateLimit:` in config.yaml)", () => {
       initialDelayMs: 3_000,
       maxDelayMs: 45_000,
       maxElapsedMs: 900_000,
+      retryIntervalMs: 500,
     });
   });
 
@@ -64,6 +83,15 @@ describe("rate-limit config (`rateLimit:` in config.yaml)", () => {
     expect(unbounded?.maxRetryElapsedMs).toBe(Number.POSITIVE_INFINITY);
     expect(unbounded?.baseDelayMs).toBe(RATE_LIMIT_CONFIG_DEFAULTS.initialDelayMs);
     expect(unbounded?.maxDelayMs).toBe(RATE_LIMIT_CONFIG_DEFAULTS.maxDelayMs);
+    expect(unbounded?.retryIntervalMs).toBeUndefined();
+
+    const fixedInterval = rateLimitPolicyFromConfig(
+      { ...RATE_LIMIT_CONFIG_DEFAULTS, mode: "infinite", retryIntervalMs: 500 },
+      RETRY_CONFIG_DEFAULTS,
+    );
+    expect(fixedInterval?.retryIntervalMs).toBe(500);
+    expect(fixedInterval?.maxRetries).toBe(Number.POSITIVE_INFINITY);
+    expect(fixedInterval?.maxRetryElapsedMs).toBe(Number.POSITIVE_INFINITY);
 
     const capped = rateLimitPolicyFromConfig(
       { ...RATE_LIMIT_CONFIG_DEFAULTS, mode: "infinite", maxRetries: 10, maxElapsedMs: 120_000 },

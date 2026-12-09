@@ -45,8 +45,22 @@ configuration is read. A change in the file applies to the next request, without
 
 The `rateLimit:` block controls both HTTP 429 throttling and transient HTTP 5xx server failures. Its modes are
 `default`, `none`, `once`, and `infinite`; `--rate-limit <mode>` overrides the setting for one process, and
-`/ratelimit` opens the picker. `none` disables retry for these provider failures, `once` retries once, and
-`infinite` uses the block's configured retry count and backoff. Authentication, exhausted credits, usage limits,
-refusals, and deterministic invalid/oversized requests remain non-retryable.
+`/ratelimit` opens the picker. `/ratelimit 500ms` enables unlimited retries at a fixed 500 ms interval;
+`/ratelimit infinite 2s` sets a two-second interval. A bare interval means milliseconds. The interval must be
+between 100 ms and one hour. `infinite` retries without a count or elapsed-time limit unless those caps are
+configured explicitly. When a provider sends a longer `Retry-After`, Alran honors it up to `maxDelayMs`.
+
+You can also configure it in `config.yaml`:
+
+```yaml
+rateLimit:
+  mode: infinite
+  maxRetries: 0
+  maxElapsedMs: 0
+  retryIntervalMs: 500
+```
+
+Without `retryIntervalMs`, `infinite` retains exponential backoff with jitter. Authentication, exhausted credits,
+usage limits, refusals, and deterministic invalid/oversized requests remain non-retryable.
 
 While a retry is waiting, the activity line says "Retrying model request".

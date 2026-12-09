@@ -474,6 +474,7 @@ const LOCAL_RATE_LIMIT_NUMBER_LIMITS = {
   initialDelayMs: { min: 100, max: 600_000 },
   maxDelayMs: { min: 100, max: 3_600_000 },
   maxElapsedMs: { min: 0, max: 86_400_000 },
+  retryIntervalMs: { min: 100, max: 3_600_000 },
 } as const;
 
 function validateRateLimitMode(value: unknown): string {
