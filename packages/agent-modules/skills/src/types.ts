@@ -19,6 +19,10 @@ export interface SkillDiagnostic {
   message: string;
   rootId?: string;
   locationUri?: string;
+  /** Additive fields for `frontmatter_too_large`: the file that was not loaded. */
+  path?: string;
+  bytes?: number;
+  limit?: number;
 }
 
 export interface SkillEntry {

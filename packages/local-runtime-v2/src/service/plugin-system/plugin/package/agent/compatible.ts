@@ -24,6 +24,8 @@ import {
 } from './accept.js';
 import {
   CompatibleAgentFieldError,
+  MAX_FRONTMATTER_BYTES,
+  measureAgentFrontmatterBytes,
   normalizeCompatibleAgentFrontmatter,
   type CompatibleAgentFields,
 } from './compatible-frontmatter.js';
@@ -140,6 +142,20 @@ async function readCompatibleAgentCandidate(
   const stem = path.posix.basename(source.agentPath.replaceAll('\\', '/')).replace(/\.md$/iu, '');
   try {
     const file = await readAgentMarkdown(root, source.agentPath);
+    // Claude Code parity: never load an Agent whose frontmatter exceeds
+    // 64KB. Checked before YAML parsing so the sibling Agents still load.
+    const frontmatterBytes = measureAgentFrontmatterBytes(file.content);
+    if (frontmatterBytes > MAX_FRONTMATTER_BYTES) {
+      diagnostics.push({
+        code: 'FRONTMATTER_TOO_LARGE',
+        capability: 'AGENT',
+        name: source.agentPath,
+        path: source.agentPath,
+        bytes: frontmatterBytes,
+        limit: MAX_FRONTMATTER_BYTES,
+      });
+      return undefined;
+    }
     const parsed = parseCanonicalAgentMarkdownSource(file.content);
     const normalized = normalizeCompatibleAgentFrontmatter(parsed.frontmatter, source.agentPath);
     diagnostics.push(...normalized.diagnostics);

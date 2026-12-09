@@ -158,6 +158,38 @@ describe('compatible Plugin Agents', () => {
     });
   });
 
+  it('skips an Agent whose frontmatter exceeds 64KB and keeps siblings', async () => {
+    const root = await pluginRoot('compatible-agent-oversized-frontmatter');
+    const opening = '---\n';
+    const closing = '---';
+    const prefix = 'description: ';
+    const padLength =
+      65_537 - Buffer.byteLength(opening + closing + prefix + '\n', 'utf8');
+    const oversized = `${opening}${prefix}${'x'.repeat(padLength)}\n${closing}\nBody\n`;
+    await writePluginTree(
+      root,
+      compatibleFiles(
+        {},
+        {
+          'agents/big.md': oversized,
+          'agents/ok.md': '---\ndescription: OK\n---\nBody\n',
+        },
+      ),
+    );
+
+    const plugin = await readCompatiblePluginPackage(root);
+
+    expect(plugin.agents?.map((agent) => agent.scopedName)).toEqual(['demo:ok']);
+    expect(plugin.diagnostics).toContainEqual({
+      code: 'FRONTMATTER_TOO_LARGE',
+      capability: 'AGENT',
+      name: 'agents/big.md',
+      path: 'agents/big.md',
+      bytes: 65_537,
+      limit: 65_536,
+    });
+  });
+
   it('reports a non-Markdown manifest declaration', async () => {
     const root = await pluginRoot('compatible-agent-bad-path');
     await writePluginTree(root, compatibleFiles({}, {}));

@@ -1,4 +1,5 @@
 export {
+  MAX_FRONTMATTER_BYTES,
   SkillRegistry,
   createSkillRegistry,
   dumpSkillRegistry,

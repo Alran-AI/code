@@ -78,6 +78,17 @@ const SOURCE_RANK: Record<SkillSourceKind, number> = {
   builtin: 4,
 };
 
+/**
+ * Maximum frontmatter size (Claude Code parity): a skill whose frontmatter
+ * block exceeds this is not loaded. Measured as the UTF-8 byte length
+ * (`Buffer.byteLength(..., 'utf8')`) of the whole block — opening `---` line
+ * through the closing `---` delimiter inclusive, excluding the line
+ * terminator after the closing delimiter. Exactly at the limit loads;
+ * limit+1 is blocked. Mirrored in `local-runtime-v2` (separate package
+ * boundary).
+ */
+export const MAX_FRONTMATTER_BYTES = 64 * 1024;
+
 const DEFAULT_RENDER_BUDGET_CHARS = 20_000;
 const DEFAULT_EXTERNAL_DESCRIPTION_CHARS = 120;
 const WATCH_DEBOUNCE_MS = 200;
@@ -672,12 +683,15 @@ async function parseSkillFile(
     return { key, diagnostics };
   }
 
-  const { frontmatter, displayNames, descriptions, body } = parseFrontmatter(
+  const { frontmatter, displayNames, descriptions, body, blocked } = parseFrontmatter(
     content,
     diagnostics,
     root.id,
     fileLocation,
   );
+  if (blocked) {
+    return { key, diagnostics };
+  }
   const title = stringValue(frontmatter.title) ?? firstHeading(body);
   const description = stringValue(frontmatter.description) ?? firstDescription(body);
   const name = stringValue(frontmatter.name) ?? path.basename(path.dirname(fileLocation));
@@ -843,6 +857,33 @@ function errorCode(error: unknown): string | undefined {
   return typeof code === 'string' ? code : undefined;
 }
 
+/**
+ * Frontmatter block size in UTF-8 bytes, or 0 when the file has no
+ * frontmatter. The closing-delimiter scan is capped at the limit (plus a
+ * small window for a delimiter straddling the cap): an unclosed block that
+ * runs past the cap reports a byte count above the limit instead of scanning
+ * the whole file, so the caller can fail closed.
+ */
+function measureFrontmatterBytes(content: string): number {
+  const opening = /^---\r?\n/.exec(content);
+  if (!opening) return 0;
+  const start = opening[0].length;
+  // UTF-8 bytes >= UTF-16 code units, so a window of limit+8 code units past
+  // the opening delimiter provably covers any block at or under the limit.
+  const windowEnd = Math.min(content.length, start + MAX_FRONTMATTER_BYTES + 8);
+  const closing = /(?:^|\r?\n)---(?:\r?\n|$)/.exec(content.slice(start, windowEnd));
+  if (closing?.index !== undefined) {
+    const prefix =
+      closing[0].startsWith('\r\n') ? 2 : closing[0].startsWith('\n') ? 1 : 0;
+    const end = start + closing.index + prefix + 3; // delimiterEnd (terminator excluded)
+    return Buffer.byteLength(content.slice(0, end), 'utf8');
+  }
+  if (windowEnd < content.length) {
+    return Buffer.byteLength(content.slice(0, windowEnd), 'utf8');
+  }
+  return Buffer.byteLength(content, 'utf8');
+}
+
 function parseFrontmatter(
   content: string,
   diagnostics: SkillDiagnostic[],
@@ -853,10 +894,27 @@ function parseFrontmatter(
   displayNames?: Record<string, string>;
   descriptions?: Record<string, string>;
   body: string;
+  /** Set when the skill must not load (oversized frontmatter). */
+  blocked?: true;
 } {
   const startMatch = /^---\r?\n/.exec(content);
   if (!startMatch) {
     return { frontmatter: {}, body: content };
+  }
+
+  const frontmatterBytes = measureFrontmatterBytes(content);
+  if (frontmatterBytes > MAX_FRONTMATTER_BYTES) {
+    diagnostics.push({
+      level: 'warning',
+      code: 'frontmatter_too_large',
+      rootId,
+      locationUri: locationUriFromFilePath(fileLocation),
+      path: fileLocation,
+      bytes: frontmatterBytes,
+      limit: MAX_FRONTMATTER_BYTES,
+      message: `Frontmatter in ${fileLocation} is ${frontmatterBytes} bytes, exceeding the ${MAX_FRONTMATTER_BYTES} byte limit; skill not loaded`,
+    });
+    return { frontmatter: {}, body: '', blocked: true };
   }
 
   const frontmatterStart = startMatch[0].length;
