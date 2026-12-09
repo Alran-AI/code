@@ -42,6 +42,44 @@ interface XmlNode {
   text: string;
 }
 
+/**
+ * Maximum length (in grapheme clusters) of a finding's label (`title`)
+ * accepted into a {@link ReviewResultV1}. Longer labels are truncated to
+ * this many grapheme clusters plus a trailing `…`, so an overlong label
+ * never invalidates its finding or the whole review (upstream Claude Code:
+ * `/code-review` "Invalid tool parameters" for a too-long label). The
+ * finding body (`content`) has no own cap and is preserved in full.
+ */
+export const MAX_REVIEW_FINDING_TITLE_LENGTH = 200;
+
+const TITLE_ELLIPSIS = '…';
+const graphemeSegmenter = new Intl.Segmenter(undefined, { granularity: 'grapheme' });
+
+/**
+ * Truncate a finding label to {@link MAX_REVIEW_FINDING_TITLE_LENGTH}
+ * grapheme clusters plus a trailing `…` when it exceeds the cap. Titles at
+ * or under the cap are returned unchanged. Grapheme-safe: never splits a
+ * surrogate pair or a ZWJ/combining sequence.
+ */
+export function truncateReviewFindingTitle(title: string): string {
+  let count = 0;
+  let end = title.length;
+  for (const segment of graphemeSegmenter.segment(title)) {
+    count += 1;
+    if (count > MAX_REVIEW_FINDING_TITLE_LENGTH) {
+      end = segment.index;
+      break;
+    }
+  }
+  if (count <= MAX_REVIEW_FINDING_TITLE_LENGTH) return title;
+  return `${title.slice(0, end)}${TITLE_ELLIPSIS}`;
+}
+
+/** Numbered fallback label for a finding whose title is empty after trimming. */
+export function fallbackReviewFindingTitle(index: number): string {
+  return `Finding ${index + 1}`;
+}
+
 const MAX_DOCUMENT_LENGTH = 1_000_000;
 const MAX_NODE_COUNT = 1_000;
 const MAX_DEPTH = 32;
@@ -90,7 +128,19 @@ export function parseTuiReviewResult(input: string): ReviewResultV1 | undefined 
     assertAttributes(annotations, []);
     assertWhitespaceOnly(annotations);
     if (annotations.children.some((child) => child.name !== 'annotation')) return undefined;
-    const findings = annotations.children.map(parseFinding);
+    const findings = annotations.children.map((child, index) => {
+      try {
+        return parseFinding(child, index);
+      } catch (error) {
+        // A finding failing ONLY label validation is kept with a truncated
+        // or numbered fallback label, never dropped, never a whole-review
+        // error. Other validation failures still reject the review.
+        if (error instanceof ReviewFindingLabelError) {
+          return error.fallback;
+        }
+        throw error;
+      }
+    });
     if (!summary || findings.length === 0) return undefined;
     return {
       schemaVersion: 1,
@@ -150,9 +200,13 @@ export function renderReviewResultText(result: ReviewResultV1): string {
     return sanitizeTerminalText(result.summary) + sanitizeTerminalText(guidanceNote);
   return [
     sanitizeTerminalText(result.summary),
-    ...result.findings.flatMap((finding) => [
+    ...result.findings.flatMap((finding, index) => [
       '',
-      `[${finding.priority}] ${sanitizeTerminalText(finding.title)}`,
+      `[${finding.priority}] ${sanitizeTerminalText(
+        finding.title.trim()
+          ? truncateReviewFindingTitle(finding.title)
+          : fallbackReviewFindingTitle(index),
+      )}`,
       sanitizeTerminalText(formatFindingLocation(finding)),
       sanitizeTerminalText(finding.content),
     ]),
@@ -169,7 +223,21 @@ export function formatFindingLocation(finding: TuiReviewFinding): string {
   return `${finding.path}:${range}${finding.side ? ` (${finding.side})` : ''}`;
 }
 
-function parseFinding(node: XmlNode): TuiReviewFinding {
+/**
+ * Signals that a finding failed ONLY label (`title`) validation. Carries a
+ * complete fallback finding (numbered `Finding <n>` label, body preserved)
+ * so the caller can accept the finding instead of losing the whole review.
+ */
+class ReviewFindingLabelError extends Error {
+  readonly fallback: TuiReviewFinding;
+  constructor(fallback: TuiReviewFinding) {
+    super('annotation title is empty');
+    this.name = 'ReviewFindingLabelError';
+    this.fallback = fallback;
+  }
+}
+
+function parseFinding(node: XmlNode, index: number): TuiReviewFinding {
   assertElement(node, 'annotation');
   assertAttributes(node, ['id', 'kind', 'priority']);
   if (requiredAttribute(node, 'kind') !== 'code-review') {
@@ -183,8 +251,23 @@ function parseFinding(node: XmlNode): TuiReviewFinding {
   const target = parseTarget(onlyChild(node, 'target'));
   const title = readTextElement(onlyChild(node, 'title'));
   const content = readTextElement(onlyChild(node, 'content'));
-  if (!title || !content) throw new Error('annotation text is empty');
-  return { id, priority, ...target, title, content };
+  if (!content) throw new Error('annotation text is empty');
+  if (!title) {
+    throw new ReviewFindingLabelError({
+      id,
+      priority,
+      ...target,
+      title: fallbackReviewFindingTitle(index),
+      content,
+    });
+  }
+  return {
+    id,
+    priority,
+    ...target,
+    title: truncateReviewFindingTitle(title),
+    content,
+  };
 }
 
 function parseTarget(
@@ -383,6 +466,9 @@ function isTuiReviewFinding(value: unknown): value is TuiReviewFinding {
     typeof value.path !== 'string' ||
     !SAFE_RELATIVE_PATH_RE.test(value.path) ||
     typeof value.title !== 'string' ||
+    // A label failing ONLY the length cap is still a valid finding: the
+    // length check is a truncation rule (see truncateReviewFindingTitle),
+    // not a rejection. Non-string or empty-after-trim labels still fail.
     !value.title.trim() ||
     typeof value.content !== 'string' ||
     !value.content.trim()
