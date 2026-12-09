@@ -1427,11 +1427,15 @@ function calcOffset(branchName: string): number {
   );
 }
 
+/** Ceiling for config git probes; a hung git must fall back to defaults, never hang startup. */
+export const CONFIG_GIT_TIMEOUT_MS = 3000;
+
 function runGit(args: string[], cwd?: string): string | null {
   try {
     const result = spawnSync("git", args, {
       encoding: "utf-8",
-      timeout: 3000,
+      timeout: CONFIG_GIT_TIMEOUT_MS,
+      killSignal: "SIGTERM",
       stdio: ["ignore", "pipe", "pipe"],
       ...(cwd ? { cwd } : {}),
     });

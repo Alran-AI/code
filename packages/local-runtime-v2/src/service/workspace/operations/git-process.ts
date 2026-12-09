@@ -1,11 +1,30 @@
 import { execFile as execFileCallback, spawn, type ExecFileException } from 'node:child_process';
 import { resolve } from 'node:path';
-import { promisify } from 'node:util';
 
 import { WorkspaceGitCommandError } from '../contracts.js';
 
-const execFile = promisify(execFileCallback);
 const GIT_MAX_BUFFER = 16 * 1024 * 1024;
+
+/**
+ * Ceiling for interactive-path git calls (quit / resume / worktree). A hung
+ * git must never hang the session: the child is sent SIGTERM at this bound
+ * and SIGKILL after {@link GIT_KILL_GRACE_MS} if it still has not exited.
+ */
+export const DEFAULT_GIT_TIMEOUT_MS = 60_000;
+/** Ceiling for network git (clone / fetch / ls-remote / checkout of remote). */
+export const DEFAULT_GIT_NETWORK_TIMEOUT_MS = 120_000;
+/** Grace between SIGTERM and SIGKILL once a git call exceeds its ceiling. */
+export const GIT_KILL_GRACE_MS = 2_000;
+
+/** Typed timeout failure raised by {@link git} / {@link gitStream}. */
+export class GitTimeoutError extends Error {
+  override readonly name = 'GitTimeoutError';
+  readonly code = 'GIT_TIMEOUT' as const;
+
+  constructor(readonly ms: number) {
+    super(`Git operation timed out after ${ms}ms`);
+  }
+}
 
 export interface GitRunResult {
   code: number;
@@ -15,12 +34,39 @@ export interface GitRunResult {
 
 export interface GitRunOptions {
   signal?: AbortSignal;
+  /** Ceiling in ms. Defaults to {@link DEFAULT_GIT_TIMEOUT_MS}. */
+  timeoutMs?: number;
 }
 
 export interface GitStreamOptions {
   signal?: AbortSignal;
   onStdout: (chunk: string) => void;
   maxStderrBytes?: number;
+  /** Ceiling in ms. Defaults to {@link DEFAULT_GIT_TIMEOUT_MS}. */
+  timeoutMs?: number;
+}
+
+function resolveTimeoutMs(timeoutMs: number | undefined): number {
+  return typeof timeoutMs === 'number' && Number.isFinite(timeoutMs) && timeoutMs > 0
+    ? timeoutMs
+    : DEFAULT_GIT_TIMEOUT_MS;
+}
+
+/** SIGTERM now, SIGKILL after the grace window if the child ignores it. */
+function killWithGrace(child: { kill(signal?: NodeJS.Signals): boolean }): void {
+  try {
+    child.kill('SIGTERM');
+  } catch {
+    // Child may already be gone.
+  }
+  const timer = setTimeout(() => {
+    try {
+      child.kill('SIGKILL');
+    } catch {
+      // Child may already be gone.
+    }
+  }, GIT_KILL_GRACE_MS);
+  timer.unref?.();
 }
 
 export async function git(
@@ -29,22 +75,54 @@ export async function git(
   options: GitRunOptions = {},
 ): Promise<GitRunResult> {
   if (options.signal?.aborted) throw abortError();
+  const timeoutMs = resolveTimeoutMs(options.timeoutMs);
+  let timedOut = false;
+  // Callback form (not promisify) so the watchdog can reach the child and
+  // escalate SIGTERM -> SIGKILL after the grace window. execFile's own
+  // `timeout`/`killSignal` sends a single signal and would leave a
+  // SIGTERM-ignoring git hanging the promise forever.
+  const run = (args: string[]) =>
+    new Promise<{ stdout: string; stderr: string }>((resolvePromise, reject) => {
+      let watchdog: ReturnType<typeof setTimeout> | undefined;
+      const child = execFileCallback(
+        'git',
+        ['-c', 'core.quotePath=false', '--no-optional-locks', ...args],
+        {
+          cwd: resolve(workspace),
+          encoding: 'utf-8',
+          env: gitEnv(),
+          maxBuffer: GIT_MAX_BUFFER,
+          ...(options.signal ? { signal: options.signal } : {}),
+        },
+        (error, stdout, stderr) => {
+          if (watchdog) clearTimeout(watchdog);
+          if (timedOut) {
+            reject(new GitTimeoutError(timeoutMs));
+          } else if (error) {
+            reject(Object.assign(error, { stdout, stderr }));
+          } else {
+            resolvePromise({ stdout: String(stdout ?? ''), stderr: String(stderr ?? '') });
+          }
+        },
+      );
+      watchdog = setTimeout(() => {
+        timedOut = true;
+        killWithGrace(child);
+        // Reject now: the caller must not wait out a SIGTERM grace period
+        // inside a wedged child. The child is still escalated to SIGKILL.
+        reject(new GitTimeoutError(timeoutMs));
+      }, timeoutMs);
+      watchdog.unref?.();
+    });
   try {
-    const result = await execFile(
-      'git',
-      ['-c', 'core.quotePath=false', '--no-optional-locks', ...args],
-      {
-        cwd: resolve(workspace),
-        encoding: 'utf-8',
-        env: gitEnv(),
-        maxBuffer: GIT_MAX_BUFFER,
-        ...(options.signal ? { signal: options.signal } : {}),
-      },
-    );
-    return { code: 0, stdout: String(result.stdout ?? ''), stderr: String(result.stderr ?? '') };
+    const result = await run(args);
+    return { code: 0, stdout: result.stdout, stderr: result.stderr };
   } catch (error) {
     if (isAbortFailure(error, options.signal)) {
       throw abortError();
+    }
+    if (timedOut || isTimeoutFailure(error)) {
+      throw error instanceof GitTimeoutError ? error : new GitTimeoutError(timeoutMs);
     }
     const err = error as ExecFileException & { stdout?: string | Buffer; stderr?: string | Buffer };
     return {
@@ -65,6 +143,7 @@ export async function gitStream(
   options: GitStreamOptions,
 ): Promise<Omit<GitRunResult, 'stdout'>> {
   if (options.signal?.aborted) throw abortError();
+  const timeoutMs = resolveTimeoutMs(options.timeoutMs);
   return new Promise((resolvePromise, reject) => {
     const child = spawn('git', ['-c', 'core.quotePath=false', '--no-optional-locks', ...args], {
       cwd: resolve(workspace),
@@ -72,13 +151,22 @@ export async function gitStream(
       stdio: ['ignore', 'pipe', 'pipe'],
       windowsHide: true,
     });
+    const watchdog = setTimeout(() => {
+      killWithGrace(child);
+      // Reject now; the child is still escalated to SIGKILL after grace.
+      finishError(new GitTimeoutError(timeoutMs));
+    }, timeoutMs);
+    watchdog.unref?.();
     const stdoutDecoder = new TextDecoder();
     const stderrDecoder = new TextDecoder();
     const stderrLimit = options.maxStderrBytes ?? 64 * 1024;
     let stderr = '';
     let settled = false;
 
-    const cleanup = () => options.signal?.removeEventListener('abort', onAbort);
+    const cleanup = () => {
+      clearTimeout(watchdog);
+      options.signal?.removeEventListener('abort', onAbort);
+    };
     const finishError = (error: unknown) => {
       if (settled) return;
       settled = true;
@@ -144,6 +232,12 @@ function abortError(): Error {
 
 function isAbortFailure(error: unknown, signal: AbortSignal | undefined): boolean {
   return signal?.aborted === true || (error instanceof Error && error.name === 'AbortError');
+}
+
+function isTimeoutFailure(error: unknown): boolean {
+  if (error instanceof GitTimeoutError) return true;
+  const err = error as { code?: unknown; killed?: unknown } | null;
+  return err?.code === 'ETIMEDOUT';
 }
 
 function bufferToString(value: string | Buffer | undefined): string {

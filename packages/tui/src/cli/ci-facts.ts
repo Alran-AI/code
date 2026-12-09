@@ -9,8 +9,15 @@ import { existsSync, mkdirSync, readFileSync, readdirSync, writeFileSync } from 
 import path from 'node:path';
 import * as ciFix from '@alran/ci-fix';
 
-export function gitText(cwd: string, args: readonly string[]): string | undefined {
-  const result = spawnSync('git', args, { cwd, encoding: 'utf8' });
+/** Ceiling for CI git probes; a hung git must not hang the CLI. */
+export const CI_GIT_TIMEOUT_MS = 60_000;
+
+export function gitText(
+  cwd: string,
+  args: readonly string[],
+  timeoutMs: number = CI_GIT_TIMEOUT_MS,
+): string | undefined {
+  const result = spawnSync('git', args, { cwd, encoding: 'utf8', timeout: timeoutMs });
   if (result.status !== 0) return undefined;
   return (result.stdout ?? '').trim();
 }

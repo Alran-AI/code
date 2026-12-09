@@ -81,9 +81,15 @@ function alranCommandFor(context: CiFixAdapterContext): readonly string[] {
   return ['alran'];
 }
 
+/** Ceiling for CI-Fix git calls; a hung git must not hang the run. */
+export const CI_FIX_GIT_TIMEOUT_MS = 60_000;
+
 function git(context: CiFixAdapterContext, args: readonly string[]): string {
-  const result = spawn('git', args, { env: context.env });
+  const result = spawn('git', args, { env: context.env, timeoutMs: CI_FIX_GIT_TIMEOUT_MS });
   if (result.code !== 0) {
+    if (result.timedOut) {
+      throw new Error(`git ${args.join(' ')} timed out after ${CI_FIX_GIT_TIMEOUT_MS}ms`);
+    }
     throw new Error(`git ${args.join(' ')} failed: ${result.stderr.trim() || result.stdout.trim()}`);
   }
   return result.stdout;
