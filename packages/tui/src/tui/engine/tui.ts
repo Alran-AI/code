@@ -15,6 +15,9 @@ import {
 } from "./terminal-colors.js";
 import { getCapabilities, isImageLine, setCellDimensions } from "./terminal-image.js";
 import { extractSegments, normalizeTerminalOutput, sliceByColumn, sliceWithWidth, visibleWidth } from "./utils.js";
+import type { ScrollView } from "./components/scroll-view.js";
+import { invalidateRenderCache, setRenderCacheBuster } from "./render-cache.js";
+import { type LayoutContextOptions } from "./layout.js";
 import { readUiEnv } from "./ui-env.js";
 
 /**
@@ -246,6 +249,7 @@ export class Container implements Component {
 	}
 
 	invalidate(): void {
+		invalidateRenderCache();
 		for (const child of this.children) {
 			child.invalidate?.();
 		}
@@ -397,6 +401,12 @@ export abstract class TuiBase extends Container implements TUI {
 	private terminalColorSchemeNotificationsEnabled = false;
 	protected readonly logDirectory: string;
 
+	/**
+	 * Persistent render cache shared across layout frames.
+	 * Cleared on resetRenderState to avoid stale content after structural changes.
+	 */
+	protected renderCache: Map<Component, Map<number, string[]>> = new Map();
+
 	// Overlay stack for modal components rendered on top of base content
 	private focusOrderCounter = 0;
 	private overlayStack: OverlayStackEntry[] = [];
@@ -429,7 +439,9 @@ export abstract class TuiBase extends Container implements TUI {
 		return splitPhysicalRows(super.render(width));
 	}
 
-	protected resetRenderState(): void {}
+	protected resetRenderState(): void {
+		this.renderCache.clear();
+	}
 
 	protected onTerminalResize(): void {
 		this.requestRender();
@@ -764,6 +776,8 @@ export abstract class TuiBase extends Container implements TUI {
 
 	start(): void {
 		this.stopped = false;
+		// Register the cache buster so Container.invalidate() busts the render cache.
+		setRenderCacheBuster(() => this.renderCache.clear());
 		this.beforeTerminalStart();
 		this.terminal.start(
 			(data) => this.handleTerminalInput(data),
