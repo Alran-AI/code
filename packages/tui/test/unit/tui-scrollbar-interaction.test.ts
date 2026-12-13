@@ -335,6 +335,7 @@ describe("Scrollbar interaction boundaries", () => {
 
       if (change === "footer shrink") footerRows = 0;
       else lines = lines.slice(0, change === "content shrink" ? 50 : 0);
+      layout.fullscreenLayoutRoot.invalidate();
       tui.renderNow();
       await terminal.flush();
       const anchor = tui.viewportTop;
@@ -342,6 +343,7 @@ describe("Scrollbar interaction boundaries", () => {
 
       for (let chunk = 0; chunk < 20; chunk++) {
         lines.push(`streamed-${chunk}`);
+        layout.fullscreenLayoutRoot.invalidate();
         layout.followBottom();
         tui.renderNow();
         await terminal.flush();
@@ -353,6 +355,7 @@ describe("Scrollbar interaction boundaries", () => {
       expect(tui.isFollowingOutput).toBe(true);
       expect(viewportText(terminal)).toContain("streamed-19");
       lines.push("resumed-stream");
+      layout.fullscreenLayoutRoot.invalidate();
       layout.followBottom();
       tui.renderNow();
       await terminal.flush();
@@ -388,6 +391,7 @@ describe("Scrollbar interaction boundaries", () => {
     expect(viewportText(terminal)).toContain("line-00");
 
     content.appendLine("line-60");
+    layout.fullscreenLayoutRoot.invalidate();
     layout.followBottom();
     tui.requestRender();
     await terminal.waitForRender();
@@ -408,6 +412,7 @@ describe("Scrollbar interaction boundaries", () => {
     expect(tui.isFollowingOutput).toBe(false);
 
     content.appendLine("line-61");
+    layout.fullscreenLayoutRoot.invalidate();
     layout.followBottom();
     tui.requestRender();
     await terminal.waitForRender();
@@ -418,6 +423,7 @@ describe("Scrollbar interaction boundaries", () => {
     expect(viewportText(terminal)).toContain("line-61");
 
     content.appendLine("line-62");
+    layout.fullscreenLayoutRoot.invalidate();
     layout.followBottom();
     tui.requestRender();
     await terminal.waitForRender();

@@ -270,6 +270,7 @@ export class TuiMainScreen extends TuiBase implements TUI {
 	}
 
 	protected override resetRenderState(): void {
+		super.resetRenderState();
 		this.viewportLayouts = [];
 		this.hadOverlays = false;
 		this.cancelResize();
