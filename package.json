@@ -39,7 +39,8 @@
     "test:artifact": "node --test test/public-artifact.test.mjs",
     "test:release-tools": "node --test test/source-sync.test.mjs",
     "lint": "pnpm run lint:tui",
-    "lint:tui": "eslint packages/tui/src packages/tui/test --ext .ts,.mjs --quiet"
+    "lint:tui": "eslint packages/tui/src packages/tui/test --ext .ts,.mjs --quiet",
+    "ci:check": "pnpm verify --profile full"
   },
   "devDependencies": {
     "@types/node": "^20.19.0",
