@@ -1,6 +1,47 @@
 import type { PluginReaderDiagnostic } from '../types.js';
 import { agentDiagnostic } from './accept.js';
 
+/**
+ * Maximum frontmatter size (Claude Code parity): an Agent whose frontmatter
+ * block exceeds this is not loaded. Measured as the UTF-8 byte length
+ * (`Buffer.byteLength(..., 'utf8')`) of the whole block — opening `---` line
+ * through the closing `---` delimiter inclusive, excluding the line
+ * terminator after the closing delimiter. Exactly at the limit loads;
+ * limit+1 is blocked. Mirrored in the skill frontmatter parser and
+ * `@alran/skills` (separate package boundaries).
+ */
+export const MAX_FRONTMATTER_BYTES = 64 * 1024;
+
+const FRONTMATTER_OPENING = /^---\r?\n/u;
+const FRONTMATTER_CLOSING = /(?:^|\r?\n)---(?:\r?\n|$)/u;
+
+/**
+ * Frontmatter block size in UTF-8 bytes, or 0 when the file has no
+ * frontmatter. The closing-delimiter scan is capped at the limit (plus a
+ * small window for a delimiter straddling the cap): an unclosed block that
+ * runs past the cap reports a byte count above the limit instead of scanning
+ * the whole file, so callers can fail closed without parsing YAML first.
+ */
+export function measureAgentFrontmatterBytes(content: string): number {
+  const opening = FRONTMATTER_OPENING.exec(content);
+  if (!opening) return 0;
+  const start = opening[0].length;
+  // UTF-8 bytes >= UTF-16 code units, so a window of limit+8 code units past
+  // the opening delimiter provably covers any block at or under the limit.
+  const windowEnd = Math.min(content.length, start + MAX_FRONTMATTER_BYTES + 8);
+  const closing = FRONTMATTER_CLOSING.exec(content.slice(start, windowEnd));
+  if (closing?.index !== undefined) {
+    const prefix =
+      closing[0].startsWith('\r\n') ? 2 : closing[0].startsWith('\n') ? 1 : 0;
+    const end = start + closing.index + prefix + 3; // delimiterEnd (terminator excluded)
+    return Buffer.byteLength(content.slice(0, end), 'utf8');
+  }
+  if (windowEnd < content.length) {
+    return Buffer.byteLength(content.slice(0, windowEnd), 'utf8');
+  }
+  return Buffer.byteLength(content, 'utf8');
+}
+
 /** Compatible Plugin Agent fields that Desktop deliberately does not honour. */
 const IGNORED_FIELDS = new Set([
   'hooks',

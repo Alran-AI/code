@@ -576,6 +576,33 @@ function isStdinCodeInterpreterToken(token: string | undefined): boolean {
 // ---------------------------------------------------------------------------
 
 /**
+ * True when a bare `eval` token sits in command position (start of a
+ * (sub)command, after a shell separator/pipeline/`$(`/subshell opener),
+ * optionally behind transparent wrappers (`sudo`, `command`, `exec`,
+ * `env` + its flags/assignments) or a directory prefix (`/bin/eval`),
+ * and is followed by whitespace, a separator, `)`, or end of input.
+ *
+ * Deliberately NOT matched: `eval` as an argument-path segment
+ * (`tests/eval`, `a/b/c/eval`, `tests/eval.ts`, `eval/foo.txt`,
+ * `./eval`, `x/source`-style branch/path tokens naming an `eval`
+ * segment). A leading `/` (`/eval`, `/bin/eval`) IS command position —
+ * a binary invoked by absolute path — and still matches.
+ */
+function hasEvalInCommandPosition(surface: string): boolean {
+  // Command-position anchors: start, or after ; | & newline, $( , ` , ( ,
+  // optionally preceded by `{`/`!`/`time` grouping noise handled by the
+  // wrapper-word loop below.
+  const COMMAND_POSITION_RE =
+    /(?:^|[;&|\n`(]|\$\(|<\(|>\()\s*(?:(?:[A-Z_][A-Z0-9_]*=\S*)\s+)*(?:(?:sudo|command|exec|env)\s+(?:(?:-\S+|[A-Z_][A-Z0-9_]*=\S*)\s+)*|\{\s*|!\s*|time\s+)*((?:[\w.~+-]+\/|\/)*eval)(?=$|[\s;&|)<`])/i;
+  if (COMMAND_POSITION_RE.test(surface)) return true;
+  // Executor wrappers forward the next word to execution: `xargs eval`,
+  // `parallel eval ::: x`, `timeout 5 eval ...`, `find . -exec eval {} +`.
+  const EXECUTOR_WRAPPER_RE =
+    /(?:\b(?:xargs|parallel|timeout|nohup|nice|stdbuf|ionice|setsid|flock)\s+(?:(?:-\S+|[A-Z_][A-Z0-9_]*=\S*|\d+(?:\.\d+)?[smhd]?)\s+)*|(?:^|\s)-exec(?:dir)?\s+)((?:[\w.~+-]+\/)*eval)(?=$|[\s;&|)<`])/i;
+  return EXECUTOR_WRAPPER_RE.test(surface);
+}
+
+/**
  * Check if a bash command is safe (no shell injection patterns).
  *
  * Returns `null` if safe, or a reason string if unsafe.
@@ -596,8 +623,20 @@ export function bashCommandIsSafe(command: string): string | null {
     return 'Contains process substitution';
   }
 
-  // Check for eval
-  if (/\beval\b/.test(permissionSurface)) {
+  // Check for eval — only in command position, never as a path/branch
+  // segment. The previous `/\beval\b/` matched `eval` inside
+  // `tests/eval`, `a/b/eval`, `tests/eval.ts` ( `/` and `.` are regex word
+  // boundaries ), refusing ordinary commands that name such a path or
+  // branch e.g. `cat tests/eval/foo.txt`, `git checkout tests/eval`.
+  // Shell `eval` is a builtin that executes its arguments; it can only
+  // appear at command position: start of a (sub)command, after a shell
+  // separator / pipeline / command-substitution opener / subshell opener,
+  // optionally prefixed by wrappers (`sudo`/`command`/`exec`/`env` +
+  // flags/assignments) or a path prefix (`/bin/eval`), and followed by
+  // whitespace, `;`, `|`, `&`, `)`, or end of input. An argument-position
+  // `eval` (`cat eval`, `git checkout eval`, `echo eval` — the latter
+  // already masked as echo data) is data, not execution.
+  if (hasEvalInCommandPosition(permissionSurface)) {
     return 'Contains eval';
   }
 

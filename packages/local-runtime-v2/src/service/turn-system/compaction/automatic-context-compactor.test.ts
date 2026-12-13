@@ -17,6 +17,7 @@ import {
   AutomaticContextCompactor,
   createAutomaticContextRequestFilterHook,
   createRequestMediaGuardHook,
+  type CompactionGaveUpNotice,
 } from "./automatic-context-compactor.js";
 import { ToolResultArchiver } from "./algorithm/tool-result-archiver.js";
 import {
@@ -2156,6 +2157,286 @@ async function expectBuiltinCheckpointPrompt(
     CHECKPOINT_SYSTEM_PROMPT,
   );
 }
+
+type GaveUpLogPayload = CompactionGaveUpNotice & { readonly event: string };
+
+interface GaveUpLogger {
+  readonly info: ReturnType<typeof vi.fn>;
+  readonly error: ReturnType<typeof vi.fn>;
+  readonly calls: unknown[][];
+}
+
+function gaveUpNotices(logger: GaveUpLogger) {
+  return logger.calls
+    .map(([fields]) => fields as GaveUpLogPayload)
+    .filter((fields) => fields?.event === "context_compaction_gave_up");
+}
+
+function gaveUpLogger(): GaveUpLogger {
+  const calls: unknown[][] = [];
+  const record = vi.fn((...args: unknown[]) => {
+    calls.push(args);
+  });
+  return { info: record, error: record, calls };
+}
+
+const gaveUpModel: Model<"anthropic-messages"> = {
+  id: "model-1",
+  name: "Model 1",
+  api: "anthropic-messages",
+  provider: "test",
+  baseUrl: "https://example.invalid",
+  reasoning: false,
+  input: ["text"],
+  cost: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0 },
+  contextWindow: 20_000,
+  maxTokens: 4_096,
+};
+
+describe("AutomaticContextCompactor give-up notice", () => {
+  it("emits exactly one attempts-exhausted notice when no checkpoint candidate fits", async () => {
+    const logger = gaveUpLogger();
+    const messages: AgentMessage[] = [
+      {
+        role: "user",
+        content: [{ type: "text", text: "x".repeat(20_000) }],
+        timestamp: 1,
+      },
+    ];
+    const compactor = automaticCompactor(undefined, undefined, logger);
+    const input = {
+      sessionId: "session-gave-up-exhausted",
+      phase: "initial" as const,
+      messages,
+      thinkingLevel: "off" as const,
+      model: gaveUpModel,
+      streamFn: vi.fn<StreamFn>(),
+    };
+
+    await expect(compactor.compactBeforeLlm(input)).rejects.toMatchObject({
+      code: "COMPACTION_INPUT_TOO_LARGE",
+    });
+    const notices = gaveUpNotices(logger);
+    expect(notices).toHaveLength(1);
+    expect(notices[0]).toMatchObject({
+      kind: "compaction-gave-up",
+      reason: "attempts-exhausted",
+      attempts: 0,
+      event: "context_compaction_gave_up",
+    });
+    expect(typeof notices[0]?.timestamp).toBe("number");
+    expect(JSON.stringify(notices[0])).not.toContain("xxxx");
+
+    // Re-entry with the same footprint in the same turn dedupes.
+    await expect(compactor.compactBeforeLlm(input)).rejects.toMatchObject({
+      code: "COMPACTION_INPUT_TOO_LARGE",
+    });
+    expect(gaveUpNotices(logger)).toHaveLength(1);
+  });
+
+  it("emits exactly one provider-failed notice after the bounded provider retry", async () => {
+    const logger = gaveUpLogger();
+    const messages: AgentMessage[] = [
+      {
+        role: "user",
+        content: [{ type: "text", text: "long session history ".repeat(4_000) }],
+        timestamp: 1,
+      },
+      {
+        role: "user",
+        content: [{ type: "text", text: "continue" }],
+        timestamp: 2,
+      },
+    ];
+    const streamFn: StreamFn = vi.fn(() =>
+      completedStream({
+        ...summaryMessage(gaveUpModel),
+        content: [{ type: "text", text: "" }],
+        stopReason: "error",
+        errorMessage: "provider exploded",
+      }),
+    );
+    const model = { ...gaveUpModel, contextWindow: 1_000_000 };
+    const rawTokens = createLocalContextFootprintMeasurer({ model }).measure(messages)
+      .inputTokens;
+    expect(rawTokens).toBeGreaterThan(0);
+    // The built-in trigger (95% of window minus output reserve) and the
+    // provider input limit (95% of window) coincide at small windows, so
+    // no window satisfies trigger+fits simultaneously — proven by the
+    // solver attempt failing with triggerAt === providerInputLimit. Use
+    // the user-configured trigger (compactionTriggerAt, as the
+    // getCompactionTriggerAt tests do) set just below rawTokens, with a
+    // large window so the checkpoint request fits locally and the
+    // Provider failure itself is reached instead of the local
+    // COMPACTION_INPUT_TOO_LARGE budget check.
+    const triggerAt = rawTokens - 1;
+    const configured = resolveCompactionTokenBudget({
+      contextWindow: model.contextWindow,
+      configuredMaxOutputTokens: model.maxTokens,
+    });
+    expect(rawTokens).toBeGreaterThan(triggerAt);
+    expect(rawTokens).toBeLessThanOrEqual(configured.providerInputLimit);
+
+    // getCompactionTriggerAt is a compactor dependency (read via
+    // readCompactionTriggerAt in probe/compact), not a compact input field.
+    const triggeredCompactor = automaticCompactor(undefined, undefined, logger, {
+      getCompactionTriggerAt: () => triggerAt,
+    });
+    await expect(
+      triggeredCompactor.compactBeforeLlm({
+        sessionId: "session-gave-up-provider",
+        phase: "initial",
+        messages,
+        thinkingLevel: "off",
+        model,
+        streamFn,
+      }),
+    ).rejects.toMatchObject({ code: "CHECKPOINT_PROVIDER_FAILED" });
+    // The Provider was actually called (bounded retry: at least one attempt
+    // reached the stream), proving this is the provider-failure path and
+    // not the local budget rejection.
+    expect(vi.mocked(streamFn).mock.calls.length).toBeGreaterThan(0);
+    const notices = gaveUpNotices(logger);
+    expect(notices).toHaveLength(1);
+    expect(notices[0]).toMatchObject({
+      kind: "compaction-gave-up",
+      reason: "provider-failed",
+      attempts: 2,
+    });
+  });
+
+  it("emits exactly one insufficient-savings notice when the tool-result candidate cannot materialize", async () => {
+    const logger = gaveUpLogger();
+    const messages = Array.from({ length: 10 }, (_, index): AgentMessage[] => {
+      const id = `gave-up-archive-${index}`;
+      return [
+        {
+          role: "assistant",
+          content: [
+            { type: "toolCall", id, name: "read", arguments: { path: `/${id}` } },
+          ],
+          provider: "test",
+          api: "anthropic-messages",
+          model: "model-1",
+          stopReason: "toolUse",
+          usage: {
+            input: 0,
+            output: 0,
+            cacheRead: 0,
+            cacheWrite: 0,
+            totalTokens: 0,
+            cost: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0, total: 0 },
+          },
+          timestamp: index * 2 + 1,
+        } as AgentMessage,
+        {
+          role: "toolResult",
+          toolCallId: id,
+          toolName: "read",
+          content: [{ type: "text", text: "x".repeat(64 * 1_024) }],
+          isError: false,
+          timestamp: index * 2 + 2,
+        },
+      ];
+    }).flat();
+    const archiver = new ToolResultArchiver({
+      writeArtifact: vi.fn(async () => {
+        throw new Error("artifact write failed");
+      }),
+    });
+    const compactor = automaticCompactor(undefined, undefined, logger, {
+      toolResultArchiver: archiver,
+    });
+    const input = {
+      sessionId: "session-gave-up-savings",
+      phase: "initial" as const,
+      messages,
+      thinkingLevel: "off" as const,
+      model: { ...gaveUpModel, contextWindow: 1_000_000 },
+      tools: [{ name: "read", description: "Read", parameters: { type: "object" } }],
+    };
+    expect(compactor.probeBeforeLlm(input).shouldStart).toBe(true);
+
+    await expect(compactor.compactBeforeLlm(input)).resolves.toEqual({
+      status: "unchanged",
+      reason: "nothing-to-compact",
+    });
+    const notices = gaveUpNotices(logger);
+    expect(notices).toHaveLength(1);
+    expect(notices[0]).toMatchObject({
+      kind: "compaction-gave-up",
+      reason: "insufficient-savings",
+      attempts: 0,
+    });
+  });
+
+  it("emits no give-up notice on successful compaction or when nothing triggers", async () => {
+    const logger = gaveUpLogger();
+    const messages = Array.from({ length: 10 }, (_, index): AgentMessage[] => {
+      const id = `gave-up-success-${index}`;
+      return [
+        {
+          role: "assistant",
+          content: [
+            { type: "toolCall", id, name: "read", arguments: { path: `/${id}` } },
+          ],
+          provider: "test",
+          api: "anthropic-messages",
+          model: "model-1",
+          stopReason: "toolUse",
+          usage: {
+            input: 0,
+            output: 0,
+            cacheRead: 0,
+            cacheWrite: 0,
+            totalTokens: 0,
+            cost: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0, total: 0 },
+          },
+          timestamp: index * 2 + 1,
+        } as AgentMessage,
+        {
+          role: "toolResult",
+          toolCallId: id,
+          toolName: "read",
+          content: [{ type: "text", text: "x".repeat(64 * 1_024) }],
+          isError: false,
+          timestamp: index * 2 + 2,
+        },
+      ];
+    }).flat();
+    const archiver = new ToolResultArchiver({
+      writeArtifact: vi.fn(async (input: { readonly toolCallId: string }) => ({
+        reference: `/session/reports/tool-outputs/${input.toolCallId}.txt`,
+      })),
+    });
+    const compactor = automaticCompactor(undefined, undefined, logger, {
+      toolResultArchiver: archiver,
+    });
+    const tools = [{ name: "read", description: "Read", parameters: { type: "object" } }];
+
+    await expect(
+      compactor.compactBeforeLlm({
+        sessionId: "session-gave-up-success",
+        phase: "initial",
+        messages,
+        thinkingLevel: "off",
+        model: { ...gaveUpModel, contextWindow: 1_000_000 },
+        tools,
+      }),
+    ).resolves.toMatchObject({ status: "completed", method: "tool_archive" });
+    await expect(
+      compactor.compactBeforeLlm({
+        sessionId: "session-gave-up-success",
+        phase: "initial",
+        messages: [{ role: "user", content: [{ type: "text", text: "hi" }], timestamp: 1 }],
+        thinkingLevel: "off",
+        model: gaveUpModel,
+        tools,
+      }),
+    ).resolves.toEqual({ status: "unchanged", reason: "nothing-to-compact" });
+    expect(gaveUpNotices(logger)).toHaveLength(0);
+  });
+});
 
 describe("AutomaticContextCompactor byte failure protection", () => {
   it.each(["initial", "iteration"] as const)(

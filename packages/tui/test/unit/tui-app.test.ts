@@ -3783,7 +3783,12 @@ describe("createTuiApp", () => {
     expect(app.interaction.isActive()).toBe(true);
     expect(terminal.mouseTracking).toBe(false);
 
+    // Batch 7 (/help search): typing now filters commands by the typed
+    // query instead of closing the panel; Enter ends the search and a
+    // second Enter closes Help.
     terminal.input?.("m");
+    terminal.input?.("\r");
+    expect(app.interaction.isActive()).toBe(true);
     terminal.input?.("\r");
 
     expect(app.tui.hasOverlay()).toBe(false);
@@ -6258,6 +6263,10 @@ describe("createTuiApp", () => {
     expect(app.interaction.isActive()).toBe(true);
 
     for (const character of "docs") terminal.input?.(character);
+    // /help search (Batch 7): typed characters filter the command list;
+    // Enter ends the search, a second Enter closes Help.
+    terminal.input?.("\r");
+    expect(app.interaction.isActive()).toBe(true);
     terminal.input?.("\r");
     expect(app.tui.hasOverlay()).toBe(false);
     expect(app.interaction.isActive()).toBe(false);

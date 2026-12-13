@@ -1,4 +1,10 @@
-import { constants as fsConstants, promises as fs, readdirSync, statSync } from 'node:fs';
+import {
+  constants as fsConstants,
+  promises as fs,
+  lstatSync,
+  readdirSync,
+  statSync,
+} from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 
@@ -6,6 +12,7 @@ import yaml from 'js-yaml';
 import { subscribeToSkillDirectory } from './directory-watcher.js';
 
 import type {
+  SkillArguments,
   SkillCatalogRender,
   SkillDiagnostic,
   SkillEntry,
@@ -69,6 +76,96 @@ export function resolveSkillContentVariables(content: string): string {
   return content.split('{{DATA_DIR}}').join(normalizedDir);
 }
 
+/**
+ * Upstream caps (Claude Code): only the first 64 named arguments are filled,
+ * and placeholder names are truncated to 64 characters before lookup. This
+ * bounds invocation work for skills declaring huge argument lists.
+ */
+export const MAX_SKILL_ARGUMENT_NAMES = 64;
+export const MAX_SKILL_ARGUMENT_NAME_CHARS = 64;
+
+const SKILL_ARGUMENT_NAME_CHAR = /[A-Za-z0-9_-]/u;
+const SKILL_ARGUMENT_NAME_START = /[A-Za-z_]/u;
+
+/**
+ * Fill skill content placeholders in a single left-to-right pass:
+ * `$1`..`$9` positional (1-based), `$ARGUMENTS` all positional args joined
+ * by a space (empty when none), `$name` from `namedArguments` where name is
+ * `[A-Za-z_][A-Za-z0-9_-]*`. `$$` escapes to a literal `$`. Unknown or
+ * missing placeholders are preserved literally; substituted values are
+ * never rescanned. Positional wins for digits even if a named argument
+ * claims that key. Empty/absent args leave content unchanged — except that
+ * `$ARGUMENTS` with a present-but-empty args object still expands to empty
+ * (matching upstream: the placeholder itself opts into expansion).
+ *
+ * Apply AFTER `resolveSkillContentVariables` so `{{DATA_DIR}}` resolves
+ * first and argument values containing `{{DATA_DIR}}` stay literal.
+ */
+export function substituteSkillArguments(
+  content: string,
+  args: SkillArguments | undefined,
+): string {
+  if (args === undefined) return content;
+  const positional = args.arguments ?? [];
+  const namedSource = args.namedArguments ?? {};
+  // First 64 named entries in insertion order are fillable.
+  const named = new Map<string, string>();
+  for (const [key, value] of Object.entries(namedSource)) {
+    if (named.size >= MAX_SKILL_ARGUMENT_NAMES) break;
+    named.set(key, value);
+  }
+  if (positional.length === 0 && named.size === 0 && !content.includes('$ARGUMENTS')) {
+    return content;
+  }
+
+  let out = '';
+  let index = 0;
+  while (index < content.length) {
+    const dollar = content.indexOf('$', index);
+    if (dollar === -1) {
+      out += content.slice(index);
+      break;
+    }
+    out += content.slice(index, dollar);
+    const next = content[dollar + 1];
+    if (next === '$') {
+      out += '$';
+      index = dollar + 2;
+      continue;
+    }
+    if (next !== undefined && next >= '1' && next <= '9') {
+      const value = positional[Number(next) - 1];
+      out += value === undefined ? `$${next}` : value;
+      index = dollar + 2;
+      continue;
+    }
+    if (next !== undefined && SKILL_ARGUMENT_NAME_START.test(next)) {
+      let end = dollar + 1;
+      while (end < content.length && SKILL_ARGUMENT_NAME_CHAR.test(content[end] ?? '')) {
+        end += 1;
+      }
+      const rawName = content.slice(dollar + 1, end);
+      if (rawName === 'ARGUMENTS') {
+        out += positional.join(' ');
+        index = end;
+        continue;
+      }
+      const lookupName =
+        rawName.length > MAX_SKILL_ARGUMENT_NAME_CHARS
+          ? rawName.slice(0, MAX_SKILL_ARGUMENT_NAME_CHARS)
+          : rawName;
+      const value = named.get(lookupName);
+      out += value === undefined ? content.slice(dollar, end) : value;
+      index = end;
+      continue;
+    }
+    // `$0`, `$-`, trailing `$`, etc. are not placeholders.
+    out += '$';
+    index = dollar + 1;
+  }
+  return out;
+}
+
 const SOURCE_RANK: Record<SkillSourceKind, number> = {
   project: 0,
   workspace: 1,
@@ -77,6 +174,17 @@ const SOURCE_RANK: Record<SkillSourceKind, number> = {
   user: 3,
   builtin: 4,
 };
+
+/**
+ * Maximum frontmatter size (Claude Code parity): a skill whose frontmatter
+ * block exceeds this is not loaded. Measured as the UTF-8 byte length
+ * (`Buffer.byteLength(..., 'utf8')`) of the whole block — opening `---` line
+ * through the closing `---` delimiter inclusive, excluding the line
+ * terminator after the closing delimiter. Exactly at the limit loads;
+ * limit+1 is blocked. Mirrored in `local-runtime-v2` (separate package
+ * boundary).
+ */
+export const MAX_FRONTMATTER_BYTES = 64 * 1024;
 
 const DEFAULT_RENDER_BUDGET_CHARS = 20_000;
 const DEFAULT_EXTERNAL_DESCRIPTION_CHARS = 120;
@@ -478,13 +586,98 @@ function allowsDirectorySymlinkOutsideRoot(root: SkillSourceRoot): boolean {
   );
 }
 
+/**
+ * Directory names never descended into while walking a `.git/skills`
+ * subtree (see `discoverSkillEntryDirs`). First-level children of a root
+ * keep their historical behavior — including a `node_modules` directory
+ * that itself contains a `SKILL.md` — because the first-level walk has
+ * never excluded anything.
+ */
+const GIT_SKILLS_EXCLUDED_NAMES = new Set(['node_modules']);
+
+/**
+ * Discover the directories under a skill root that may contain a
+ * `SKILL.md`. Historically this was exactly the first level of the root.
+ *
+ * Claude Code parity: skills can live under a `.git` directory (plugin and
+ * worktree layouts place them at `<root>/.git/skills/<name>/SKILL.md`), so
+ * the `.git/skills` subtree is walked as well — `<root>/.git/skills` is a
+ * container whose children are skills, and a child without its own
+ * `SKILL.md` may be one category level holding skills. Only that subtree
+ * is descended into; other `.git` internals (`hooks/`, `objects/`, ...)
+ * are never enumerated, so discovery stays bounded by the configured
+ * roots plus directories reachable through them. A directory that
+ * contains a `SKILL.md` is a leaf: the walk never continues into it.
+ *
+ * The same walk backs both scanning (`listSkillFiles`) and watch-target
+ * selection (`listWatchableSkillDirs`), so a skill under `.git` is watched
+ * exactly when it is loadable.
+ */
+function discoverSkillEntryDirs(rootPath: string): string[] {
+  const dirs: string[] = [];
+  const seen = new Set<string>();
+  const push = (dir: string): void => {
+    if (!seen.has(dir)) {
+      seen.add(dir);
+      dirs.push(dir);
+    }
+  };
+  const readChildren = (dir: string) => {
+    try {
+      return readdirSync(dir, { withFileTypes: true });
+    } catch {
+      return [];
+    }
+  };
+  const hasSkillFile = (dir: string): boolean => {
+    try {
+      return statSync(path.join(dir, 'SKILL.md')).isFile();
+    } catch {
+      return false;
+    }
+  };
+
+  for (const child of readChildren(rootPath)) {
+    if (!child.isDirectory() && !child.isSymbolicLink()) continue;
+    const entryDir = path.join(rootPath, child.name);
+    push(entryDir);
+    if (child.name !== '.git') continue;
+
+    // `.git/skills` container: its children are skill directories, except
+    // that a child without a SKILL.md is treated as one category level.
+    const containerDir = path.join(entryDir, 'skills');
+    const visitCategory = (dir: string): void => {
+      for (const grandchild of readChildren(dir)) {
+        if (!grandchild.isDirectory() && !grandchild.isSymbolicLink()) continue;
+        if (GIT_SKILLS_EXCLUDED_NAMES.has(grandchild.name)) continue;
+        push(path.join(dir, grandchild.name));
+      }
+    };
+    for (const skillChild of readChildren(containerDir)) {
+      if (!skillChild.isDirectory() && !skillChild.isSymbolicLink()) continue;
+      if (GIT_SKILLS_EXCLUDED_NAMES.has(skillChild.name)) continue;
+      const skillDir = path.join(containerDir, skillChild.name);
+      push(skillDir);
+      if (!hasSkillFile(skillDir)) visitCategory(skillDir);
+    }
+    // Watch/scan the container itself so skills created under it after
+    // startup are picked up (a SKILL.md placed directly in the container
+    // loads as a skill named "skills", matching first-level behavior).
+    try {
+      if (statSync(containerDir).isDirectory()) push(containerDir);
+    } catch {
+      // No `.git/skills` subtree in this root; nothing more to discover.
+    }
+  }
+  return dirs.sort();
+}
+
 async function listSkillFiles(
   root: CanonicalRoot,
   diagnostics: SkillDiagnostic[],
 ): Promise<SkillFileCandidate[]> {
-  let children;
   try {
-    children = await fs.readdir(root.canonicalPath, { withFileTypes: true });
+    await fs.readdir(root.canonicalPath, { withFileTypes: true });
   } catch (error) {
     diagnostics.push({
       level: 'warning',
@@ -496,13 +689,12 @@ async function listSkillFiles(
   }
 
   const files: SkillFileCandidate[] = [];
-  for (const child of children) {
-    if (!child.isDirectory() && !child.isSymbolicLink()) continue;
-
-    const entryDir = path.join(root.canonicalPath, child.name);
+  for (const entryDir of discoverSkillEntryDirs(root.canonicalPath)) {
     let contentDir = entryDir;
     let allowOutsideRoot = false;
-    if (child.isSymbolicLink()) {
+    const childStat = await fs.lstat(entryDir).catch(() => undefined);
+    if (!childStat) continue;
+    if (childStat.isSymbolicLink()) {
       try {
         if (!(await fs.stat(entryDir)).isDirectory()) {
           diagnostics.push({
@@ -672,12 +864,15 @@ async function parseSkillFile(
     return { key, diagnostics };
   }
 
-  const { frontmatter, displayNames, descriptions, body } = parseFrontmatter(
+  const { frontmatter, displayNames, descriptions, body, blocked } = parseFrontmatter(
     content,
     diagnostics,
     root.id,
     fileLocation,
   );
+  if (blocked) {
+    return { key, diagnostics };
+  }
   const title = stringValue(frontmatter.title) ?? firstHeading(body);
   const description = stringValue(frontmatter.description) ?? firstDescription(body);
   const name = stringValue(frontmatter.name) ?? path.basename(path.dirname(fileLocation));
@@ -817,19 +1012,23 @@ function sameSkillFileStat(expected: SkillFileStat, actual: SkillFileStat): bool
 function listWatchableSkillDirs(root: SkillSourceRoot): string[] {
   const { rootPath } = root;
   try {
-    return readdirSync(rootPath, { withFileTypes: true })
-      .filter((child) => {
-        if (child.isDirectory()) return true;
-        if (!child.isSymbolicLink() || !allowsDirectorySymlinkOutsideRoot(root)) return false;
-        try {
-          // Watch linked directories even before they contain a SKILL.md.
-          return statSync(path.join(rootPath, child.name)).isDirectory();
-        } catch {
-          return false;
-        }
-      })
-      .map((child) => path.join(rootPath, child.name))
-      .sort();
+    // Same walk as scanning, so every loadable skill directory — including
+    // skills under `<root>/.git/skills` — gets a non-recursive watcher.
+    // `directory-watcher.ts` watches one directory at a time on every
+    // platform (no recursive `fs.watch`), so including the `.git/skills`
+    // container and its children here is what makes edits under `.git`
+    // reload live.
+    return discoverSkillEntryDirs(rootPath).filter((entryDir) => {
+      try {
+        const entryStat = lstatSync(entryDir);
+        if (entryStat.isDirectory()) return true;
+        if (!entryStat.isSymbolicLink() || !allowsDirectorySymlinkOutsideRoot(root)) return false;
+        // Watch linked directories even before they contain a SKILL.md.
+        return statSync(entryDir).isDirectory();
+      } catch {
+        return false;
+      }
+    });
   } catch {
     return [];
   }
@@ -843,6 +1042,33 @@ function errorCode(error: unknown): string | undefined {
   return typeof code === 'string' ? code : undefined;
 }
 
+/**
+ * Frontmatter block size in UTF-8 bytes, or 0 when the file has no
+ * frontmatter. The closing-delimiter scan is capped at the limit (plus a
+ * small window for a delimiter straddling the cap): an unclosed block that
+ * runs past the cap reports a byte count above the limit instead of scanning
+ * the whole file, so the caller can fail closed.
+ */
+function measureFrontmatterBytes(content: string): number {
+  const opening = /^---\r?\n/.exec(content);
+  if (!opening) return 0;
+  const start = opening[0].length;
+  // UTF-8 bytes >= UTF-16 code units, so a window of limit+8 code units past
+  // the opening delimiter provably covers any block at or under the limit.
+  const windowEnd = Math.min(content.length, start + MAX_FRONTMATTER_BYTES + 8);
+  const closing = /(?:^|\r?\n)---(?:\r?\n|$)/.exec(content.slice(start, windowEnd));
+  if (closing?.index !== undefined) {
+    const prefix =
+      closing[0].startsWith('\r\n') ? 2 : closing[0].startsWith('\n') ? 1 : 0;
+    const end = start + closing.index + prefix + 3; // delimiterEnd (terminator excluded)
+    return Buffer.byteLength(content.slice(0, end), 'utf8');
+  }
+  if (windowEnd < content.length) {
+    return Buffer.byteLength(content.slice(0, windowEnd), 'utf8');
+  }
+  return Buffer.byteLength(content, 'utf8');
+}
+
 function parseFrontmatter(
   content: string,
   diagnostics: SkillDiagnostic[],
@@ -853,10 +1079,27 @@ function parseFrontmatter(
   displayNames?: Record<string, string>;
   descriptions?: Record<string, string>;
   body: string;
+  /** Set when the skill must not load (oversized frontmatter). */
+  blocked?: true;
 } {
   const startMatch = /^---\r?\n/.exec(content);
   if (!startMatch) {
     return { frontmatter: {}, body: content };
+  }
+
+  const frontmatterBytes = measureFrontmatterBytes(content);
+  if (frontmatterBytes > MAX_FRONTMATTER_BYTES) {
+    diagnostics.push({
+      level: 'warning',
+      code: 'frontmatter_too_large',
+      rootId,
+      locationUri: locationUriFromFilePath(fileLocation),
+      path: fileLocation,
+      bytes: frontmatterBytes,
+      limit: MAX_FRONTMATTER_BYTES,
+      message: `Frontmatter in ${fileLocation} is ${frontmatterBytes} bytes, exceeding the ${MAX_FRONTMATTER_BYTES} byte limit; skill not loaded`,
+    });
+    return { frontmatter: {}, body: '', blocked: true };
   }
 
   const frontmatterStart = startMatch[0].length;

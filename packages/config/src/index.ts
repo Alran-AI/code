@@ -2,6 +2,18 @@ export { isTelemetryChannelEnabled, type TelemetryChannel } from './telemetry-po
 export { isLocalSourceProvenanceEnabled } from './source-provenance.js';
 export { isPtcTurnEnabled, type PtcTurnFacts } from './ptc-turn.js';
 export { writeTuiStatusLineSetting } from './tui-status-line-write.js';
+export {
+  getLockedEffortLevel,
+  parseLockedEffortLevel,
+  resolveEffectiveEffort,
+} from './locked-effort.js';
+export type {
+  EffectiveEffortResolution,
+  EffectiveEffortSource,
+  LockedEffortLevel,
+  LockedEffortParseResult,
+  ResolveEffectiveEffortInput,
+} from './locked-effort.js';
 export { parseRunawayGuardOverride, resolveRunawayGuardConfig } from './runaway-guard-config.js';
 export type { RunawayGuardSettings, RunawayGuardOverride } from './runaway-guard-config.js';
 export {
@@ -22,6 +34,16 @@ export {
   withEffectivePromptSuggestion,
 } from './prompt-suggestion-config.js';
 export type { PromptSuggestionRemotePolicy } from './prompt-suggestion-config.js';
+export {
+  CONCISE_OUTPUT_STYLE_PROMPT,
+  EXPLANATORY_OUTPUT_STYLE_PROMPT,
+  OUTPUT_STYLE_BUILTINS,
+  OUTPUT_STYLE_MAX_LENGTH,
+  normalizeOutputStyle,
+  outputStylePromptAddition,
+  parseOutputStyle,
+} from './output-style-config.js';
+export type { OutputStyleBuiltin, OutputStyleNormalization } from './output-style-config.js';
 export {
   BRAND,
   DEFAULT_PORT,
@@ -131,6 +153,8 @@ export {
   ALRAN_API_PROVIDER_ID,
   EXTERNAL_ALRAN_PROVIDER_ID,
   isFirstPartyAlranRoute,
+  isRetiredModelConfig,
+  listPickerModelIds,
   listRouteModelIds,
   resolveModelAvailability,
   resolveModelCallRoute,
@@ -326,7 +350,12 @@ export type {
   ResolvedProviderAuthMode,
 } from './provider-auth-mode.js';
 export { PRIVATE_CONFIG_FILE_MODE, writePrivateConfigFileSync } from './private-config-file.js';
-export { ALRAN_MODELS } from './alran-model-catalog.js';
+export {
+  ALRAN_MODELS,
+  isRetiredAlranModel,
+  retiredAlranModelIds,
+} from './alran-model-catalog.js';
+export type { AlranModelConfig } from './alran-model-catalog.js';
 export {
   ATTRIBUTION_DEFAULTS,
   ATTRIBUTION_EMAIL,
@@ -369,3 +398,9 @@ export type {
   RateLimitConfigParseResult,
   RateLimitMode,
 } from './rate-limit-config.js';
+export {
+  parseEnvDurationMs,
+  parseEnvInteger,
+  parseEnvNumber,
+} from './env-numeric.js';
+export type { ParseEnvNumberOptions } from './env-numeric.js';

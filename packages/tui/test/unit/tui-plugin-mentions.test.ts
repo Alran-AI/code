@@ -22,7 +22,11 @@ import { mkdtemp, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { serializePluginMention, parsePluginMentions } from '@alran/shared/plugin-mention';
+import {
+  serializePluginMention,
+  parsePluginMentions,
+  parseAtMentions,
+} from '@alran/shared/plugin-mention';
 import { createTuiAutocomplete } from '../../src/tui/controller/run/active-run-flow.js';
 import {
   Editor,
@@ -673,4 +677,56 @@ describe('Plugin mention review regressions', () => {
       );
     },
   );
+});
+
+describe('Trailing punctuation in plain @mentions (Claude Code 2.1.339 parity)', () => {
+  const names = (text: string) => parseAtMentions(text).map((m) => m.name);
+  it('strips trailing sentence punctuation from the mention name', () => {
+    expect(names('ask @agent-name.')).toEqual(['agent-name']);
+    expect(names('ask @agent-name, then rest')).toEqual(['agent-name']);
+    expect(names('hello @agent-name:')).toEqual(['agent-name']);
+    expect(names('hello @agent-name;')).toEqual(['agent-name']);
+    expect(names('ready @agent-name?')).toEqual(['agent-name']);
+    expect(names('wow @agent-name!')).toEqual(['agent-name']);
+    expect(names('see @agent-name...')).toEqual(['agent-name']);
+  });
+  it('preserves internal dots but strips a trailing dot', () => {
+    expect(names('@docs/guide.md,')).toEqual(['docs/guide.md']);
+    expect(names('@docs/guide.md.')).toEqual(['docs/guide.md']);
+    expect(names('use @agent.name.')).toEqual(['agent.name']);
+    expect(names('@foo.bar.baz,')).toEqual(['foo.bar.baz']);
+  });
+  it('handles parenthesised mentions, stripping only unbalanced )', () => {
+    expect(names('(@agent)')).toEqual(['agent']);
+    expect(names('((@agent))')).toEqual(['agent']);
+    expect(names('call (@agent-name).')).toEqual(['agent-name']);
+    expect(names('@foo(bar)')).toEqual(['foo(bar)']);
+  });
+  it('does not treat emails or @@ escapes as mentions', () => {
+    expect(names('mail a@b.com now')).toEqual([]);
+    expect(names('write to user@example.com.')).toEqual([]);
+    expect(names('@@agent-name')).toEqual([]);
+    expect(names('literal @@notes.md, text')).toEqual([]);
+  });
+  it('finds mentions at start, end and line boundaries', () => {
+    expect(names('@agent')).toEqual(['agent']);
+    expect(names('@agent.')).toEqual(['agent']);
+    expect(names('line one\n@agent,\nnext')).toEqual(['agent']);
+    expect(names('hi\n@file.md.')).toEqual(['file.md']);
+    expect(names('"@agent"')).toEqual(['agent']);
+    expect(names("'@agent', she said")).toEqual(['agent']);
+    expect(names('hi @a @b. @c,')).toEqual(['a', 'b', 'c']);
+  });
+  it('reports exact ranges excluding trailing punctuation', () => {
+    const [m] = parseAtMentions('ask @agent-name.');
+    expect(m).toMatchObject({ name: 'agent-name', start: 4, end: 15 });
+    const [p] = parseAtMentions('(@agent)');
+    expect(p).toMatchObject({ name: 'agent', start: 1, end: 7 });
+    const [f] = parseAtMentions('@docs/guide.md,');
+    expect(f).toMatchObject({ name: 'docs/guide.md', start: 0, end: 14 });
+  });
+  it('keeps clean mentions unchanged', () => {
+    expect(names('@agent-name rest')).toEqual(['agent-name']);
+    expect(names('@docs/guide.md rest')).toEqual(['docs/guide.md']);
+  });
 });

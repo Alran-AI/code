@@ -13,7 +13,10 @@ import { getKeybindings, Key, matchesKey } from '../../engine/public.js';
 import type { Component, Focusable } from '../../rendering/component.js';
 import { truncateToWidth, visibleWidth } from '../../rendering/text.js';
 import { Input } from '../../widgets/input.js';
-import { sanitizeTerminalText } from '../../rendering/terminal-text.js';
+import {
+  normalizeSessionNameForMatch,
+  sanitizeTerminalText,
+} from '../../rendering/terminal-text.js';
 import type { TuiSession } from '../../../runtime/port.js';
 import {
   isTuiDelegatedSession,
@@ -608,9 +611,11 @@ export class TuiSessionManager implements Component, Focusable {
   }
 
   private visibleSessions(): TuiSession[] {
-    const queryTokens = this.searchInput
-      .getValue()
-      .trim()
+    // Strip zero-width/invisible chars from the query up front so a name typed
+    // without ZWNJ/ZWJ (e.g. a Persian or emoji-ZWJ title) still matches;
+    // session titles get the same treatment in sessionSearchFields. Matching
+    // only — stored titles are untouched. Search stays case-insensitive.
+    const queryTokens = normalizeSessionNameForMatch(this.searchInput.getValue().trim())
       .toLocaleLowerCase()
       .split(/\s+/u)
       .filter(Boolean);
@@ -1071,7 +1076,9 @@ function sessionSearchFields(session: TuiSession): SessionSearchFields {
   const model = formatSessionModel(session)?.toLocaleLowerCase() ?? '';
   const type = session.sessionType ?? (session.parentSessionId ? 'branch' : '');
   const values = [
-    session.title,
+    // Title is normalized for match only (zero-width-insensitive); the stored
+    // title is never mutated. Other fields keep their previous handling.
+    session.title ? normalizeSessionNameForMatch(session.title) : undefined,
     session.sessionId,
     session.workspaceDir,
     session.parentSessionId,

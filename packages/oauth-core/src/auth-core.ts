@@ -37,6 +37,43 @@ import {
 const DEFAULT_AUTHORIZATION_LEASE_MS = 10 * 60 * 1_000;
 const DEFAULT_STATE_POLL_INTERVAL_MS = 250;
 
+/** Floor for the proactive refresh skew: never refresh later than 30s before expiry. */
+export const TOKEN_REFRESH_SKEW_MIN_MS = 30_000;
+/** Cap for the proactive refresh skew: long-lived tokens refresh at most 5min early. */
+export const TOKEN_REFRESH_SKEW_MAX_MS = 300_000;
+
+/**
+ * How early (before `expiresAtMs`) a token becomes refresh-due.
+ *
+ * Short-lived tokens are used for half their lifetime: a 5-minute access
+ * token is refreshed once it is 2m30s old instead of being refreshed before
+ * every request (the caller-facing `minValidityMs` request alone would force
+ * a refresh on every call once the remaining lifetime drops below it).
+ * The skew is `clamp(lifetime / 2, TOKEN_REFRESH_SKEW_MIN_MS,
+ * TOKEN_REFRESH_SKEW_MAX_MS)` where `lifetime = expiresAtMs - issuedAtMs`,
+ * and is additionally capped at half the lifetime so very short tokens are
+ * still usable for the first half of their life. Long-lived tokens (e.g.
+ * 24h) therefore refresh 5min before expiry — the standard skew.
+ *
+ * Credentials without a recorded `issuedAtMs` (persisted before this field
+ * existed, or an external login that did not stamp one) have no recoverable
+ * lifetime, so they keep the legacy behaviour: no proactive skew, refresh
+ * only once expired (or when the caller asks for more validity than remains).
+ */
+export function tokenRefreshSkewMs(credential: Pick<StoredCredential, 'expiresAtMs' | 'issuedAtMs'>): number {
+  if (credential.issuedAtMs === undefined) return 0;
+  const lifetimeMs = credential.expiresAtMs - credential.issuedAtMs;
+  if (!Number.isFinite(lifetimeMs) || lifetimeMs <= 0) return 0;
+  const halfLifetimeMs = lifetimeMs / 2;
+  // Half-life target, floored at 30s and capped at 5min; a token shorter
+  // than the floor is still usable for its first half, so never skew past it.
+  const skewMs = Math.min(
+    Math.max(halfLifetimeMs, TOKEN_REFRESH_SKEW_MIN_MS),
+    TOKEN_REFRESH_SKEW_MAX_MS,
+  );
+  return Math.min(skewMs, halfLifetimeMs);
+}
+
 interface RefreshInvalidation {
   state: AuthState;
   refreshResponseSucceeded: false | null;
@@ -317,6 +354,12 @@ export class AlranOAuthCore {
   /**
    * Only committed authenticated leases can be reused. A refresh in progress
    * must finish under the shared lock; an expired lease must refresh successfully.
+   *
+   * A lease is reusable only while it still satisfies the caller's requested
+   * validity *and* is not yet refresh-due under the half-life skew (see
+   * `tokenRefreshSkewMs`): short-lived tokens are refreshed proactively at
+   * half-life rather than on every request once the remaining lifetime falls
+   * below a fixed `minValidityMs`.
    */
   private satisfiesMinValidity(
     current: { state: AuthState; credential: StoredCredential },
@@ -324,7 +367,8 @@ export class AlranOAuthCore {
   ): boolean {
     if (current.state.status !== 'authenticated') return false;
     const remainingMs = current.credential.expiresAtMs - this.now();
-    return remainingMs > 0 && remainingMs >= minValidityMs;
+    const requiredMs = Math.max(minValidityMs, tokenRefreshSkewMs(current.credential));
+    return remainingMs > 0 && remainingMs >= requiredMs;
   }
 
   async handleUnauthorized(context: UnauthorizedContext): Promise<'retry' | 'logout'> {
@@ -383,9 +427,16 @@ export class AlranOAuthCore {
       if (stored.generation !== generation) {
         throw new TypeError('The credential must carry the generation the core allocated.');
       }
-      await this.options.credentialStore.put(this.options.namespace.credentialKey, stored);
+      // Stamp the issue time when an external login did not record one, so
+      // the credential carries its lifetime (`expiresAtMs - issuedAtMs`) for
+      // the half-life refresh skew. The stamp is `now` unless the caller
+      // supplied an earlier issue time; a stamp after expiry is clamped by
+      // `tokenRefreshSkewMs` to no proactive skew.
+      const stamped =
+        stored.issuedAtMs === undefined ? { ...stored, issuedAtMs: this.now() } : stored;
+      await this.options.credentialStore.put(this.options.namespace.credentialKey, stamped);
       await this.stateStore.write(
-        authenticatedState(stored, this.options.credentialStore.kind, this.options.namespace),
+        authenticatedState(stamped, this.options.credentialStore.kind, this.options.namespace),
       );
       return { status: 'authenticated', generation };
     });
@@ -1195,6 +1246,7 @@ function credentialFromGrant(
     scopes: grant.scopes,
     audience: ALRAN_OAUTH_AUDIENCE,
     expiresAtMs: now + grant.expiresInSec * 1_000,
+    issuedAtMs: now,
     generation,
     loginEpoch,
     ...(grant.subject ? { subject: grant.subject } : {}),

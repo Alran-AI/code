@@ -283,6 +283,24 @@ export const LocalSkillToolDef = {
       description:
         'Exact skill name from the catalog or user, without a leading slash; preserve any plugin prefix.',
     }),
+    background: Type.Optional(
+      Type.Boolean({
+        description:
+          'Optional; defaults to false (load the skill inline and return its full content). True starts the skill in a background task and returns a task id immediately; read its result with task_output.',
+      }),
+    ),
+    arguments: Type.Optional(
+      Type.Array(Type.String(), {
+        description:
+          'Optional positional arguments filling $1..$9 and $ARGUMENTS placeholders in the skill content. Omit for no substitution.',
+      }),
+    ),
+    namedArguments: Type.Optional(
+      Type.Record(Type.String(), Type.String(), {
+        description:
+          'Optional named arguments filling $name placeholders in the skill content (first 64 names, names truncated to 64 chars). Omit for no substitution.',
+      }),
+    ),
   }),
 } as const satisfies ToolDefinition;
 export type LocalSkillToolInput = Static<typeof LocalSkillToolDef.schema>;

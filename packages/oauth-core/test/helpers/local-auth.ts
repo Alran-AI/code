@@ -15,8 +15,14 @@ export async function createLocalAuthFixture(
     onDiagnostic?: AuthDiagnosticObserver;
     beforeDeviceTokenResponse?: () => Promise<void>;
     beforeRefreshTokenResponse?: () => Promise<void>;
+    /**
+     * `expires_in` (seconds) returned for login and refresh grants.
+     * Defaults to 3600; pass e.g. 300 to simulate a five-minute access token.
+     */
+    expiresInSec?: number;
   } = {},
 ) {
+  const expiresInSec = options.expiresInSec ?? 3_600;
   const dataDir = await mkdtemp(join(tmpdir(), 'alran-auth-recovery-'));
   const namespace = createAuthNamespace({ dataDir, buildEnv: 'test', region: 'cn' });
   let now = 1_800_000_000_000;
@@ -83,7 +89,7 @@ export async function createLocalAuthFixture(
             refresh_token: `test-refresh-${serial}`,
             token_type: 'Bearer',
             scope: 'agent.default',
-            expires_in: 3_600,
+            expires_in: expiresInSec,
           });
         },
       }),

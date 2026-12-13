@@ -1,17 +1,73 @@
 import { parseDocument } from 'yaml';
 
-import { readerFail } from '../plugin/package/reader-errors.js';
+import { PluginReaderError, readerFail } from '../plugin/package/reader-errors.js';
+
+/**
+ * Maximum frontmatter size (Claude Code parity): a skill/command/agent whose
+ * frontmatter block exceeds this is not loaded. Measured as the UTF-8 byte
+ * length (`Buffer.byteLength(..., 'utf8')`) of the whole block — opening
+ * `---` line through the closing `---` delimiter inclusive, excluding the
+ * line terminator after the closing delimiter. Exactly at the limit loads;
+ * limit+1 is blocked. Mirrored in `@alran/skills` (separate package boundary).
+ */
+export const MAX_FRONTMATTER_BYTES = 64 * 1024;
+
+export class FrontmatterTooLargeError extends PluginReaderError {
+  constructor(
+    readonly path: string,
+    readonly bytes: number,
+    readonly limit: number,
+  ) {
+    super(
+      'FRONTMATTER_TOO_LARGE',
+      `${path} frontmatter is ${bytes} bytes, exceeding the ${limit} byte limit; file not loaded`,
+    );
+    this.name = 'FrontmatterTooLargeError';
+  }
+}
+
+const OPENING = /^---\r?\n/u;
+const CLOSING = /(?:^|\r?\n)---(?:\r?\n|$)/u;
+
+/**
+ * Frontmatter block size in UTF-8 bytes, or 0 when the file has no
+ * frontmatter. The closing-delimiter scan is capped at the limit (plus a
+ * small window for a delimiter straddling the cap): an unclosed block that
+ * runs past the cap reports a byte count above the limit instead of scanning
+ * the whole file, so callers can fail closed.
+ */
+export function measureFrontmatterBytes(content: string): number {
+  const opening = OPENING.exec(content);
+  if (!opening) return 0;
+  const start = opening[0].length;
+  // UTF-8 bytes >= UTF-16 code units, so a window of limit+8 code units past
+  // the opening delimiter provably covers any block at or under the limit.
+  const windowEnd = Math.min(content.length, start + MAX_FRONTMATTER_BYTES + 8);
+  const closing = CLOSING.exec(content.slice(start, windowEnd));
+  if (closing?.index !== undefined) {
+    const end = start + closing.index + delimiterPrefixLength(closing[0]) + 3;
+    return Buffer.byteLength(content.slice(0, end), 'utf8');
+  }
+  if (windowEnd < content.length) {
+    return Buffer.byteLength(content.slice(0, windowEnd), 'utf8');
+  }
+  return Buffer.byteLength(content, 'utf8');
+}
 
 export function parseSkillFrontmatter(
   content: string,
   relativeSkillFile: string,
 ): Record<string, unknown> {
-  const opening = /^---\r?\n/u.exec(content);
+  const opening = OPENING.exec(content);
   if (!opening) {
     readerFail('SKILL_SCHEMA_INVALID', `${relativeSkillFile} must start with YAML frontmatter`);
   }
+  const bytes = measureFrontmatterBytes(content);
+  if (bytes > MAX_FRONTMATTER_BYTES) {
+    throw new FrontmatterTooLargeError(relativeSkillFile, bytes, MAX_FRONTMATTER_BYTES);
+  }
   const remainder = content.slice(opening[0].length);
-  const closing = /(?:^|\r?\n)---(?:\r?\n|$)/u.exec(remainder);
+  const closing = CLOSING.exec(remainder);
   if (!closing || closing.index === undefined) {
     readerFail('SKILL_SCHEMA_INVALID', `${relativeSkillFile} has unclosed YAML frontmatter`);
   }
