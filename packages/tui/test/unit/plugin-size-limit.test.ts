@@ -1,4 +1,4 @@
-import { existsSync, mkdirSync, mkdtempSync, rmSync } from 'node:fs';
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
@@ -12,7 +12,6 @@ import {
   PLUGIN_INSTALL_MAX_BYTES,
   pluginUnpackedBytes,
 } from '../../src/cli/store-cli.js';
-import { readFileSync } from 'node:fs';
 import { AlranStoreApplication } from '../../src/store/application.js';
 import { parseStoreIndex } from '../../src/store/index-format.js';
 import { StoreInstaller } from '../../src/store/installer.js';

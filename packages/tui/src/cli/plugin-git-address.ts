@@ -23,7 +23,7 @@ export interface ClassifiedPluginSelector {
   readonly repo?: string;
 }
 
-const SHELL_METACHARS = /[;&|$`"'<>\\{}\[\]!*?~^\n\r\t]/u;
+const SHELL_METACHARS = /[;&|$`"'<>\\{}[\]!*?~^\n\r\t]/u;
 // eslint-disable-next-line no-control-regex
 const CONTROL_CHARS = /[\u0000-\u001f\u007f]/u;
 const OWNER_PATTERN = /^[A-Za-z0-9](?:[A-Za-z0-9-]{0,37}[A-Za-z0-9])?$/u;

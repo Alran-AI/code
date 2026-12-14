@@ -164,7 +164,7 @@ function toFrontmatterTooLarge(
 function readNonBlankString(value: unknown): string | undefined {
   if (typeof value !== 'string') return undefined;
   const trimmed = value.trim();
-  return trimmed ? trimmed : undefined;
+  return trimmed || undefined;
 }
 
 function readPositiveInteger(value: unknown): number | undefined {
