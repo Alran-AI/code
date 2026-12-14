@@ -158,10 +158,29 @@ checks continue to use the original command.
 
 `task` is a parallel tool: several delegations in one assistant message run at
 the same time instead of being serialized by the tool batch. Each call owns a
-separate child Session and background task row. At most eight child Agent turns
-run concurrently per runtime process; further entries keep their task id in
-`queued` state until a slot frees, so no delegated work is silently dropped and
-the parent is never blocked by the fan-out.
+separate child Session and background task row. A configured number of child
+Agent turns (eight by default) run concurrently per runtime process; further
+entries keep their task id in `queued` state until a slot frees, so no
+delegated work is silently dropped and the parent is never blocked by the
+fan-out.
+
+The fan-out bound and the two wait caps are operator settings in
+`config.yaml`, re-read on every admission and wait so a hand edit takes
+effect without a restart:
+
+```yaml
+subagents:
+  maxConcurrent: 8        # child turns running at once (1..64, default 8)
+  maxWaitMs: 600000       # task_wait park cap in ms (1000..3600000, default 600000)
+  maxOutputPollMs: 30000  # task_output poll cap in ms (1000..300000, default 30000)
+```
+
+Out-of-range integers are clamped to the nearest bound; a value that is not a
+positive integer (a string, a fraction, zero) is ignored and the default
+stands. Raising `maxConcurrent` admits queued children promptly; lowering it
+never evicts a running child. A plugin can also contribute its own agents:
+declare them under `agents` in its manifest (`agents/<name>.md`, see
+`examples/example-plugin`) and callers delegate to `<plugin>:<name>`.
 
 `task_spawn` is the explicit group form. One call takes a label and a list of
 Agent entries (the same `description`, `prompt` and `agent_name` fields as
@@ -172,8 +191,9 @@ its turn, then is resumed by each completion notice.
 
 `task_wait` parks the current turn until the named tasks settle, or until every
 active task in the session settles when no ids are given. `wait_ms` is the
-agent-supplied maximum: it defaults to 30 seconds and is capped at 10 minutes,
-with the cap reported in the result. Waiting never stops a task and never
+agent-supplied maximum: it defaults to 30 seconds and is capped at
+`subagents.maxWaitMs` (10 minutes by default), with the effective cap reported
+in the result. Waiting never stops a task and never
 suppresses completion delivery. Each terminal background task still resumes the
 owning conversation through the existing `<background-task-finished>` notice,
 which also covers background Bash commands. A timed-out wait is therefore a
