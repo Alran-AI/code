@@ -3203,6 +3203,7 @@
     "packages/tui/src/tui/features/auth/codex-login.ts",
     "packages/tui/src/tui/features/auth/first-run.ts",
     "packages/tui/src/tui/features/auth/login-method-picker.ts",
+    "packages/tui/src/tui/features/auth/onboarding-help.ts",
     "packages/tui/src/tui/features/auth/welcome-picker.ts",
     "packages/tui/src/tui/features/changelog/content.ts",
     "packages/tui/src/tui/features/changelog/panel.ts",

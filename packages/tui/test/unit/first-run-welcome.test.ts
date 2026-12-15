@@ -7,6 +7,7 @@ import {
   firstRunWelcomeSeen,
   markFirstRunWelcomeSeen,
 } from "../../src/tui/features/auth/first-run.js";
+import { TuiOnboardingHelp } from "../../src/tui/features/auth/onboarding-help.js";
 import { TuiWelcomePicker } from "../../src/tui/features/auth/welcome-picker.js";
 
 const dirs: string[] = [];
@@ -70,6 +71,54 @@ describe("TuiWelcomePicker", () => {
     picker.handleInput("\r");
     picker.handleInput("\u001b");
     expect(chosen).toEqual(["platform", "api-key"]);
+    expect(cancelled).toBe(1);
+  });
+});
+
+describe("TuiOnboardingHelp", () => {
+  const strip = (lines: readonly string[]): string =>
+    lines.join("\n").replace(/\u001b\[[0-9;]*m/g, "");
+
+  it("shows the short help page: sign-in, model pick, custom provider, then typing", () => {
+    const help = new TuiOnboardingHelp({ onContinue: () => undefined, onCancel: () => undefined });
+    const text = strip(help.renderViewport(100, 40));
+    expect(text).toContain("Welcome to Alran Code");
+    for (const section of ["Sign in", "Pick a model", "Your own provider", "Then just type"]) {
+      expect(text).toContain(section);
+    }
+    for (const command of ["/login", "/model", "/provider", "/help", "/welcome"]) {
+      expect(text).toContain(command);
+    }
+    expect(text).toContain("Enter continue");
+    expect(text).toContain("Esc skip");
+  });
+
+  it("scrolls in small windows and keeps the footer visible", () => {
+    const help = new TuiOnboardingHelp({ onContinue: () => undefined, onCancel: () => undefined });
+    const top = strip(help.renderViewport(80, 12));
+    expect(top).toContain("Sign in");
+    help.handleInput("\u001b[B");
+    help.handleInput("\u001b[B");
+    help.handleInput("\u001b[B");
+    const scrolled = strip(help.renderViewport(80, 12));
+    expect(scrolled).toContain("Esc skip");
+    expect(scrolled).not.toEqual(top);
+  });
+
+  it("continues on Enter and cancels on Esc", () => {
+    let continued = 0;
+    let cancelled = 0;
+    const help = new TuiOnboardingHelp({
+      onContinue: () => {
+        continued += 1;
+      },
+      onCancel: () => {
+        cancelled += 1;
+      },
+    });
+    help.handleInput("\r");
+    help.handleInput("\u001b");
+    expect(continued).toBe(1);
     expect(cancelled).toBe(1);
   });
 });
