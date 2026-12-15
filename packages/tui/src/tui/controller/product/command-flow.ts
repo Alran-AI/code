@@ -1787,12 +1787,19 @@ export class TuiCommandFlow {
     }
     const runId = ++this.onboardingRunId;
     this.onboardingActiveRun = runId;
+    const account = this.options.controller.snapshot().account;
+    // Someone who is already signed in does not need the sign-in choices again:
+    // after the help page the chain goes straight to the model picker. An
+    // unknown account status keeps the full chain — skipping sign-in blind
+    // would strand a signed-out user at the model picker.
+    const signedIn = account !== undefined && !tuiAccountNeedsLoginPrompt(account);
     const help = new TuiOnboardingHelp({
       onContinue: () => {
         if (this.onboardingHelp !== help || this.onboardingActiveRun !== runId) return;
         this.options.surface.close(help);
         this.onboardingHelp = undefined;
-        this.showWelcomePicker(runId);
+        if (signedIn) this.advanceOnboardingToModel(runId);
+        else this.showWelcomePicker(runId);
       },
       onCancel: () => {
         if (this.onboardingHelp !== help) return;
@@ -1816,7 +1823,10 @@ export class TuiCommandFlow {
         else if (choice === 'api-key') this.showApiKeyInput();
         else if (choice === 'provider') {
           void this.options.featureFlow.showProviderOnboardingForOnboarding(() =>
-            this.finishOnboarding(runId),
+            this.finishOnboarding(
+              runId,
+              'Provider setup was cancelled — run /provider anytime to add one.',
+            ),
           );
         } else if (choice === 'skip') this.cancelOnboarding(runId);
       },
@@ -1832,14 +1842,24 @@ export class TuiCommandFlow {
   /** Advances the guided chain to the model picker once access is established. */
   private advanceOnboardingToModel(runId: number): void {
     if (this.onboardingActiveRun !== runId) return;
-    void this.options.featureFlow.showModelPicker('', () => this.finishOnboarding(runId));
+    void this.options.featureFlow.showModelPicker('', (picked) =>
+      this.finishOnboarding(
+        runId,
+        picked
+          ? "You're set."
+          : 'Models weren\'t picked yet — run /model anytime to choose one.',
+      ),
+    );
   }
 
-  private finishOnboarding(runId: number): void {
+  private finishOnboarding(runId: number, residue: string): void {
     if (this.onboardingActiveRun !== runId) return;
     this.onboardingActiveRun = undefined;
+    // `residue` names the step the chain did not finish (if any), so the
+    // closing line points at exactly what is left to do — never a blanket
+    // "you're set" after a cancel.
     this.options.append(
-      'You\'re set. Describe your task to begin — /model switches models, /provider manages providers, /help lists every command.',
+      `${residue} Describe your task to begin — /model switches models, /provider manages providers, /help lists every command.`,
     );
     this.options.onChanged();
   }

@@ -608,8 +608,11 @@ export class TuiFeatureFlow {
     this.options.surface.show(manager);
   }
 
-  async showModelPicker(query: string, onSettled?: () => void): Promise<void> {
-    if (this.isStopped()) return;
+  async showModelPicker(query: string, onSettled?: (picked: boolean) => void): Promise<void> {
+    if (this.isStopped()) {
+      onSettled?.(false);
+      return;
+    }
     this.closeModelPicker();
     const sessionId = this.options.controller.snapshot().session?.sessionId;
     const sessionGeneration = this.sessionGeneration;
@@ -644,9 +647,13 @@ export class TuiFeatureFlow {
           'warning',
         );
       }
+      onSettled?.(false);
       return;
     }
-    if (!this.isCurrentSessionRequest(sessionId, sessionGeneration, loadSequence)) return;
+    if (!this.isCurrentSessionRequest(sessionId, sessionGeneration, loadSequence)) {
+      onSettled?.(false);
+      return;
+    }
     const normalizedQuery = query.trim();
     const picker = new TuiModelPicker(
       models,
@@ -659,7 +666,7 @@ export class TuiFeatureFlow {
         }
         this.options.surface.close(picker);
         this.modelPicker = undefined;
-        onSettled?.();
+        onSettled?.(true);
         const chosenEffort = effort?.trim() || undefined;
         if (!sessionId) this.pendingSessionModelSelection = undefined;
         const selection = this.modelState
@@ -731,7 +738,7 @@ export class TuiFeatureFlow {
       () => {
         this.options.surface.close(picker);
         if (this.modelPicker === picker) this.modelPicker = undefined;
-        onSettled?.();
+        onSettled?.(false);
       },
       {
         isUnavailable: (model) => model.providerKind === 'alran-managed' && !managedTokenPresent,
@@ -793,7 +800,7 @@ export class TuiFeatureFlow {
       onSettled();
     };
     const opened = await this.openProviderOnboarding({
-      onComplete: () => this.showModelPicker('', settleOnce),
+      onComplete: () => this.showModelPicker('', () => settleOnce()),
       onCancel: settleOnce,
     });
     if (!opened) settleOnce();

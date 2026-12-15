@@ -23,6 +23,7 @@ function createReadinessCommandFlow(options: {
     logout?: ReturnType<typeof vi.fn>;
     loginWithApiKey?: ReturnType<typeof vi.fn>;
   };
+  account?: unknown;
   showModelPicker?: ReturnType<typeof vi.fn>;
   showProviderOnboardingForOnboarding?: ReturnType<typeof vi.fn>;
   showHelp?: () => void | Promise<void>;
@@ -55,6 +56,7 @@ function createReadinessCommandFlow(options: {
         status: "idle" as const,
         sessions: [],
         ...(options.hasSession ? { session: { sessionId: "session-a" } } : {}),
+        ...(options.account !== undefined ? { account: options.account } : {}),
       })),
     } as never,
     activeRunFlow: { showHelp: options.showHelp ?? vi.fn() } as never,
@@ -396,8 +398,8 @@ describe("TuiCommandFlow", () => {
     await vi.waitFor(() => expect(showModelPicker).toHaveBeenCalledOnce());
     expect(showModelPicker.mock.calls[0]?.[0]).toBe("");
     // Settling the model picker finishes the onboarding with next-step hints.
-    const settle = showModelPicker.mock.calls[0]?.[1] as () => void;
-    settle();
+    const settle = showModelPicker.mock.calls[0]?.[1] as (picked: boolean) => void;
+    settle(true);
     expect(append).toHaveBeenCalledWith(expect.stringContaining("You're set."));
   });
 
@@ -437,6 +439,62 @@ describe("TuiCommandFlow", () => {
     methodPicker.handleInput("\r");
     await vi.waitFor(() => expect(login).toHaveBeenCalledOnce());
     expect(showModelPicker).not.toHaveBeenCalled();
+  });
+
+  it("goes straight to the model picker from /welcome when already signed in", async () => {
+    const surface = { show: vi.fn(), close: vi.fn(() => true) };
+    const append = vi.fn();
+    const login = vi.fn(async () => ({ state: "authenticated", message: "Signed in." }));
+    const showModelPicker = vi.fn(async () => undefined);
+    const flow = createReadinessCommandFlow({
+      whenReady: vi.fn(async () => undefined),
+      surface,
+      append,
+      auth: { login },
+      showModelPicker,
+      account: { status: "ready", managedTokenPresent: true },
+    });
+
+    await expect(flow.submit("/welcome")).resolves.toBe("consumed");
+    const help = surface.show.mock.calls.at(-1)?.[0] as { handleInput(data: string): void };
+    help.handleInput("\r");
+    // No sign-in choices for a signed-in user: straight to the model picker.
+    expect(login).not.toHaveBeenCalled();
+    expect(showModelPicker).toHaveBeenCalledOnce();
+    const settle = showModelPicker.mock.calls[0]?.[1] as (picked: boolean) => void;
+    settle(false);
+    expect(append).toHaveBeenCalledWith(expect.stringContaining("run /model anytime"));
+  });
+
+  it("names the cancelled provider step instead of claiming everything is set", async () => {
+    const surface = { show: vi.fn(), close: vi.fn(() => true) };
+    const append = vi.fn();
+    const login = vi.fn(async () => ({ state: "authenticated", message: "Signed in." }));
+    const showProviderOnboardingForOnboarding = vi.fn(async (onSettled: () => void) => {
+      onSettled();
+    });
+    const flow = createReadinessCommandFlow({
+      whenReady: vi.fn(async () => undefined),
+      surface,
+      append,
+      auth: { login },
+      showProviderOnboardingForOnboarding,
+    });
+
+    await expect(flow.submit("/welcome")).resolves.toBe("consumed");
+    const help = surface.show.mock.calls.at(-1)?.[0] as { handleInput(data: string): void };
+    help.handleInput("\r");
+    const picker = surface.show.mock.calls.at(-1)?.[0] as { handleInput(data: string): void };
+    // Down twice lands on "Use my own provider".
+    picker.handleInput("\u001b[B");
+    picker.handleInput("\u001b[B");
+    picker.handleInput("\r");
+    await vi.waitFor(() => expect(showProviderOnboardingForOnboarding).toHaveBeenCalledOnce());
+    expect(append).toHaveBeenCalledWith(
+      expect.stringContaining("Provider setup was cancelled"),
+    );
+    const texts = append.mock.calls.map((call) => String(call[0]));
+    expect(texts.some((text) => text.includes("You're set."))).toBe(false);
   });
 
   it("reloads TUI configuration only while the product is idle", async () => {
