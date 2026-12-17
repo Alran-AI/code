@@ -113,6 +113,8 @@ export interface TranscriptUsageVisualization {
     readonly usedTokens: number;
     readonly windowTokens: number;
     readonly utilization: number;
+    /** Automatic-compaction trigger when the Runtime resolved one; the status line counts down to this. */
+    readonly compactionTriggerAtTokens?: number;
   } | null;
   readonly accountRows?: readonly TranscriptUsageAccountRow[];
 }

@@ -126,11 +126,17 @@ function renderContextSummary(
   const usedPercent = Math.round(utilization * 100);
   const capacity = `${usedPercent}% used · ${100 - usedPercent}% free`;
   const tokens = `${formatCompact(context.usedTokens)} / ${formatCompact(context.windowTokens)}`;
-  const detail = `${capacity} · ${tokens}`;
+  const trigger = context.compactionTriggerAtTokens;
+  const compacting = typeof trigger === 'number' && trigger > 0 && trigger < context.windowTokens;
+  const detail = compacting
+    ? `${capacity} · auto-compact at ${formatCompact(trigger)} · ${tokens}`
+    : `${capacity} · ${tokens}`;
   if (capacityBarWidth(barWidth) + 3 + visibleWidth(detail) <= width) {
     return [heading, `${bar}   ${chalk.hex(colors.text)(detail)}`];
   }
-  return [heading, bar, chalk.hex(colors.text)(capacity), chalk.hex(colors.dim)(tokens)];
+  return compacting
+    ? [heading, bar, chalk.hex(colors.text)(capacity), chalk.hex(colors.text)(`auto-compact at ${formatCompact(trigger)}`), chalk.hex(colors.dim)(tokens)]
+    : [heading, bar, chalk.hex(colors.text)(capacity), chalk.hex(colors.dim)(tokens)];
 }
 
 function renderAccountSummary(
