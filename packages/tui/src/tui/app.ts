@@ -966,6 +966,7 @@ export function createTuiApp(options: CreateTuiAppOptions): TuiApp {
       sessionMutationFlow.retainedEditAttachments().length,
     expandedDraft: () => editor.getExpandedText(),
     inputCommands: () => [...commandFlow.catalog.inputCommands, ...featureFlow.skillCommands()],
+    knownCommands: () => [...commandFlow.catalog.commands, ...featureFlow.skillCommands()],
     selectedModel: () => featureFlow.selectedModel(),
     selectedEffort: () => featureFlow.selectedEffort(),
     permissionMode: () => permissionModeFlow.snapshot(),

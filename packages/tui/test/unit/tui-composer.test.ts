@@ -183,6 +183,12 @@ describe("TuiComposer", () => {
       header: "Skill · instructions · Enter invoke",
       color: tuiColors.orbit,
     },
+    {
+      input: "/sesions",
+      intent: { kind: "unknown-command", token: "/sesions" },
+      header: "Unknown command · sends as prompt · Enter send · Ctrl+J newline",
+      color: tuiColors.warning,
+    },
   ] satisfies Array<{
     input: string;
     intent: TuiComposerInputIntent;
@@ -236,6 +242,10 @@ describe("TuiComposer", () => {
     [
       { kind: "skill-instructions", token: "/docs" },
       `Skill · instructions · Enter steer · ${queueShortcut} queue`,
+    ],
+    [
+      { kind: "unknown-command", token: "/sesions" },
+      `Unknown command · sends as prompt · Enter steer · ${queueShortcut} queue`,
     ],
   ] satisfies Array<[TuiComposerInputIntent, string]>)(
     "keeps intent-specific Enter guidance accurate while a Turn is active",
