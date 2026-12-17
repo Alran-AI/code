@@ -812,18 +812,32 @@ function buildWaveHeader(tools: readonly TranscriptCell[]): string {
   return Array.from(partsByCategory.entries())
     .map(([key, partCells]) => {
       const presentation = WAVE_PART_PRESENTATION[key];
-      const running = partCells.some(
+      const running = partCells.filter(
         (cell) => cell.status === 'pending' || cell.status === 'running',
       );
+      const runningAny = running.length > 0;
       const interrupted = partCells.filter((cell) => cell.status === 'cancelled').length;
       const operations = new Set(
         partCells.map((cell) => JSON.stringify([normalizeToolName(cell.title), cell.content])),
       ).size;
       const noun = operations === 1 ? presentation.singular : presentation.plural;
       const label = presentation.format
-        ? presentation.format(partCells.length, running)
-        : `${running ? presentation.running : presentation.done} ${operations} ${noun}`;
+        ? presentation.format(partCells.length, runningAny)
+        : `${runningAny ? presentation.running : presentation.done} ${operations} ${noun}`;
       let part = chalk.hex(colors.muted)(label);
+      // While the part is running, the settled calls are the progress the
+      // composer's "Running…" line cannot show: `Reading 2/3 files` instead
+      // of a row that stands still (the counts are per call, replacing the
+      // calls suffix so the row does not stutter).
+      if (runningAny && !presentation.format) {
+        const settled = partCells.filter((cell) => cell.status === 'succeeded').length;
+        const total = partCells.length;
+        if (settled > 0 && settled < total) {
+          part = chalk.hex(colors.muted)(
+            `${presentation.running} ${settled}/${total} ${total === 1 ? presentation.singular : presentation.plural}`,
+          );
+        }
+      }
       if (interrupted > 0) part += chalk.hex(colors.muted)(` · ${interrupted} interrupted`);
       if (!presentation.format && partCells.length > operations) {
         part += chalk.hex(colors.muted)(` · ${partCells.length} calls`);
