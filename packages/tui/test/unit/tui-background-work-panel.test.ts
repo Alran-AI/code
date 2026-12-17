@@ -213,7 +213,6 @@ describe("TuiBackgroundWorkPanel", () => {
       await terminal.waitForRender();
       terminal.sendInput("\u001B[B");
       terminal.sendInput("\r");
-      panel.invalidate();
       await terminal.waitForRender();
       expect(terminal.getViewport().join("\n")).toContain("exit code 1");
       for (let i = 0; i < 15; i++) {
@@ -232,11 +231,9 @@ describe("TuiBackgroundWorkPanel", () => {
       await terminal.waitForRender();
       expect(terminal.getViewport().join("\n")).not.toContain("command-end");
       terminal.sendInput("\u001B");
-      panel.invalidate();
       await terminal.waitForRender();
       expect(terminal.getViewport().join("\n")).toContain("[Bash] build docs");
       terminal.sendInput("\r");
-      panel.invalidate();
       await terminal.waitForRender();
       expect(terminal.getViewport().join("\n")).toContain("exit code 1");
     } finally {
