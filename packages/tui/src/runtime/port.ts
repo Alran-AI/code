@@ -367,6 +367,14 @@ export interface TuiContextSnapshotResponse {
   readonly compaction?: {
     readonly state: 'never' | 'running' | 'completed' | 'failed';
     readonly lastCompactedAtMs?: number;
+    /**
+     * Token count at which automatic compaction starts for this model, resolved
+     * with the Runtime's own trigger formula (`resolveCompactionTokenBudget`,
+     * including the user's `contextManagement.compactionTriggerAt` lowering).
+     * Undefined when the adapter cannot resolve it — the status line then keeps
+     * counting down to the full window.
+     */
+    readonly triggerAtTokens?: number;
   };
 }
 

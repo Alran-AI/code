@@ -681,7 +681,11 @@ export function createTuiContextInspection(
     basis:
       usage.totalCountSource === 'PROVIDER_USAGE_ANCHORED' ? 'provider-usage' : 'runtime-estimate',
     compaction: response.compaction?.state ?? 'never',
-    compactionThresholdTokens: null,
+    compactionThresholdTokens:
+      typeof response.compaction?.triggerAtTokens === 'number' &&
+      Number.isFinite(response.compaction.triggerAtTokens)
+        ? response.compaction.triggerAtTokens
+        : null,
     components: usage.components,
   };
   return {

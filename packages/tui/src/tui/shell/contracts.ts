@@ -74,4 +74,10 @@ export interface TuiShellState {
 export interface TuiShellContextUsage {
   readonly usedTokens: number;
   readonly contextWindowTokens?: number;
+  /**
+   * Token count where automatic compaction starts (the Runtime's own trigger
+   * formula). When present the context gauge counts down to this instead of
+   * the full window, matching when compaction actually fires.
+   */
+  readonly compactionTriggerAtTokens?: number;
 }

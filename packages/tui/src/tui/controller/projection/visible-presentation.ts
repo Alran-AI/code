@@ -361,7 +361,15 @@ function resolveStableShell(input: ResolveTuiVisiblePresentationInput): TuiShell
     ...resolveAccountShellState(input.snapshot.account, input.selectedModel, input.selectedEffort),
     sessionCount: input.snapshot.sessions.length,
     sessionCacheReadRatio: sessionCacheMetrics?.cacheReadRatio,
-    contextUsage: input.snapshot.contextSnapshot?.contextUsage,
+    contextUsage:
+      input.snapshot.contextSnapshot?.contextUsage &&
+      input.snapshot.contextSnapshot.compaction?.triggerAtTokens !== undefined
+        ? {
+            ...input.snapshot.contextSnapshot.contextUsage,
+            compactionTriggerAtTokens:
+              input.snapshot.contextSnapshot.compaction.triggerAtTokens,
+          }
+        : input.snapshot.contextSnapshot?.contextUsage,
     contextWindowTokens:
       input.snapshot.contextSnapshot?.model?.contextWindow ??
       (session ? undefined : input.selectedModel?.contextLimit),
