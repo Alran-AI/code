@@ -565,12 +565,21 @@ function resolveTuiUsagePresentation(
       ? contextUsage.contextWindowTokens
       : options.context?.model?.contextWindow
     : undefined;
+  const compactionTriggerAtTokens = options.context?.compaction?.triggerAtTokens;
   const context =
     contextUsage && positiveFinite(contextWindow)
       ? {
           usedTokens: contextUsage.usedTokens,
           windowTokens: contextWindow,
           utilization: contextUsage.usedTokens / contextWindow,
+          // Mirror the status line's countdown basis so /usage and the
+          // status line never contradict each other.
+          ...(typeof compactionTriggerAtTokens === 'number' &&
+          Number.isFinite(compactionTriggerAtTokens) &&
+          compactionTriggerAtTokens > 0 &&
+          compactionTriggerAtTokens <= contextWindow
+            ? { compactionTriggerAtTokens }
+            : {}),
         }
       : null;
   const model = options.model
