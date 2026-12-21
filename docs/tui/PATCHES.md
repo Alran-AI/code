@@ -1,0 +1,14 @@
+# TUI feel: edits to upstream files
+
+Alran Code keeps receiving upstream changes. Every edit made for the terminal experience to a file
+that also exists upstream is listed here, so that a source sync can re-apply or drop it on purpose.
+Engine edits are listed in `packages/tui/src/tui/engine/LOCAL_CHANGES.md` instead.
+
+| File (under `packages/tui/src/tui/`) | Edit |
+| --- | --- |
+| `shell/chat-layout.ts` | Fullscreen composes footer and body separately, so the transcript is rendered once per frame at one width. Adds the "jump to end" row above the footer. |
+| `shell/keybindings.ts` | Fullscreen jumps with Ctrl+Home / Ctrl+End; plain Home / End stay with the prompt cursor. |
+| `shell/regular-feature-presenter.ts` | Panels in regular mode still scroll with plain Home / End. |
+| `transcript/view.ts` | Optional wider turn window for a view that scrolls itself. |
+| `app.ts` | Passes that window for fullscreen. |
+| `app-composition.ts` | Three lines per wheel notch (`ALRAN_SCROLL_SPEED`, 1-20); passes the entry count to the layout. |
