@@ -10,3 +10,4 @@ export * from './git.js';
 export * from './worktrees.js';
 export * from './integrator.js';
 export * from './machine.js';
+export * from './autostart.js';
