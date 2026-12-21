@@ -59,8 +59,8 @@ Configuration loading checks that the value is an array. The TUI validates indiv
 | `subagent` | Subagent indicator |
 | `token-quota` | Token quota / plan |
 | `cache-read-ratio` | Aggregate cache read ratio for the current session, such as `Cache 80%` |
-| `context-remaining` | Remaining context percentage from the same runtime snapshot as `/context`; hidden if unavailable |
-| `context-meter` | Remaining context gauge, e.g. `Context ▕██████░░▏ 77% left`, from the same runtime snapshot as `/context`; hidden if unavailable; opt-in |
+| `context-remaining` | Remaining context percentage from the same runtime snapshot as `/context`; counts down to the automatic-compaction trigger (`Context 25% left until auto-compact`) when the Runtime resolved one, else to the full window; hidden if unavailable |
+| `context-meter` | Remaining context gauge, e.g. `Context ▕██████░░▏ 77% left`, from the same runtime snapshot as `/context`, with the same auto-compact basis as `context-remaining`; hidden if unavailable; opt-in |
 | `custom-command` | External command stdout; first line inline by default, optional separate multiline block; opt-in |
 
 `cache-read-ratio` aggregates persisted session usage as `cacheRead / (input + cacheRead + cacheWrite)`, where `input` is fresh uncached input. It uses existing provider usage fields; missing cache counts contribute zero, so sessions mixing providers can underestimate cache reads. The item is hidden before any prompt tokens exist. In-process notifications refresh the session after usage persists; read failures stay silent. `/usage` also shows Read, Fresh, and Write token counts.

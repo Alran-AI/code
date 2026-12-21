@@ -32,7 +32,7 @@ const descriptions: Record<Exclude<TuiStatusLineItem, 'build-mode'>, string> = {
   subagent: 'Subagent identity',
   'token-quota': 'Account token quota',
   'cache-read-ratio': 'Session cache read ratio',
-  'context-remaining': 'Remaining context window',
+  'context-remaining': 'Remaining context until auto-compact',
   'context-meter': 'Remaining context gauge',
   'custom-command': 'Configured custom command output',
 };

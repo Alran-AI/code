@@ -938,6 +938,9 @@ importers:
       '@alran/config':
         specifier: workspace:^
         version: link:../config
+      '@alran/context-manager':
+        specifier: workspace:^
+        version: link:../agent-modules/context-manager
       '@alran/link':
         specifier: workspace:^
         version: link:../link

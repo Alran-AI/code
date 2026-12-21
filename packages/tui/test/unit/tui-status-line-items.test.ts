@@ -290,6 +290,63 @@ describe('context-remaining item', () => {
     expect(narrow).not.toContain('Context 75% left');
     expect(narrow).toContain('75%');
   });
+
+  it('counts down to the compaction trigger when the Runtime resolved one', () => {
+    const line = render({
+      ...BASE_STATE,
+      statusLineItems: items,
+      contextUsage: {
+        usedTokens: 60_000,
+        contextWindowTokens: 100_000,
+        compactionTriggerAtTokens: 80_000,
+      },
+      contextWindowTokens: 100_000,
+    });
+    expect(line).toContain('Context 25% left until auto-compact');
+  });
+
+  it('keeps the full-window percentage when no trigger is known', () => {
+    const line = render({
+      ...BASE_STATE,
+      statusLineItems: items,
+      contextUsage: { usedTokens: 60_000, contextWindowTokens: 100_000 },
+      contextWindowTokens: 100_000,
+    });
+    expect(line).toContain('Context 40% left');
+    expect(line).not.toContain('until auto-compact');
+  });
+
+  it('ignores a trigger outside the resolved window', () => {
+    const line = render({
+      ...BASE_STATE,
+      statusLineItems: items,
+      contextUsage: {
+        usedTokens: 60_000,
+        contextWindowTokens: 100_000,
+        compactionTriggerAtTokens: 120_000,
+      },
+      contextWindowTokens: 100_000,
+    });
+    expect(line).toContain('Context 40% left');
+    expect(line).not.toContain('until auto-compact');
+  });
+
+  it('drops the qualifier when shrinking to the compact label', () => {
+    const state: TuiShellState = {
+      ...BASE_STATE,
+      statusLineItems: ['current-dir', 'context-remaining'],
+      contextUsage: {
+        usedTokens: 60_000,
+        contextWindowTokens: 100_000,
+        compactionTriggerAtTokens: 80_000,
+      },
+    };
+    expect(render(state)).toContain('until auto-compact');
+
+    const narrow = render(state, 30);
+    expect(narrow).not.toContain('until auto-compact');
+    expect(narrow).toContain('25%');
+  });
 });
 
 describe('cache-read-ratio item', () => {
