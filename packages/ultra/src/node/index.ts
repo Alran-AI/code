@@ -11,3 +11,6 @@ export * from './worktrees.js';
 export * from './integrator.js';
 export * from './machine.js';
 export * from './autostart.js';
+export * from './gateway.js';
+export * from './sandbox.js';
+export * from './agent-host.js';

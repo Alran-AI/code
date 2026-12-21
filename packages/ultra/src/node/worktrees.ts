@@ -17,8 +17,6 @@ export interface WorktreesOptions {
   /** Directory for this run's workspaces, outside the repository. */
   readonly root: string;
   readonly processes: Processes;
-  /** Puts a command into a sandbox. */
-  readonly isolate?: (argv: readonly string[], workspace: Workspace) => readonly string[];
   /** Prepares a fresh workspace, e.g. installs dependencies. */
   readonly prepare?: (workspace: Workspace) => Promise<void>;
 }
@@ -82,8 +80,7 @@ export class Worktrees implements Workspaces {
   }
 
   run(workspace: Workspace, command: CommandSpec): Promise<CommandResult> {
-    const argv = this.options.isolate?.(command.argv, workspace) ?? command.argv;
-    return this.options.processes.start({ ...command, argv, cwd: workspace.dir });
+    return this.options.processes.start({ ...command, cwd: workspace.dir });
   }
 
   reattach(command: CommandSpec): Promise<CommandResult | undefined> {
