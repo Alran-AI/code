@@ -14,11 +14,15 @@ const isDict = (value: unknown): value is Dict => typeof value === 'object' && v
 export function lastObject(text: string, fields: readonly string[]): Dict | undefined {
   let found: Dict | undefined;
   for (let start = text.indexOf('{'); start >= 0; ) {
-    const end = closing(text, start);
-    const value = end === undefined ? undefined : parse(text.slice(start, end + 1));
+    let end = closing(text, start);
+    let value = end === undefined ? undefined : parse(text.slice(start, end + 1));
+    if (!value) {
+      const mended = mend(text, start);
+      if (mended) [value, end] = [parse(mended.text), mended.end];
+    }
     if (value && fields.some((field) => field in value)) {
       found = value;
-      start = text.indexOf('{', end);
+      start = text.indexOf('{', end ?? start + 1);
     } else {
       start = text.indexOf('{', start + 1);
     }
@@ -38,6 +42,36 @@ function closing(text: string, start: number): number | undefined {
     } else if (char === '"') quoted = true;
     else if (char === '{') depth += 1;
     else if (char === '}' && (depth -= 1) === 0) return index;
+  }
+  return undefined;
+}
+
+/**
+ * Puts in the brackets that were forgotten before another one: `[{"a": 1]`. A text
+ * that just stops is not mended; nobody knows what else was meant to be there.
+ */
+function mend(text: string, start: number): { readonly text: string; readonly end: number } | undefined {
+  const open: string[] = [];
+  let out = '';
+  let quoted = false;
+  for (let index = start; index < text.length; index += 1) {
+    const char = text[index]!;
+    if (quoted) {
+      out += char;
+      if (char === '\\') out += text[(index += 1)] ?? '';
+      else if (char === '"') quoted = false;
+      continue;
+    }
+    if (char === '"') quoted = true;
+    else if (char === '{') open.push('}');
+    else if (char === '[') open.push(']');
+    else if (char === '}' || char === ']') {
+      if (!open.includes(char)) return undefined;
+      while (open.at(-1) !== char) out += open.pop()!;
+      open.pop();
+      if (open.length === 0) return { text: out + char, end: index };
+    }
+    out += char;
   }
   return undefined;
 }
@@ -123,6 +157,9 @@ export function parseVerdicts(text: string): readonly Verdict[] {
   return (Array.isArray(found?.verdicts) ? found.verdicts : []).filter(isDict).flatMap((entry) => {
     const number = Number(entry.finding);
     const reason = line(entry.reason);
-    return Number.isInteger(number) ? [{ finding: number, real: entry.verdict !== 'wrong' || reason === '', reason }] : [];
+    const proof = proofOf(isDict(entry.proof) ? entry.proof : entry);
+    return Number.isInteger(number)
+      ? [{ finding: number, real: entry.verdict !== 'wrong' || reason === '', reason, ...(proof ? { proof } : {}) }]
+      : [];
   });
 }

@@ -13,15 +13,15 @@ function lab(play: object) {
   const project = repository({ 'a.txt': 'a\n' });
   const [state, root] = [tempDir(), tempDir()];
   const notes = path.join(state, 'notes');
-  const judge = path.join(state, 'judge');
+  const judges = path.join(state, 'judges');
   mkdirSync(notes);
-  mkdirSync(judge);
-  writeFileSync(path.join(judge, 'secret.txt'), 'the answer');
+  mkdirSync(path.join(judges, 'v1', 'hidden'), { recursive: true });
+  writeFileSync(path.join(judges, 'v1', 'hidden', 'secret.txt'), 'the answer');
   writeFileSync(path.join(state, 'play.json'), JSON.stringify(play));
   // A new set of executors is what a new supervisor would have.
   const supervisor = () => {
     const workspaces = new Worktrees({ repository: project, root, processes: new Processes(path.join(state, 'effects')) });
-    return { workspaces, ...leafExecutors({ workspaces, git: new Git(project), host: [process.execPath, AGENT, path.join(state, 'play.json'), notes], judge }) };
+    return { workspaces, ...leafExecutors({ workspaces, git: new Git(project), host: [process.execPath, AGENT, path.join(state, 'play.json'), notes], judges }) };
   };
   return { base: git(project, 'rev-parse', 'HEAD'), supervisor };
 }
@@ -60,7 +60,7 @@ describe.concurrent('the executors of a leaf', () => {
       { id: 'log', command: 'git log --oneline && git diff --quiet HEAD && git status --short', expect: 'start' },
       { id: 'config', command: 'cat "$(git rev-parse --git-common-dir)/config"', expect: 'repositoryformatversion' },
     ];
-    const { results } = valueOf<CheckReport>(await check.start(context('c', { commit: base, commands, judge: false })));
+    const { results } = valueOf<CheckReport>(await check.start(context('c', { commit: base, commands })));
     expect(results[0]).toMatchObject({ ok: true, reason: 'passed' });
     if (isolation() === 'bwrap') expect(results[1]).toMatchObject({ ok: false });
   }, 20_000);
@@ -77,20 +77,20 @@ describe.concurrent('the executors of a leaf', () => {
     const { base, supervisor } = lab({});
     const { check, workspaces } = supervisor();
     const commands = [
-      { id: 'judge', command: 'cat secret.txt', expect: '^the answer' },
+      { id: 'judge', command: 'cat ultra-judge/hidden/secret.txt', expect: '^the answer' },
       { id: 'pattern', command: 'echo no', expect: 'yes' },
       { id: 'slow', command: 'sleep 30', timeoutMs: 400 },
       { id: 'net', command: 'timeout 2 bash -c "</dev/tcp/1.1.1.1/53"' },
     ];
     const quotes = [{ id: 'q1', file: 'a.txt', quote: ' a ' }, { id: 'q2', file: '../../../etc/passwd', quote: 'root' }];
-    const { results } = valueOf<CheckReport>(await check.start(context('c', { commit: base, commands, quotes, judge: true })));
+    const { results } = valueOf<CheckReport>(await check.start(context('c', { commit: base, commands, quotes, judge: 'v1' })));
     const ok = Object.fromEntries(results.map((result) => [result.id, result.ok]));
     expect(ok).toMatchObject({ judge: true, pattern: false, slow: false, q1: true, q2: false });
     if (isolation() === 'bwrap') expect(ok.net).toBe(false);
     expect(results.find(({ id }) => id === 'slow')?.reason).toMatch(/no result after/u);
     expect(await workspaces.open('copy/c')).toBeUndefined();
     // Without the judge, the hidden files are not there.
-    const plain = await check.start(context('d', { commit: base, commands: [commands[0]], judge: false }));
+    const plain = await check.start(context('d', { commit: base, commands: [commands[0]] }));
     expect(valueOf<CheckReport>(plain).results[0]?.ok).toBe(false);
   }, 20_000);
 });

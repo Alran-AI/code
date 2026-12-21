@@ -445,6 +445,7 @@
       "packages/ultra/test/node/workspaces.test.ts",
       "packages/ultra/test/policy/cheating.test.ts",
       "packages/ultra/test/policy/rules.test.ts",
+      "packages/ultra/test/policy/run.test.ts",
       "packages/ultra/test/unit/branches.test.ts",
       "packages/ultra/test/unit/budget.test.ts",
       "packages/ultra/test/unit/control.test.ts",

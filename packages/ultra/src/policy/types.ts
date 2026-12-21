@@ -16,22 +16,30 @@ export interface ProofCommand {
   readonly timeoutMs?: number;
   /** The worker never learns the command, only which criterion it is about. */
   readonly hidden?: boolean;
+  /** Written by the judge of this run, not by the project. Judges can be wrong. */
+  readonly judged?: boolean;
 }
 
 /** How much damage a mistake would do. It decides how much review a leaf gets. */
 export type Risk = 'low' | 'normal' | 'high';
 
-/** A task that fits into one fresh context. */
-export interface LeafSpec {
-  readonly id: string;
+/** What everybody who works on something or judges it has to know. */
+export interface Brief {
   readonly goal: string;
   readonly criteria: readonly Criterion[];
   /** Globs the worker may change. An exact path also grants a test or a check configuration. */
   readonly scope: readonly string[];
-  readonly forbidden: readonly string[];
   readonly interfaces: readonly string[];
   readonly decisions: readonly string[];
+}
+
+/** A task that fits into one fresh context. */
+export interface LeafSpec extends Brief {
+  readonly id: string;
+  readonly forbidden: readonly string[];
   readonly proof: readonly ProofCommand[];
+  /** Name of the set of files the judge's commands need. */
+  readonly judge?: string;
   readonly risk: Risk;
   /** Normally tests that exist are read-only for the worker. */
   readonly mayChangeTests?: boolean;
@@ -106,4 +114,6 @@ export interface Verdict {
   readonly finding: number;
   readonly real: boolean;
   readonly reason: string;
+  /** A better proof, when the first one did not work. */
+  readonly proof?: FindingProof;
 }

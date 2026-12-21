@@ -105,7 +105,9 @@ export type Wake =
       readonly command: string;
       readonly everyMs: number;
       readonly why: string;
-    };
+    }
+  /** Somebody has to write to the inbox, which ends every rest. */
+  | { readonly kind: 'answer'; readonly why: string };
 
 /** How a run ends. Only the policy's acceptance step may ask for `succeeded`. */
 export type EndStatus = 'succeeded' | 'partial' | 'blocked' | 'stopped';

@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import {
+  lastObject,
   excerpt,
   failure,
   guardChange,
@@ -57,6 +58,11 @@ describe('answers of models', () => {
     const text = 'I used {braces} and {"done": ["old"]}.\n```json\n{"done": "one thing", "concerns": ["a } in text", "none"],}\n```\nBye {';
     expect(parseHandoff(text)).toMatchObject({ done: ['one thing'], concerns: ['a } in text'] });
     expect(parseHandoff('all good!').missing).toBe(true);
+  });
+
+  it('puts in a bracket that was forgotten, but does not finish a text that was cut off', () => {
+    expect(lastObject('{"findings": [{"title": "a", "proof": {"script": "x"}]}', ['findings'])).toEqual({ findings: [{ title: 'a', proof: { script: 'x' } }] });
+    expect(lastObject('{"findings": [{"title": "a"', ['findings'])).toBeUndefined();
   });
 
   it('accepts an approval only with evidence for every criterion', () => {
