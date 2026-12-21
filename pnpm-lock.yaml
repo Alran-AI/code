@@ -956,6 +956,9 @@ importers:
       '@alran/shared':
         specifier: workspace:^
         version: link:../shared
+      '@alran/ultra':
+        specifier: workspace:^
+        version: link:../ultra
       '@earendil-works/pi-coding-agent':
         specifier: workspace:*
         version: link:../../third_party/pi-mono/packages/coding-agent
@@ -1027,6 +1030,22 @@ importers:
       vitest:
         specifier: 4.1.12
         version: 4.1.12(@opentelemetry/api@1.9.0)(@types/node@20.19.43)(@vitest/coverage-v8@5.0.5)(vite@8.4.0(@types/node@20.19.43)(esbuild@0.28.2)(jiti@2.7.0)(tsx@4.23.16)(yaml@2.9.1))
+
+  packages/ultra:
+    dependencies:
+      '@alran/ci-fix':
+        specifier: workspace:^
+        version: link:../ci-fix
+    devDependencies:
+      '@types/node':
+        specifier: ^20
+        version: 20.19.43
+      typescript:
+        specifier: ^5
+        version: 5.9.3
+      vitest:
+        specifier: 4.1.11
+        version: 4.1.11(@opentelemetry/api@1.9.0)(@types/node@20.19.43)(@vitest/coverage-v8@5.0.5)(vite@7.3.6(@types/node@20.19.43)(jiti@2.7.0)(tsx@4.23.15)(yaml@2.9.1))
 
   third_party/pi-mono/packages/agent:
     dependencies:

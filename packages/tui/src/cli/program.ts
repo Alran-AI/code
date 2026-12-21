@@ -41,6 +41,7 @@ import { registerAutoApproveCommand } from './auto-approve-command.js';
 import { registerMascotCommand } from './mascot-command.js';
 import { registerAccountCommands } from './account-commands.js';
 import { registerCiCommand } from './ci-command.js';
+import { registerUltraCommand } from './ultra-command.js';
 import { registerLinkCommands } from './link-commands.js';
 
 export type { TuiInteractiveLaunchRequest } from './contract.js';
@@ -609,6 +610,7 @@ export function createTuiProgram(options: CreateTuiProgramOptions): Command {
 
   registerMascotCommand(program);
   registerCiCommand(program);
+  registerUltraCommand(program);
   // The Ottili account: auth, config, models, usage, billing.
   registerAccountCommands(program, undefined, options.version);
 

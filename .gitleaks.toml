@@ -119,3 +119,16 @@ condition = "AND"
 paths = ['''(^|/)packages/link/test/unit/redact\.test\.ts$''']
 regexTarget = "match"
 regexes = ['''^ghp_[a-z]{26}[0-9]{10}$''']
+
+# AWS documentation example access key ID (AKIAIOSFODNN7EXAMPLE, from the
+# official AWS docs) used as a redaction fixture in the Link unit test. Not a
+# credential; the test verifies that secret-shaped strings get redacted.
+[[rules]]
+id = "aws-access-token"
+
+[[rules.allowlists]]
+description = "AWS docs example key in the Link redaction unit test"
+condition = "AND"
+paths = ['''(^|/)packages/link/test/unit/redact\.test\.ts$''']
+regexTarget = "match"
+regexes = ['''^AKIAIOSFODNN7EXAMPLE$''']
