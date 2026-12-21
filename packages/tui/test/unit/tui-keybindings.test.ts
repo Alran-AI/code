@@ -348,6 +348,16 @@ describe("TUI shell keybindings", () => {
     });
   });
 
+  it("leaves plain Home and End to the prompt in fullscreen and jumps with Ctrl", () => {
+    const { manager } = createTuiHostKeybindings({ platform: "linux", suspendSupported: true });
+    expect(manager.matches("\x1b[H", "tui.altScreen.top")).toBe(false);
+    expect(manager.matches("\x1b[F", "tui.altScreen.bottom")).toBe(false);
+    expect(manager.matches("\x1b[H", "tui.editor.cursorLineStart")).toBe(true);
+    expect(manager.matches("\x1b[F", "tui.editor.cursorLineEnd")).toBe(true);
+    expect(manager.matches("\x1b[1;5H", "tui.altScreen.top")).toBe(true);
+    expect(manager.matches("\x1b[1;5F", "tui.altScreen.bottom")).toBe(true);
+  });
+
   it("uses Windows Terminal-safe Editor and semantic prompt aliases without changing other hosts", () => {
     const windows = createTuiHostKeybindings({
       platform: "win32",

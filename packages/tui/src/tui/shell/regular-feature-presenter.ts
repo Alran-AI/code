@@ -3,6 +3,7 @@ import {
   getLayoutNode,
   isFocusable,
   isKeyRelease,
+  matchesKey,
   renderLayoutFrame,
   type Component,
   type LayoutFrame,
@@ -140,11 +141,11 @@ class TuiRegularFeatureViewport implements Component {
       if (!isRelease) scrollView.scrollBy(1);
       return true;
     }
-    if (keybindings.matches(data, 'tui.altScreen.top')) {
+    if (matchesKey(data, 'home') || keybindings.matches(data, 'tui.altScreen.top')) {
       if (!isRelease) scrollView.scrollToStart();
       return true;
     }
-    if (keybindings.matches(data, 'tui.altScreen.bottom')) {
+    if (matchesKey(data, 'end') || keybindings.matches(data, 'tui.altScreen.bottom')) {
       if (!isRelease) scrollView.scrollToEnd();
       return true;
     }
