@@ -8,6 +8,7 @@ import {
 import type { Component } from '../rendering/component.js';
 import { stripAnsi, truncateToWidth } from '../rendering/text.js';
 import { tuiChalk as chalk, tuiColors as colors } from '../theme/runtime.js';
+import { formatTuiKeybinding } from './keybindings.js';
 import { resolveTuiLayoutPolicy } from './layout-policy.js';
 
 const OSC133_ZONE_PREFIX = /^(?:\x1b\]133;[ABC](?:\x07|\x1b\\))+/;
@@ -27,6 +28,8 @@ export interface TuiChatLayoutParts {
   tasks?: Component;
   composer: Component;
   status: Component;
+  /** Number of transcript entries; lets the jump hint say how much arrived below. */
+  entryCount?: () => number;
 }
 
 interface HeightAwareComponent extends Component {
@@ -82,6 +85,8 @@ export class TuiChatLayout implements Component {
     | { readonly width: number; readonly frame: FullscreenFooterFrame }
     | undefined;
   private fullscreenBodyRows: FullscreenBodyRows | undefined;
+  /** Entry count when the reader scrolled away from the newest output. */
+  private entriesAtDetach: number | undefined;
   private fullscreenBodyMouseTarget: Component | undefined;
   private fullscreenBodyHorizontalPadding = 0;
   private fullscreenBodyMouseRange: ChatFrameRange | undefined;
@@ -100,13 +105,27 @@ export class TuiChatLayout implements Component {
         this.fullscreenBodyMouseRange = undefined;
       },
     };
-    const goalSection = this.createFullscreenFooterSection(0);
-    const followUpSection = this.createFullscreenFooterSection(1);
-    const tasksSection = this.createFullscreenFooterSection(2);
-    const activitySection = this.createFullscreenFooterSection(3);
-    const composerSection = this.createFullscreenFooterSection(4);
-    const statusSection = this.createFullscreenFooterSection(5);
+    const jumpSection: MouseAwareComponent = {
+      ...this.createFullscreenFooterSection(0),
+      handleMouse: (event) => {
+        if (event.action !== 'press' || event.button !== 'primary') return false;
+        this.forceFollowBottom();
+        return true;
+      },
+    };
+    const goalSection = this.createFullscreenFooterSection(1);
+    const followUpSection = this.createFullscreenFooterSection(2);
+    const tasksSection = this.createFullscreenFooterSection(3);
+    const activitySection = this.createFullscreenFooterSection(4);
+    const composerSection = this.createFullscreenFooterSection(5);
+    const statusSection = this.createFullscreenFooterSection(6);
     const footerLayout = new VStack([
+      {
+        component: jumpSection,
+        basis: 'auto',
+        shrink: 1,
+        minSize: 0,
+      },
       {
         component: goalSection,
         basis: 'auto',
@@ -478,7 +497,7 @@ export class TuiChatLayout implements Component {
         activity.length + (viewportInteraction ? 4 : Math.max(1, fullInteraction.length)),
       );
       return this.rememberFooter(width, {
-        sections: [[], [], [], activity, [], status],
+        sections: [this.jumpHint(frame), [], [], [], activity, [], status],
         interactionActive,
         notice: [],
       });
@@ -498,11 +517,34 @@ export class TuiChatLayout implements Component {
       goal.length + followUp.length + activity.length + composer.length + status.length,
       surface === 'conversation' ? 1 : Math.max(1, notice.length + 1),
     );
+    const jump = surface === 'conversation' ? this.jumpHint(frame) : [];
     return this.rememberFooter(width, {
-      sections: [goal, followUp, tasks, activity, composer, status],
+      sections: [jump, goal, followUp, tasks, activity, composer, status],
       interactionActive,
       notice,
     });
+  }
+
+  /**
+   * One row above the footer while the reader is scrolled up. New output never
+   * moves what they are reading; this says that there is more below.
+   */
+  private jumpHint(frame: ChatFrameLayout): string[] {
+    const viewport = this.fullscreenBodyViewport;
+    // A conversation that fits the screen has nothing below to jump to.
+    const fits = (this.fullscreenBodyRows?.lines.length ?? 0) < viewport.viewportHeight;
+    if (viewport.isFollowingEnd || fits) {
+      this.entriesAtDetach = undefined;
+      return [];
+    }
+    const entries = this.parts.entryCount?.() ?? 0;
+    this.entriesAtDetach = Math.min(this.entriesAtDetach ?? entries, entries);
+    const fresh = entries - this.entriesAtDetach;
+    const key = formatTuiKeybinding('tui.altScreen.bottom');
+    const label = fresh > 0 ? `↓ ${fresh} new · jump to end` : '↓ Jump to end';
+    const text = truncateToWidth(`${label} (click or ${key})`, frame.contentWidth, '…');
+    const paint = chalk.hex(fresh > 0 ? colors.text : colors.muted);
+    return [...insetLines([paint(text)], frame.horizontalPadding)];
   }
 
   private rememberFooter(width: number, frame: FullscreenFooterFrame): FullscreenFooterFrame {
@@ -633,7 +675,7 @@ interface ChatFrameRange {
 }
 
 interface FullscreenFooterFrame {
-  /** goal, follow-up, tasks, activity, composer, status */
+  /** jump hint, goal, follow-up, tasks, activity, composer, status */
   readonly sections: readonly (readonly string[])[];
   readonly interactionActive: boolean;
   /** Welcome-surface notice; it is drawn in the body but reserves footer space. */

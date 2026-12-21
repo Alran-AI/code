@@ -448,6 +448,7 @@ export function createTuiApplicationSurface(options: {
       welcome,
       notice: updateNotice,
       transcript: options.transcriptView,
+      entryCount: () => options.transcript.length,
       interaction,
       goal,
       activity,

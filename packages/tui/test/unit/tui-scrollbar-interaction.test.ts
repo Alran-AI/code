@@ -324,6 +324,52 @@ describe("Scrollbar interaction boundaries", () => {
     expect(viewportText(terminal)).toContain("> abc");
   });
 
+  it("says how much arrived below a scrolled-up reader and returns on click", async () => {
+    const terminal = new VirtualTerminal(60, 15);
+    const empty = { render: () => [], invalidate() {} };
+    const content = new ScrollableLines(CONTENT_LINES);
+    let entries = 4;
+    const layout = new TuiChatLayout(terminal, {
+      surface: () => "conversation",
+      transcript: content,
+      welcome: empty,
+      interaction: { ...empty, isActive: () => false },
+      activity: empty,
+      followUp: empty,
+      composer: { render: () => ["composer"], invalidate() {} },
+      status: empty,
+      entryCount: () => entries,
+    });
+    const tui = new TuiAltScreen(terminal);
+    screens.push(tui);
+    tui.setLayoutRoot(layout.fullscreenLayoutRoot);
+    tui.start();
+    await terminal.waitForRender();
+    expect(viewportText(terminal)).not.toContain("ump to end");
+
+    terminal.sendInput("\x1b[<64;10;4M");
+    await terminal.waitForRender();
+    expect(viewportText(terminal)).toContain("Jump to end");
+    const anchorTop = tui.viewportTop;
+
+    entries = 7;
+    content.appendLine("line-60");
+    layout.followBottom();
+    tui.requestRender();
+    await terminal.waitForRender();
+    expect(tui.viewportTop).toBe(anchorTop);
+    const rows = viewportText(terminal).split("\n");
+    const hintRow = rows.findIndex((row) => row.includes("3 new · jump to end"));
+    expect(hintRow).toBeGreaterThanOrEqual(0);
+
+    terminal.sendInput(sgrPress(3, hintRow));
+    terminal.sendInput(sgrRelease(3, hintRow));
+    await terminal.waitForRender();
+    expect(tui.isFollowingOutput).toBe(true);
+    expect(viewportText(terminal)).toContain("line-60");
+    expect(viewportText(terminal)).not.toContain("jump to end");
+  });
+
   it("enables a reserved gutter in the actual fullscreen chat layout", async () => {
     const terminal = new VirtualTerminal(40, 15);
     const empty = { render: () => [], invalidate() {} };
