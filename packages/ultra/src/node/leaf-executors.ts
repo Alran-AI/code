@@ -1,0 +1,242 @@
+/** The hands of a leaf: a worker in its workspace, a reader and a check in throwaway copies. */
+
+import { cpSync, existsSync, readFileSync, realpathSync } from 'node:fs';
+import { homedir } from 'node:os';
+import path from 'node:path';
+import type { CommandResult, CommandSpec, EffectContext, EffectReport, Executor, Workspace, Workspaces } from '../engine/index.js';
+import {
+  excerpt,
+  guardChange,
+  parseHandoff,
+  type CheckInput,
+  type CheckReport,
+  type CheckResult,
+  type LookInput,
+  type ProofCommand,
+  type WorkInput,
+  type WorkReport,
+} from '../policy/index.js';
+import { agentReport, cleanEnv, type AgentJob, type AgentResult } from './agent-host.js';
+import { changeOf, diffOf, MAX_DIFF } from './change.js';
+import type { Git } from './git.js';
+import { readTail } from './processes.js';
+import { boxed } from './sandbox.js';
+import { UnusableWorkspace } from './worktrees.js';
+
+export interface LeafExecutorOptions {
+  readonly workspaces: Workspaces;
+  readonly git: Git;
+  /** Command of a host process: takes an `AgentJob` on stdin, prints an `AgentResult`. */
+  readonly host: readonly string[];
+  /** Checks that nobody but the judge may see. Laid over the copy a check runs in. */
+  readonly judge?: string;
+  /** Directories of this run that agents must not see. The judge's is always one of them. */
+  readonly hidden?: readonly string[];
+  readonly network?: boolean;
+  readonly workMs?: number;
+  readonly lookMs?: number;
+  readonly checkMs?: number;
+  readonly maxSteps?: number;
+}
+
+const MINUTE = 60_000;
+/** The part of a diff that fits into a prompt; the reader can look at the rest itself. */
+const SHOWN_DIFF = 60_000;
+
+export function leafExecutors(options: LeafExecutorOptions): { work: Executor; look: Executor; check: Executor } {
+  const { workspaces, git } = options;
+  const hidden = [...(options.hidden ?? []), ...(options.judge ? [options.judge] : [])];
+
+  const agent = (context: EffectContext, workspace: Workspace, input: Pick<AgentJob, 'system' | 'prompt' | 'access'>): CommandSpec => {
+    if (!context.model) throw new Error(`${context.key} needs a model`);
+    const timeoutMs = (input.access === 'write' ? options.workMs : options.lookMs) ?? 30 * MINUTE;
+    const job: AgentJob = {
+      ...input,
+      dir: workspace.dir,
+      model: context.model,
+      ...(context.cap ? { cap: context.cap } : {}),
+      timeoutMs,
+      maxSteps: options.maxSteps ?? 80,
+      hidden,
+      ...(options.network ? { network: true } : {}),
+    };
+    return {
+      name: `${context.key}#${String(context.run)}`,
+      argv: options.host,
+      stdin: JSON.stringify(job),
+      // The host ends the agent by itself; this is for a host that hangs.
+      timeoutMs: timeoutMs + 3 * MINUTE,
+      signal: context.signal,
+    };
+  };
+
+  /** An answer from the agent, or a report that says why there is none. */
+  const answer = (result: CommandResult): EffectReport | { readonly agent: AgentResult } => {
+    if (result.cancelled) return { outcome: { status: 'cancelled' } };
+    try {
+      const agent = JSON.parse(readFileSync(result.stdoutPath, 'utf8')) as AgentResult;
+      const report = agentReport(agent);
+      return report.outcome.status === 'ok' ? { agent } : report;
+    } catch {
+      const why = result.timedOut ? 'it ran out of time' : excerpt(readTail(result.stderrPath), 10);
+      return { outcome: { status: 'failed', error: `the agent process gave no result: ${why}` } };
+    }
+  };
+
+  const worked = async (input: WorkInput, workspace: Workspace, result: CommandResult): Promise<EffectReport> => {
+    const got = answer(result);
+    if (!('agent' in got)) return got;
+    const { agent } = got;
+    const report = (rest: Pick<WorkReport, 'commit' | 'files' | 'violations' | 'hints'>): EffectReport => ({
+      usage: agent.usage,
+      outcome: {
+        status: 'ok',
+        value: { ...rest, end: agent.end as WorkReport['end'], handoff: parseHandoff(agent.text) } satisfies WorkReport,
+      },
+    });
+    let commit: string;
+    try {
+      ({ commit } = await workspaces.snapshot(workspace, `ultra: ${input.workspace}`));
+    } catch (error) {
+      if (!(error instanceof UnusableWorkspace)) throw error;
+      return report({ commit: input.ref, files: [], hints: [], violations: [{ rule: 'scope', detail: error.message }] });
+    }
+    const change = await changeOf(git, input.base, commit);
+    if (change.diff.length > MAX_DIFF) {
+      const detail = 'the change is larger than 4 MB; build output and downloads do not belong into the result';
+      return report({ commit, files: change.files.slice(0, 100), hints: [], violations: [{ rule: 'scope', detail }] });
+    }
+    return report({ commit, files: change.files, ...guardChange(change, input.rules) });
+  };
+
+  const work: Executor = {
+    async start(context) {
+      const input = context.input as WorkInput;
+      // After a rate limit or a crash the half-done work is still there. It has been paid for.
+      const kept = input.continue || context.run > 1 ? await workspaces.open(input.workspace) : undefined;
+      const workspace = kept ?? (await workspaces.create({ id: input.workspace, ref: input.ref }));
+      return worked(input, workspace, await workspaces.run(workspace, agent(context, workspace, { ...pick(input), access: 'write' })));
+    },
+    async recover(context) {
+      const input = context.input as WorkInput;
+      const workspace = await workspaces.open(input.workspace);
+      if (!workspace) return { lost: true };
+      const result = await workspaces.reattach(agent(context, workspace, { ...pick(input), access: 'write' }));
+      return result ? worked(input, workspace, result) : { lost: true };
+    },
+  };
+
+  const looked = (result: CommandResult): EffectReport => {
+    const got = answer(result);
+    return 'agent' in got ? { usage: got.agent.usage, outcome: { status: 'ok', value: got.agent.text } } : got;
+  };
+
+  const look: Executor = {
+    async start(context) {
+      const input = context.input as LookInput;
+      const id = `copy/${context.key}`;
+      const workspace = await workspaces.create({ id, ref: input.commit });
+      const diff = input.since ? await diffOf(git, input.since, input.commit) : '';
+      const shown = diff.length > SHOWN_DIFF
+        ? `${diff.slice(0, SHOWN_DIFF)}\n[cut here; see the rest with: git diff ${input.since!} ${input.commit}]`
+        : diff;
+      const prompt = diff ? `${input.prompt}\n\n## The change\n<diff>\n${shown.replaceAll('</diff', '< /diff')}\n</diff>` : input.prompt;
+      const report = looked(await workspaces.run(workspace, agent(context, workspace, { system: input.system, prompt, access: 'scratch' })));
+      await workspaces.destroy(id);
+      return report;
+    },
+    async recover(context) {
+      const id = `copy/${context.key}`;
+      const workspace = await workspaces.open(id);
+      if (!workspace) return { lost: true };
+      const result = await workspaces.reattach(agent(context, workspace, { system: '', prompt: '', access: 'scratch' }));
+      await workspaces.destroy(id);
+      return result ? looked(result) : { lost: true };
+    },
+  };
+
+  const checkSpec = (context: EffectContext, { id, command, timeoutMs }: ProofCommand, dir: string): CommandSpec => ({
+    name: `${context.key}/${id}#${String(context.run)}`,
+    argv: boxed(['/bin/sh', '-c', command], {
+      cwd: dir,
+      home: homedir(),
+      path: process.env.PATH ?? '',
+      writable: [dir],
+      hidden,
+      ...(options.network ? { network: true } : {}),
+    }),
+    env: cleanEnv(process.env),
+    timeoutMs: timeoutMs ?? options.checkMs ?? 15 * MINUTE,
+    signal: context.signal,
+  });
+
+  const check: Executor = {
+    async start(context) {
+      const input = context.input as CheckInput;
+      const id = `copy/${context.key}`;
+      let workspace: Workspace;
+      try {
+        workspace = await workspaces.create({ id, ref: input.commit });
+      } catch (error) {
+        return { outcome: { status: 'failed', error: excerpt((error as Error).message, 20) } };
+      }
+      const results: CheckResult[] = (input.quotes ?? []).map((quote) => findQuote(workspace.dir, quote));
+      if (input.judge && options.judge && existsSync(options.judge)) {
+        cpSync(options.judge, workspace.dir, { recursive: true, force: true });
+      }
+      for (const proof of input.commands) {
+        const spec = checkSpec(context, proof, workspace.dir);
+        const result = await workspaces.run(workspace, spec);
+        if (result.cancelled) {
+          await workspaces.destroy(id);
+          return { outcome: { status: 'cancelled' } };
+        }
+        results.push(decide(proof, result, spec.timeoutMs));
+      }
+      await workspaces.destroy(id);
+      return { outcome: { status: 'ok', value: { results } satisfies CheckReport } };
+    },
+    async recover(context) {
+      // Checking again is cheap and harmless, but two at once would disturb each other.
+      const signal = AbortSignal.abort();
+      for (const proof of (context.input as CheckInput).commands) {
+        await workspaces.reattach({ ...checkSpec(context, proof, '/'), signal });
+      }
+      return { lost: true };
+    },
+  };
+  return { work, look, check };
+}
+
+const pick = ({ system, prompt }: WorkInput): Pick<AgentJob, 'system' | 'prompt'> => ({ system, prompt });
+
+function decide({ id, expect }: ProofCommand, result: CommandResult, timeoutMs: number): CheckResult {
+  const output = `${readTail(result.stdoutPath, 1_000_000)}\n${readTail(result.stderrPath, 200_000)}`;
+  const matches = expect === undefined || contains(output, expect);
+  const reason = result.timedOut
+    ? `no result after ${String(Math.round(timeoutMs / 1_000))} s`
+    : result.code !== 0
+      ? `exit code ${String(result.code ?? 'unknown')}`
+      : matches ? 'passed' : `the output has no match of /${expect!}/`;
+  return { id, ok: result.code === 0 && matches, reason, excerpt: excerpt(output), log: path.dirname(result.stdoutPath) };
+}
+
+function contains(output: string, pattern: string): boolean {
+  try {
+    return new RegExp(pattern, 'u').test(output);
+  } catch {
+    return output.includes(pattern);
+  }
+}
+
+function findQuote(dir: string, { id, file, quote }: { id: string; file: string; quote: string }): CheckResult {
+  const flat = (text: string): string => text.replaceAll(/\s+/gu, ' ').trim();
+  let ok = false;
+  try {
+    const real = realpathSync(path.resolve(dir, file));
+    ok = real.startsWith(`${dir}${path.sep}`) && flat(readFileSync(real, 'utf8')).includes(flat(quote));
+  } catch {
+    // No such file, so no such text.
+  }
+  return { id, ok, reason: ok ? 'the text is there' : 'the text is not in this file', excerpt: '' };
+}

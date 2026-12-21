@@ -17,8 +17,8 @@ import { boxed, isolation, relayed, RELAY_PORT, type Isolation } from './sandbox
 /** What the supervisor hands over. It is written to disk, so it holds no secret. */
 export interface AgentJob {
   readonly dir: string;
-  /** `read`: the agent can look but not touch. */
-  readonly access: 'write' | 'read';
+  /** `read`: look but not touch. `scratch`: no tools to edit, but commands may write. */
+  readonly access: 'write' | 'read' | 'scratch';
   readonly system: string;
   readonly prompt: string;
   readonly model: ModelChoice;
@@ -64,6 +64,7 @@ const PROVIDER = 'ultra';
 /** Nothing that reaches out of the workspace, starts other agents or remembers. */
 const TOOLS = {
   read: ['read', 'grep', 'glob', 'bash'],
+  scratch: ['read', 'grep', 'glob', 'bash'],
   write: ['read', 'grep', 'glob', 'bash', 'write', 'edit', 'todowrite'],
 } as const;
 
@@ -132,7 +133,7 @@ export async function hostAgent(job: AgentJob, options: AgentHostOptions): Promi
         cwd: job.dir,
         home,
         path: process.env.PATH ?? '',
-        writable: [scratch, ...(job.access === 'write' ? [job.dir] : [])],
+        writable: [scratch, ...(job.access === 'read' ? [] : [job.dir])],
         readable: [job.dir, ...options.alran.filter((part) => path.isAbsolute(part)).map(packageRoot), ...(job.readable ?? [])],
         ...(job.hidden ? { hidden: job.hidden } : {}),
         ...(job.network ? { network: true } : {}),
@@ -141,7 +142,7 @@ export async function hostAgent(job: AgentJob, options: AgentHostOptions): Promi
         cwd: job.dir,
         stdin: job.prompt,
         timeoutMs: job.timeoutMs + 60_000,
-        env: agentEnv(process.env, data),
+        env: { ...cleanEnv(process.env), ALRAN_DATA_DIR: data },
       },
     );
     return judge(run, gateway, kind);
@@ -159,12 +160,11 @@ function packageRoot(entry: string): string {
   return path.dirname(entry);
 }
 
-/** What an agent may know about its surroundings. Keys and tokens are not part of it. */
-function agentEnv(env: NodeJS.ProcessEnv, data: string): NodeJS.ProcessEnv {
+/** What agents and checks may know about their surroundings. Keys and tokens are not part of it. */
+export function cleanEnv(env: NodeJS.ProcessEnv): NodeJS.ProcessEnv {
   const known = ['PATH', 'HOME', 'USER', 'LANG', 'LC_ALL', 'TZ', 'NODE_OPTIONS', 'TERM', 'SHELL'];
   return {
     ...Object.fromEntries(known.flatMap((name) => (env[name] === undefined ? [] : [[name, env[name]]]))),
-    ALRAN_DATA_DIR: data,
     CI: '1',
   };
 }
@@ -226,4 +226,11 @@ export function agentReport(result: AgentResult): EffectReport {
   if (trouble) return { usage, outcome: trouble };
   if (result.end === 'error') return { usage, outcome: { status: 'failed', error: result.error ?? 'the agent failed' } };
   return { usage, outcome: { status: 'ok', value: result } };
+}
+
+/** The body of the host process: one job on stdin, one result on stdout. */
+export async function agentHostMain(options: AgentHostOptions): Promise<void> {
+  let job = '';
+  for await (const chunk of process.stdin.setEncoding('utf8')) job += String(chunk);
+  process.stdout.write(`${JSON.stringify(await hostAgent(JSON.parse(job) as AgentJob, options))}\n`);
 }

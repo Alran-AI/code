@@ -21,6 +21,9 @@ export interface WorktreesOptions {
   readonly prepare?: (workspace: Workspace) => Promise<void>;
 }
 
+/** The worker left something that cannot become a commit. */
+export class UnusableWorkspace extends Error {}
+
 /**
  * Git records a repository inside a repository as a bare commit id, so its files
  * would silently be missing from the result. The worker has to resolve that.
@@ -30,7 +33,7 @@ async function refuseNestedRepositories(git: Git): Promise<void> {
   // Only a repository is listed as a directory here; everything else is a file.
   const nested = out.split('\0').filter((file) => file.endsWith('/'));
   if (nested.length === 0) return;
-  throw new Error(
+  throw new UnusableWorkspace(
     `the workspace contains another git repository: ${nested.join(', ')} (remove its .git directory, or ignore it)`,
   );
 }

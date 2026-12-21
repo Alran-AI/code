@@ -14,3 +14,5 @@ export * from './autostart.js';
 export * from './gateway.js';
 export * from './sandbox.js';
 export * from './agent-host.js';
+export * from './change.js';
+export * from './leaf-executors.js';
