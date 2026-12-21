@@ -53,6 +53,18 @@ describe.concurrent('the executors of a leaf', () => {
     expect(await supervisor().work.recover!(context('never-started', work(base, { workspace: 'none' })))).toEqual({ lost: true });
   }, 20_000);
 
+  it('lets an agent see the history of its workspace, but not the settings of the repository', async () => {
+    const { base, supervisor } = lab({});
+    const { check } = supervisor();
+    const commands = [
+      { id: 'log', command: 'git log --oneline && git diff --quiet HEAD && git status --short', expect: 'start' },
+      { id: 'config', command: 'cat "$(git rev-parse --git-common-dir)/config"', expect: 'repositoryformatversion' },
+    ];
+    const { results } = valueOf<CheckReport>(await check.start(context('c', { commit: base, commands, judge: false })));
+    expect(results[0]).toMatchObject({ ok: true, reason: 'passed' });
+    if (isolation() === 'bwrap') expect(results[1]).toMatchObject({ ok: false });
+  }, 20_000);
+
   it('goes on with half-done work after a rate limit, and starts clean otherwise', async () => {
     const { base, supervisor } = lab({ work: [{ run: 'echo 1 > one.txt' }, { run: 'echo 2 > two.txt' }, { run: 'echo 3 > three.txt' }] });
     const { work: worker } = supervisor();

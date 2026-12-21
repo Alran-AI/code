@@ -23,6 +23,8 @@ export interface Box {
   readonly readable?: readonly string[];
   /** Directories that look empty inside. */
   readonly hidden?: readonly string[];
+  /** Files that look empty. */
+  readonly masked?: readonly string[];
   /** Only when the contract allows it. */
   readonly network?: boolean;
 }
@@ -62,6 +64,7 @@ export function boxed(argv: readonly string[], box: Box, kind: Isolation = isola
     ...['/tmp', '/var/tmp', '/run', box.home, ...(box.hidden ?? [])].flatMap(hide),
     ...mount('--ro-bind', [...tools, ...(box.readable ?? [])]),
     ...mount('--bind', box.writable),
+    ...(box.masked ?? []).filter((file) => existsSync(file)).flatMap((file) => ['--dev-bind', '/dev/null', file]),
     ...(box.network ? resolver() : ['--unshare-net']),
     '--unshare-pid', '--unshare-ipc', '--unshare-uts',
     '--new-session',

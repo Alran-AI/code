@@ -64,7 +64,7 @@ export class Worktrees implements Workspaces {
     const dir = this.dirFor(input.id);
     await this.destroy(input.id);
     await this.inTurn(() => this.git.run(['worktree', 'add', '--quiet', '--detach', dir, base]));
-    const workspace = { id: input.id, dir, base };
+    const workspace = { id: input.id, dir, base, ...(await this.history(dir)) };
     await this.options.prepare?.(workspace);
     // Written last, so a workspace that can be opened is one that is complete.
     writeAtomic(path.join(await this.adminDir(dir), BASE_FILE), base);
@@ -76,7 +76,7 @@ export class Worktrees implements Workspaces {
     const dir = this.dirFor(id);
     try {
       const head = readFileSync(path.join(await this.adminDir(dir), BASE_FILE), 'utf8').trim();
-      return { id, dir, base: head };
+      return { id, dir, base: head, ...(await this.history(dir)) };
     } catch {
       return undefined;
     }
@@ -129,6 +129,16 @@ export class Worktrees implements Workspaces {
       }
       await this.git.try(['worktree', 'prune']);
     });
+  }
+
+  /** Enough of the repository for `git diff` and `git log`; its settings may hold access tokens. */
+  private async history(dir: string): Promise<Pick<Workspace, 'needs' | 'secrets'>> {
+    const admin = await this.adminDir(dir);
+    const common = path.dirname(path.dirname(admin));
+    return {
+      needs: [admin, ...['HEAD', 'objects', 'refs', 'packed-refs'].map((name) => path.join(common, name))],
+      secrets: [path.join(common, 'config')],
+    };
   }
 
   private async adminDir(dir: string): Promise<string> {

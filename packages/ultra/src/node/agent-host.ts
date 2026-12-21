@@ -27,6 +27,7 @@ export interface AgentJob {
   readonly maxSteps: number;
   readonly readable?: readonly string[];
   readonly hidden?: readonly string[];
+  readonly masked?: readonly string[];
   readonly network?: boolean;
 }
 
@@ -136,6 +137,7 @@ export async function hostAgent(job: AgentJob, options: AgentHostOptions): Promi
         writable: [scratch, ...(job.access === 'read' ? [] : [job.dir])],
         readable: [job.dir, ...options.alran.filter((part) => path.isAbsolute(part)).map(packageRoot), ...(job.readable ?? [])],
         ...(job.hidden ? { hidden: job.hidden } : {}),
+        ...(job.masked ? { masked: job.masked } : {}),
         ...(job.network ? { network: true } : {}),
       }, kind),
       {

@@ -58,6 +58,8 @@ export function leafExecutors(options: LeafExecutorOptions): { work: Executor; l
       timeoutMs,
       maxSteps: options.maxSteps ?? 80,
       hidden,
+      readable: workspace.needs ?? [],
+      masked: workspace.secrets ?? [],
       ...(options.network ? { network: true } : {}),
     };
     return {
@@ -155,13 +157,15 @@ export function leafExecutors(options: LeafExecutorOptions): { work: Executor; l
     },
   };
 
-  const checkSpec = (context: EffectContext, { id, command, timeoutMs }: ProofCommand, dir: string): CommandSpec => ({
+  const checkSpec = (context: EffectContext, { id, command, timeoutMs }: ProofCommand, { dir, needs, secrets }: Pick<Workspace, 'dir' | 'needs' | 'secrets'>): CommandSpec => ({
     name: `${context.key}/${id}#${String(context.run)}`,
     argv: boxed(['/bin/sh', '-c', command], {
       cwd: dir,
       home: homedir(),
       path: process.env.PATH ?? '',
       writable: [dir],
+      readable: needs ?? [],
+      masked: secrets ?? [],
       hidden,
       ...(options.network ? { network: true } : {}),
     }),
@@ -185,7 +189,7 @@ export function leafExecutors(options: LeafExecutorOptions): { work: Executor; l
         cpSync(options.judge, workspace.dir, { recursive: true, force: true });
       }
       for (const proof of input.commands) {
-        const spec = checkSpec(context, proof, workspace.dir);
+        const spec = checkSpec(context, proof, workspace);
         const result = await workspaces.run(workspace, spec);
         if (result.cancelled) {
           await workspaces.destroy(id);
@@ -200,7 +204,7 @@ export function leafExecutors(options: LeafExecutorOptions): { work: Executor; l
       // Checking again is cheap and harmless, but two at once would disturb each other.
       const signal = AbortSignal.abort();
       for (const proof of (context.input as CheckInput).commands) {
-        await workspaces.reattach({ ...checkSpec(context, proof, '/'), signal });
+        await workspaces.reattach({ ...checkSpec(context, proof, { dir: '/' }), signal });
       }
       return { lost: true };
     },

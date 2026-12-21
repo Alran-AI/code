@@ -86,6 +86,10 @@ export interface Workspace {
   readonly dir: string;
   /** The commit it was created from. */
   readonly base: string;
+  /** Places outside of `dir` that its tools need to read, such as its history. */
+  readonly needs?: readonly string[];
+  /** Files among or near them that nobody working here may read. */
+  readonly secrets?: readonly string[];
 }
 
 export interface CommandSpec {
