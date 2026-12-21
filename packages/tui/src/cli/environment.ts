@@ -67,7 +67,6 @@ export function configureTuiRuntimeEnvironment(
   });
   if (dataDir) {
     target.ALRAN_DATA_DIR = dataDir;
-    target.ALRAN_DATA_DIR = dataDir;
   }
   target.ALRAN_REGION = environment.region;
   target.ALRAN_BUILD_ENV = environment.buildEnv;
