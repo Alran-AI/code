@@ -191,7 +191,9 @@ describe('Case 7 — live output updates', () => {
   it('relabels the group when a running command completes', () => {
     const store = new TranscriptStore([shell('s1', 'pnpm install', 'running'), shell('s2', 'pnpm build', 'succeeded')]);
     const view = new TranscriptView(store);
-    expect(render(view)).toContain('Running 2 commands');
+    // While one of the two commands is running, the settled one is shown as
+    // progress so the row visibly advances instead of standing still.
+    expect(render(view)).toContain('Running 1/2 commands');
 
     store.upsert({ id: 's1', status: 'succeeded' });
     expect(render(view)).toContain('Ran 2 commands');

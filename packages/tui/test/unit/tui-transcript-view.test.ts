@@ -1972,8 +1972,9 @@ describe('TranscriptView', () => {
     const compact = view.render(64).join('\n');
 
     // Reads and the running shell command share one wave row; the reads keep
-    // their own part with failure and attempt counts.
-    expect(compact).toContain('Reading 2 files · 3 calls · Running 1 command');
+    // their own part with per-call progress (2 settled, 1 running; the failed
+    // call is not counted) and attempt counts.
+    expect(compact).toContain('Reading 2/3 files · 3 calls · Running 1 command');
     expect(compact).not.toContain('src/app.ts');
     expect(compact).not.toContain('src/runtime.ts');
     expect(compact).toContain('✕ Read failed (src/missing.ts)');
@@ -2384,9 +2385,10 @@ describe('TranscriptView', () => {
     expect(grown.join('\n')).toContain('11 earlier steps folded');
     // The append-only projection keeps every row it already showed, so the
     // wave now covers the initial 39 plus the 31 new steps; the settled
-    // prefix stays byte-identical and only the live wave row changes.
+    // prefix stays byte-identical and only the live wave row changes. The
+    // one running call of the 70 shows as per-call progress.
     expect(grown.slice(0, first.length - 1)).toEqual(first.slice(0, first.length - 1));
-    expect(grown.slice(stable).join('\n')).toContain('Running 70 tools');
+    expect(grown.slice(stable).join('\n')).toContain('Running 69/70 tools');
     expect(grown.slice(0, stable).join('\n')).toContain('11 earlier steps folded');
 
     appendOnly = false;
@@ -2880,6 +2882,58 @@ describe('calm transcript format', () => {
       setCapabilities(originalCapabilities);
       applyTuiRenderTheme(palette, originalTheme.colorLevel);
     }
+  });
+
+  it('shows settled-call progress in a running wave header and none once settled', () => {
+    // Two of three reads have finished while the third is still running:
+    // the header carries the settled count so the row visibly advances.
+    const runningWave = () => [
+      createTranscriptCell({
+        id: 'r1',
+        kind: 'tool',
+        status: 'succeeded',
+        title: 'read',
+        content: JSON.stringify({ path: 'src/a.ts' }),
+        createdAtMs: 1,
+        turnId: 't1',
+      }),
+      createTranscriptCell({
+        id: 'r2',
+        kind: 'tool',
+        status: 'succeeded',
+        title: 'read',
+        content: JSON.stringify({ path: 'src/b.ts' }),
+        createdAtMs: 2,
+        turnId: 't1',
+      }),
+      createTranscriptCell({
+        id: 'r3',
+        kind: 'tool',
+        status: 'running',
+        title: 'read',
+        content: JSON.stringify({ path: 'src/c.ts' }),
+        createdAtMs: 3,
+        turnId: 't1',
+      }),
+    ];
+    const running = stripVTControlCharacters(
+      new TranscriptView(runningWave).render(80).join('\n'),
+    );
+    expect(running).toContain('Reading 2/3 files');
+    expect(running).not.toContain('Reading 3 files');
+
+    // All calls settled: the header is the plain done summary, no progress.
+    const settled = stripVTControlCharacters(
+      new TranscriptView(() =>
+        runningWave().map((cell, index) =>
+          index === 2 ? { ...cell, status: 'succeeded' as const } : cell,
+        ),
+      )
+        .render(80)
+        .join('\n'),
+    );
+    expect(settled).toContain('Read 3 files');
+    expect(settled).not.toContain('/3');
   });
 
   it('bounds a compact edit diff to 8 lines with a fold marker', () => {
