@@ -63,10 +63,8 @@ export class TuiTurnProjection {
     let changed = this.todoProjection.clearSettled();
     changed = this.removePreviousTerminalDuration(turnId) || changed;
     // One-time feedback survives history refreshes, so dismiss it when a new run starts.
-    const cells = this.transcript.snapshot();
-    const tailStart = dismissibleTailStart(cells);
-    cells.forEach((cell, index) => {
-      if (index < tailStart) return;
+    const tailStart = this.transcript.findLastIndexMatching(isSettledOutput) + 1;
+    for (const cell of this.transcript.cellsFrom(tailStart)) {
       // Runtime terminal errors survive history reconciliation, but belong only
       // to the failed run. Otherwise a successful retry can reproject them again.
       if (cell.kind === 'error' && cell.ephemeral && cell.turnId && cell.turnId !== turnId) {
@@ -79,24 +77,22 @@ export class TuiTurnProjection {
       ) {
         changed = this.transcript.remove(cell.id) || changed;
       }
-    });
+    }
     if (changed) this.onChange();
     this.liveProjection.beginTurn(turnId, timestamp);
   }
 
   removePreviousTerminalDuration(turnId?: string): boolean {
     let changed = false;
-    const cells = this.transcript.snapshot();
-    const tailStart = dismissibleTailStart(cells);
-    cells.forEach((cell, index) => {
+    const tailStart = this.transcript.findLastIndexMatching(isSettledOutput) + 1;
+    for (const cell of this.transcript.cellsFrom(tailStart)) {
       if (
-        index >= tailStart &&
         cell.kind === 'turn-duration' &&
         (turnId === undefined || cell.turnId !== turnId)
       ) {
         changed = this.transcript.remove(cell.id) || changed;
       }
-    });
+    }
     return changed;
   }
 
@@ -260,15 +256,12 @@ export class TuiTurnProjection {
     // ephemeral cells across reprojection, so without pruning here every
     // finished turn would leave its own note behind and they would stack up
     // ("Completed in 37s / 4m 02s / 8m 44s"). Drop older notes that are still
-    // at the live tail; a note with settled output after it stays (see
-    // `dismissibleTailStart`).
-    const cells = this.transcript.snapshot();
-    const tailStart = dismissibleTailStart(cells);
-    cells.forEach((cell, index) => {
-      if (index >= tailStart && cell.kind === 'turn-duration' && cell.id !== id) {
-        this.transcript.remove(cell.id);
-      }
-    });
+    // at the live tail; a note with settled output after it stays. The store
+    // locates that boundary without cloning the full transcript.
+    const tailStart = this.transcript.findLastIndexMatching(isSettledOutput) + 1;
+    for (const cell of this.transcript.cellsFrom(tailStart)) {
+      if (cell.kind === 'turn-duration' && cell.id !== id) this.transcript.remove(cell.id);
+    }
     this.transcript.upsert({
       id,
       kind: 'turn-duration',
@@ -286,15 +279,9 @@ export class TuiTurnProjection {
   }
 
   private keepPendingSteersTrailing(): void {
-    for (const cell of this.transcript.snapshot()) {
-      if (
-        cell.kind !== 'user' ||
-        cell.userPresentation !== 'pending-steer' ||
-        (cell.status !== 'pending' && cell.status !== 'running')
-      )
-        continue;
-      this.transcript.moveToEnd(cell.id);
-    }
+    // Stream delta events are frequent. Batch the move so already-trailing
+    // steers do not rebuild the full transcript position index on each delta.
+    this.transcript.movePendingSteersToEnd();
   }
 
   failTurn(turnId: string, message: string): void {
@@ -310,9 +297,7 @@ export class TuiTurnProjection {
   }
 
   removeTurn(turnId: string): void {
-    for (const cell of this.transcript.snapshot()) {
-      if (cell.turnId === turnId) this.transcript.remove(cell.id);
-    }
+    for (const cell of this.transcript.cellsForTurn(turnId)) this.transcript.remove(cell.id);
     this.liveProjection.clearTurn(turnId);
     this.todoProjection.clearForTurn(turnId);
     this.onChange();
@@ -331,14 +316,6 @@ export class TuiTurnProjection {
  * next prompt, live cells, or other feedback. Once settled output follows, the
  * cell is history and stays where it is.
  */
-function dismissibleTailStart(cells: readonly TranscriptCell[]): number {
-  for (let index = cells.length - 1; index >= 0; index -= 1) {
-    const cell = cells[index];
-    if (cell && isSettledOutput(cell)) return index + 1;
-  }
-  return 0;
-}
-
 function isSettledOutput(cell: TranscriptCell): boolean {
   if (cell.kind === 'user') return false;
   if (cell.status === 'pending' || cell.status === 'running' || cell.status === 'blocked') {

@@ -251,6 +251,8 @@ export interface LocalModelResolverOptions {
     provider: string,
   ) => Promise<string | undefined> | string | undefined;
   readonly defaultApi?: Api;
+  /** Prompt-cache TTL preference. Defaults to the cheaper short TTL where supported. */
+  readonly cacheRetention?: LLMModelConfig['cacheRetention'];
   readonly streamFn?: StreamFn;
   readonly fetchImpl?: LLMModelConfig['fetch'];
   readonly logger?: LocalModelResolverLogger;

@@ -1,6 +1,9 @@
 import { describe, expect, it, vi } from 'vitest';
 
-import { TuiRateLimitPicker } from '../../../../../src/tui/features/settings/rate-limit-picker.js';
+import {
+  parseRateLimitCommand,
+  TuiRateLimitPicker,
+} from '../../../../../src/tui/features/settings/rate-limit-picker.js';
 import { stripAnsi } from '../../../../../src/tui/rendering/text.js';
 
 function build(overrides: Partial<ConstructorParameters<typeof TuiRateLimitPicker>[0]> = {}) {
@@ -15,6 +18,41 @@ function build(overrides: Partial<ConstructorParameters<typeof TuiRateLimitPicke
 function rendered(picker: TuiRateLimitPicker): string {
   return stripAnsi(picker.render(100).join('\n'));
 }
+
+describe('parseRateLimitCommand', () => {
+  it('accepts a fixed interval as an infinite-retry shorthand', () => {
+    expect(parseRateLimitCommand('500ms')).toEqual({
+      kind: 'settings',
+      settings: { mode: 'infinite', retryIntervalMs: 500 },
+    });
+    expect(parseRateLimitCommand('500')).toEqual({
+      kind: 'settings',
+      settings: { mode: 'infinite', retryIntervalMs: 500 },
+    });
+  });
+
+  it('accepts explicit infinite mode and converts seconds to milliseconds', () => {
+    expect(parseRateLimitCommand('infinite 2s')).toEqual({
+      kind: 'settings',
+      settings: { mode: 'infinite', retryIntervalMs: 2_000 },
+    });
+  });
+
+  it('keeps plain behavior changes and no-argument picker behavior', () => {
+    expect(parseRateLimitCommand('once')).toEqual({
+      kind: 'settings',
+      settings: { mode: 'once' },
+    });
+    expect(parseRateLimitCommand('')).toEqual({ kind: 'picker' });
+  });
+
+  it('rejects invalid intervals and custom intervals outside infinite mode', () => {
+    expect(parseRateLimitCommand('50ms').kind).toBe('error');
+    expect(parseRateLimitCommand('once 500ms').kind).toBe('error');
+    expect(parseRateLimitCommand('tomorrow').kind).toBe('error');
+    expect(parseRateLimitCommand('500ms 1s').kind).toBe('error');
+  });
+});
 
 describe('TuiRateLimitPicker', () => {
   it('lists every behavior and marks the saved one', async () => {

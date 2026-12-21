@@ -668,8 +668,11 @@ export class CliService {
   }
 
   /** Undefined when this host cannot persist the rate-limit behavior. */
-  setRateLimitMode(mode: RateLimitMode): Promise<RateLimitMode | undefined> | undefined {
-    return this.options.application.configuration?.setRateLimitMode?.({ mode });
+  setRateLimitMode(mode: RateLimitMode, retryIntervalMs?: number): Promise<RateLimitMode | undefined> | undefined {
+    return this.options.application.configuration?.setRateLimitMode?.({
+      mode,
+      ...(retryIntervalMs !== undefined ? { retryIntervalMs } : {}),
+    });
   }
 
   listModels(input?: Parameters<NonNullable<LocalRuntimeApplication['models']>['list']>[0]) {

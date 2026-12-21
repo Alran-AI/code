@@ -223,6 +223,89 @@ describe("withLLMRetry", () => {
     expect(maxRetries).toEqual([0]);
   });
 
+  it.each([
+    "The model provider is rate limiting requests.",
+    "The model provider is rate limiting requests. Code: 50111",
+    "[Error] 50111 LLM_RATE_LIMITED",
+  ])("retries the normalized provider rate-limit message: %s", async (message) => {
+    let attempts = 0;
+    const sleep = vi.fn(async () => {});
+    const inner = (async () => {
+      attempts += 1;
+      return attempts === 1 ? errorStream(message) : successStream("recovered");
+    }) as StreamFn;
+    const wrapped = withLLMRetry(inner, retryOptions({ sleep }));
+    const events = await collectEvents(await wrapped(fakeModel(), CONTEXT, {}));
+    expect(attempts).toBe(2);
+    expect(sleep).toHaveBeenCalledWith(500, undefined);
+    expect(events.some((event) => event.type === "text_delta" && event.delta === "recovered")).toBe(true);
+  });
+
+  it("uses an exact fixed retry interval without jitter and honors a longer Retry-After", async () => {
+    let attempts = 0;
+    const sleep = vi.fn(async () => {});
+    const inner = (async (_model, _context, options) => {
+      attempts += 1;
+      if (attempts === 1) {
+        await options?.onResponse?.(
+          { status: 429, headers: { "retry-after-ms": "900" } },
+          fakeModel(),
+        );
+        return errorStream("[Error] 429 Too Many Requests");
+      }
+      return successStream("ok");
+    }) as StreamFn;
+    const wrapped = withLLMRetry(
+      inner,
+      retryOptions({
+        sleep,
+        random: () => 0.99,
+        policy: {
+          ...DEFAULT_LLM_RETRY_POLICY,
+          rateLimit: {
+            maxRetries: Number.POSITIVE_INFINITY,
+            baseDelayMs: 2_000,
+            maxDelayMs: 60_000,
+            maxRetryElapsedMs: Number.POSITIVE_INFINITY,
+            retryIntervalMs: 500,
+          },
+        },
+      }),
+    );
+    await collectEvents(await wrapped(fakeModel(), CONTEXT, {}));
+    expect(attempts).toBe(2);
+    expect(sleep).toHaveBeenCalledWith(900, undefined);
+  });
+
+  it("uses exactly 500ms when no Retry-After header is supplied", async () => {
+    let attempts = 0;
+    const sleep = vi.fn(async () => {});
+    const inner = (async () => {
+      attempts += 1;
+      return attempts === 1 ? errorStream("[Error] 429 Too Many Requests") : successStream("ok");
+    }) as StreamFn;
+    const wrapped = withLLMRetry(
+      inner,
+      retryOptions({
+        sleep,
+        random: () => 0.99,
+        policy: {
+          ...DEFAULT_LLM_RETRY_POLICY,
+          rateLimit: {
+            maxRetries: Number.POSITIVE_INFINITY,
+            baseDelayMs: 2_000,
+            maxDelayMs: 60_000,
+            maxRetryElapsedMs: Number.POSITIVE_INFINITY,
+            retryIntervalMs: 500,
+          },
+        },
+      }),
+    );
+    await collectEvents(await wrapped(fakeModel(), CONTEXT, {}));
+    expect(attempts).toBe(2);
+    expect(sleep).toHaveBeenCalledWith(500, undefined);
+  });
+
   it("discards a pre-commit 429 attempt and exposes only the recovered stream", async () => {
     let attempts = 0;
     const observed: LLMRetryEvent[] = [];

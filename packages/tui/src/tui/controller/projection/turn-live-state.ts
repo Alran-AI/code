@@ -61,9 +61,7 @@ export function bindCurrentAssistantSnapshot(
   projection.assistantByMessageId.set(messageId, assistantId);
   if (projection.thinkingByMessageId.has(messageId)) return;
 
-  const cells = transcript.snapshot();
-  const assistantIndex = cells.findIndex((cell) => cell.id === assistantId);
-  const preceding = assistantIndex > 0 ? cells[assistantIndex - 1] : undefined;
+  const preceding = transcript.previousCell(assistantId);
   if (preceding?.kind === 'thinking' && preceding.turnId === turnId) {
     projection.thinkingByMessageId.set(messageId, preceding.id);
   }

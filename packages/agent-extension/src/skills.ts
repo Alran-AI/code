@@ -37,6 +37,7 @@ import type {
   Reminder,
   TurnAssemblyCtx,
 } from '@alran/agent-runtime';
+import { createSkillCatalogWindow } from './skill-catalog-window.js';
 import {
   renderAvailableSkillsCatalog,
   type SkillRegistry,
@@ -100,6 +101,7 @@ export function skillsExtension(options: SkillsExtensionOptions): AgentExtension
     'Render the available-skills catalog into system prompt and optionally emit a skill-match reminder per turn.';
   const providerName = options.matchProviderName ?? 'skills-match';
   const snapshotsByAssemblyCtx = new WeakMap<ModelContextAssemblyCtx, SkillSnapshot | undefined>();
+  const catalogWindow = createSkillCatalogWindow();
   const snapshotFor = (ctx: ModelContextAssemblyCtx): SkillSnapshot | undefined => {
     if (snapshotsByAssemblyCtx.has(ctx)) return snapshotsByAssemblyCtx.get(ctx);
     const snapshot = registry.getSnapshot();
@@ -113,9 +115,16 @@ export function skillsExtension(options: SkillsExtensionOptions): AgentExtension
     init(pi: ExtensionAPI): void {
       pi.contributeSystemPrompt((ctx) => {
         const snapshot = snapshotFor(ctx);
-        if (!snapshot || snapshot.winners.length === 0) return null;
-        const rendered = renderAvailableSkillsCatalog(snapshot, renderOptions ?? {});
-        return wrapCatalog(rendered.catalog, header);
+        const catalog = catalogWindow.render({
+          sessionId: ctx.sessionId,
+          history: ctx.history,
+          signature: JSON.stringify({ renderOptions: renderOptions ?? {}, header }),
+          createCatalog: () =>
+            !snapshot || snapshot.winners.length === 0
+              ? ''
+              : wrapCatalog(renderAvailableSkillsCatalog(snapshot, renderOptions ?? {}).catalog, header),
+        });
+        return catalog || null;
       });
 
       if (matcher) {

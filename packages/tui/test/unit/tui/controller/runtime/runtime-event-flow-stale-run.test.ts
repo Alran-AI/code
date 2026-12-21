@@ -76,6 +76,7 @@ function createFixture(options?: {
   queuedMessages?: () => Promise<TuiQueuedMessage[]>;
   interactionContinuesTurn?: (sessionId: string, turnId: string) => boolean;
   observability?: TuiObservability;
+  staleRunCheckIntervalMs?: number;
 }) {
   const stateStore = new TuiStateStore(createTuiState());
   stateStore.dispatch({ type: 'session/activate', sessionId: 'session-1' });
@@ -181,7 +182,7 @@ function createFixture(options?: {
     isStopped: () => false,
     queueEnabled: true,
     ...(options?.observability ? { observability: options.observability } : {}),
-    staleRunCheckIntervalMs: 0,
+    staleRunCheckIntervalMs: options?.staleRunCheckIntervalMs ?? 0,
     notify: vi.fn(),
   });
 
@@ -208,6 +209,62 @@ async function handle(
 }
 
 describe('TuiRuntimeEventFlow stale-run safety net', () => {
+  it('does not poll while idle and only arms the watchdog for a projected Runtime Turn', async () => {
+    vi.useFakeTimers();
+    const runtimeActiveRun = vi.fn(async () => activeRun('terminal'));
+    const queuedMessages = vi.fn(async () => []);
+    const fixture = createFixture({
+      runtimeActiveRun,
+      queuedMessages,
+      staleRunCheckIntervalMs: 1_000,
+    });
+
+    try {
+      fixture.flow.start();
+      await vi.advanceTimersByTimeAsync(5_000);
+      expect(runtimeActiveRun).not.toHaveBeenCalled();
+      expect(queuedMessages).not.toHaveBeenCalled();
+
+      fixture.flow.adoptRuntimeTurn('session-1', 'turn-watchdog', 100);
+      await vi.advanceTimersByTimeAsync(1_000);
+      expect(runtimeActiveRun).toHaveBeenCalledTimes(1);
+      expect(queuedMessages).toHaveBeenCalledTimes(1);
+      expect(fixture.runProjection.snapshot().latestRuntimeTurnId).toBe('turn-watchdog');
+
+      await vi.advanceTimersByTimeAsync(1_000);
+      expect(runtimeActiveRun).toHaveBeenCalledTimes(2);
+      expect(queuedMessages).toHaveBeenCalledTimes(2);
+      expect(fixture.runProjection.snapshot().latestRuntimeTurnId).toBeUndefined();
+
+      await vi.advanceTimersByTimeAsync(5_000);
+      expect(runtimeActiveRun).toHaveBeenCalledTimes(2);
+      expect(queuedMessages).toHaveBeenCalledTimes(2);
+    } finally {
+      fixture.flow.stop();
+      vi.useRealTimers();
+    }
+  });
+
+  it('does not poll Runtime for a foreground in-process Turn', async () => {
+    vi.useFakeTimers();
+    const runtimeActiveRun = vi.fn(async () => activeRun('idle'));
+    const fixture = createFixture({
+      currentControllerTurnId: () => 'turn-local',
+      runtimeActiveRun,
+      staleRunCheckIntervalMs: 1_000,
+    });
+
+    try {
+      fixture.flow.start();
+      await vi.advanceTimersByTimeAsync(10_000);
+      expect(runtimeActiveRun).not.toHaveBeenCalled();
+      expect(fixture.runtime.listQueuedMessages).not.toHaveBeenCalled();
+    } finally {
+      fixture.flow.stop();
+      vi.useRealTimers();
+    }
+  });
+
   it('clears an adopted Runtime Turn after two consecutive settled Runtime reads', async () => {
     const { observability, recordRunLifecycle } = createObservability();
     const fixture = createFixture({

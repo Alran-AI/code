@@ -1,6 +1,6 @@
 {
   "name": "alran-workspace",
-  "version": "1.5.1",
+  "version": "1.5.2",
   "private": true,
   "type": "module",
   "description": "Alran Code - The AI coding agent by Ottili.",
@@ -39,7 +39,8 @@
     "test:artifact": "node --test test/public-artifact.test.mjs",
     "test:release-tools": "node --test test/source-sync.test.mjs",
     "lint": "pnpm run lint:tui",
-    "lint:tui": "eslint packages/tui/src packages/tui/test --ext .ts,.mjs --quiet"
+    "lint:tui": "eslint packages/tui/src packages/tui/test --ext .ts,.mjs --quiet",
+    "ci:check": "pnpm verify --profile full"
   },
   "devDependencies": {
     "@types/node": "^20.19.0",
@@ -49,13 +50,13 @@
     "esbuild": "0.28.2",
     "eslint": "8.57.1",
     "eslint-config-airbnb-base": "15.0.0",
-    "eslint-config-prettier": "10.1.9",
+    "eslint-config-prettier": "10.2.0",
     "eslint-plugin-import": "2.32.0",
     "eslint-plugin-prettier": "5.5.7",
-    "prettier": "3.10.1",
+    "prettier": "3.10.3",
     "shx": "^0.4.0",
     "tar": "7.5.22",
-    "tsx": "4.23.15",
+    "tsx": "4.23.16",
     "typescript": "5.9.3",
     "vite": "7.3.7",
     "vitest": "4.1.11",

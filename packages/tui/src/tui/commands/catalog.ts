@@ -134,6 +134,13 @@ const COMMAND_SOURCES: readonly TuiCommandSource[] = [
     readiness: 'immediate',
   },
   {
+    name: 'welcome',
+    description: 'Show the first-run onboarding: help page, sign-in, and model pick',
+    category: 'Application',
+    discoverability: 'search-only',
+    readiness: 'immediate',
+  },
+  {
     ...TUI_COMMAND_DESCRIPTORS.new,
     aliases: ['clear'],
     category: 'Session',
@@ -385,8 +392,9 @@ const COMMAND_SOURCES: readonly TuiCommandSource[] = [
   },
   {
     name: 'ratelimit',
-    description: 'Choose retry behavior for provider throttling (429) and server errors (5xx)',
+    description: 'Choose retry behavior or set a fixed retry interval for provider throttling (429)',
     category: 'Application',
+    argumentHint: '[default|none|once|infinite] [interval, e.g. 500ms]',
   },
   {
     name: 'suggestions',
@@ -398,6 +406,19 @@ const COMMAND_SOURCES: readonly TuiCommandSource[] = [
     getArgumentCompletions: argumentCompleter([
       ['on', 'Suggest a next message after each turn'],
       ['off', 'Stop suggesting next messages'],
+    ]),
+  },
+  {
+    name: 'output-style',
+    description: 'Choose the answer style appended to the system prompt',
+    category: 'Application',
+    // Kept for scripts and habit; a preference, not a primary verb.
+    discoverability: 'search-only',
+    argumentHint: '[default | concise | explanatory | <style text>]',
+    getArgumentCompletions: argumentCompleter([
+      ['default', 'No style instruction added'],
+      ['concise', 'Brief and direct answers'],
+      ['explanatory', 'Teach as you go, explain trade-offs'],
     ]),
   },
   {

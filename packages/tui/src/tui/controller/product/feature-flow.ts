@@ -80,6 +80,11 @@ import { TuiSessionForkFlow } from '../session-fork-flow.js';
 import { hyperlink } from '../../engine/public.js';
 import { sanitizeTerminalText } from '../../rendering/terminal-text.js';
 import { ALRAN_CODE_VERSION } from '../../../build-info.js';
+import {
+  appendFrontmatterTooLargeStatusSection,
+  appendFrontmatterTooLargeStatusWarnings,
+  readStatusSkillDiagnostics,
+} from './status-diagnostics.js';
 
 const OFFICIAL_MODEL_LOGIN_HINT = 'Sign in with /login to use official Alran models.';
 const SESSION_MANAGER_PAGE_SIZE = 50;
@@ -603,8 +608,11 @@ export class TuiFeatureFlow {
     this.options.surface.show(manager);
   }
 
-  async showModelPicker(query: string): Promise<void> {
-    if (this.isStopped()) return;
+  async showModelPicker(query: string, onSettled?: (picked: boolean) => void): Promise<void> {
+    if (this.isStopped()) {
+      onSettled?.(false);
+      return;
+    }
     this.closeModelPicker();
     const sessionId = this.options.controller.snapshot().session?.sessionId;
     const sessionGeneration = this.sessionGeneration;
@@ -639,9 +647,13 @@ export class TuiFeatureFlow {
           'warning',
         );
       }
+      onSettled?.(false);
       return;
     }
-    if (!this.isCurrentSessionRequest(sessionId, sessionGeneration, loadSequence)) return;
+    if (!this.isCurrentSessionRequest(sessionId, sessionGeneration, loadSequence)) {
+      onSettled?.(false);
+      return;
+    }
     const normalizedQuery = query.trim();
     const picker = new TuiModelPicker(
       models,
@@ -654,6 +666,7 @@ export class TuiFeatureFlow {
         }
         this.options.surface.close(picker);
         this.modelPicker = undefined;
+        onSettled?.(true);
         const chosenEffort = effort?.trim() || undefined;
         if (!sessionId) this.pendingSessionModelSelection = undefined;
         const selection = this.modelState
@@ -725,6 +738,7 @@ export class TuiFeatureFlow {
       () => {
         this.options.surface.close(picker);
         if (this.modelPicker === picker) this.modelPicker = undefined;
+        onSettled?.(false);
       },
       {
         isUnavailable: (model) => model.providerKind === 'alran-managed' && !managedTokenPresent,
@@ -773,8 +787,34 @@ export class TuiFeatureFlow {
     this.options.surface.show(picker);
   }
 
+  /**
+   * The guided custom-provider setup (template, OpenRouter, or a hand-typed
+   * OpenAI-compatible endpoint). On completion it chains into the model
+   * picker, whose settle — or a cancel here — fires `onSettled` exactly once.
+   */
+  async showProviderOnboardingForOnboarding(onSettled: () => void): Promise<void> {
+    let settled = false;
+    const settleOnce = (): void => {
+      if (settled) return;
+      settled = true;
+      onSettled();
+    };
+    const opened = await this.openProviderOnboarding({
+      onComplete: () => this.showModelPicker('', () => settleOnce()),
+      onCancel: settleOnce,
+    });
+    if (!opened) settleOnce();
+  }
+
   private async showProviderOnboarding(): Promise<void> {
-    if (this.isStopped()) return;
+    await this.openProviderOnboarding();
+  }
+
+  private async openProviderOnboarding(continuation?: {
+    readonly onComplete: () => void | Promise<void>;
+    readonly onCancel: () => void;
+  }): Promise<boolean> {
+    if (this.isStopped()) return false;
     this.closeProviderManager();
     this.closeProviderOnboarding();
     const sessionId = this.currentSessionId();
@@ -795,7 +835,7 @@ export class TuiFeatureFlow {
       !this.isCurrentSession(sessionId, sessionGeneration) ||
       loadSequence !== this.providerLoadSequence
     ) {
-      return;
+      return false;
     }
     this.options.setHint('');
     let providers;
@@ -814,13 +854,13 @@ export class TuiFeatureFlow {
           'warning',
         );
       }
-      return;
+      return false;
     }
     if (
       !this.isCurrentSession(sessionId, sessionGeneration) ||
       loadSequence !== this.providerLoadSequence
     )
-      return;
+      return false;
     const onboarding: TuiProviderOnboarding = new TuiProviderOnboarding({
       templates,
       providers,
@@ -828,12 +868,22 @@ export class TuiFeatureFlow {
       onSave: (input) => this.providerApplication.saveCandidate(input),
       onDiscover: (input) => this.providerApplication.discoverModels(input),
       onComplete: (result) =>
-        this.completeProviderOnboarding(onboarding, result, sessionId, sessionGeneration),
-      onCancel: () => this.closeProviderOnboarding(),
+        this.completeProviderOnboarding(
+          onboarding,
+          result,
+          sessionId,
+          sessionGeneration,
+          continuation?.onComplete,
+        ),
+      onCancel: () => {
+        this.closeProviderOnboarding();
+        continuation?.onCancel();
+      },
       requestRender: this.options.onChanged,
     });
     this.providerOnboarding = onboarding;
     this.options.surface.show(onboarding);
+    return true;
   }
 
   private async completeProviderOnboarding(
@@ -841,6 +891,7 @@ export class TuiFeatureFlow {
     result: TuiProviderOnboardingResult,
     sessionId: string | undefined,
     sessionGeneration: number,
+    afterComplete?: () => void | Promise<void>,
   ): Promise<void> {
     if (!this.isCurrentSession(sessionId, sessionGeneration)) return;
     let selected = !sessionId;
@@ -882,7 +933,10 @@ export class TuiFeatureFlow {
         'warning',
       );
     }
-    await this.showModelPicker('');
+    // The guided onboarding chains into the model picker through its own
+    // continuation; every other entry keeps the built-in follow-up.
+    if (afterComplete) await afterComplete();
+    else await this.showModelPicker('');
   }
 
   private warnModelCacheImpact(
@@ -1188,9 +1242,18 @@ export class TuiFeatureFlow {
           }),
         });
         const account = await accountRequest;
+        const skillDiagnostics = await readStatusSkillDiagnostics(
+          this.options.runtime,
+        );
         return {
-          content: formatTuiAccountStatus(account, presentation),
-          inspection: createTuiAccountStatusInspection(account, presentation),
+          content: appendFrontmatterTooLargeStatusSection(
+            formatTuiAccountStatus(account, presentation),
+            skillDiagnostics,
+          ),
+          inspection: appendFrontmatterTooLargeStatusWarnings(
+            createTuiAccountStatusInspection(account, presentation),
+            skillDiagnostics,
+          ),
         };
       },
       { summary: "Couldn't load account status.", nextStep: 'Retry /status.' },

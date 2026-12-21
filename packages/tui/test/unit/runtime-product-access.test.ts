@@ -253,6 +253,123 @@ describe("TuiRuntimeAdapter product access", () => {
     expect(cliService.getActiveTurn).toHaveBeenCalledWith("session-1");
   });
 
+  it("resolves the compaction trigger from the selected model and the user setting", async () => {
+    const cliService = cliServiceFixture();
+    vi.mocked(cliService.getSession).mockResolvedValue({
+      session: {
+        sessionId: "session-1",
+        agentName: "alran",
+        status: { statusType: 1 },
+        model: {
+          providerId: "alran",
+          modelId: "Alran-M3",
+          contextLimit: 100_000,
+        },
+      },
+    } as never);
+    vi.mocked(cliService.listModels).mockResolvedValue([
+      {
+        providerId: "alran",
+        modelId: "Alran-M3",
+        selected: true,
+        contextLimit: 100_000,
+        maxOutputTokens: 32_000,
+      },
+    ] as never);
+    const adapter = new TuiRuntimeAdapter(cliService, {
+      readCompactionTriggerAt: () => undefined,
+    });
+
+    // Built-in trigger: output reserve is capped at a quarter of the window,
+    // so compaction starts at 95% of (100k - 25k) = 71_250.
+    await expect(adapter.getContextSnapshot("session-1")).resolves.toMatchObject({
+      status: "stale",
+      model: { provider: "alran", id: "Alran-M3", contextWindow: 100_000 },
+      compaction: { triggerAtTokens: 71_250 },
+    });
+
+    // A user setting can only lower the trigger: 50% of 100k = 50_000.
+    const lowered = new TuiRuntimeAdapter(cliService, {
+      readCompactionTriggerAt: () => 0.5,
+    });
+    await expect(
+      lowered.getContextSnapshot("session-1"),
+    ).resolves.toMatchObject({
+      compaction: { triggerAtTokens: 50_000 },
+    });
+
+    // Without an output budget on the catalog row, the built-in trigger keeps
+    // the provider-input bound: 100k - 16_384 reserve = 83_616.
+    vi.mocked(cliService.listModels).mockResolvedValue([
+      {
+        providerId: "alran",
+        modelId: "Alran-M3",
+        selected: true,
+        contextLimit: 100_000,
+      },
+    ] as never);
+    await expect(
+      adapter.getContextSnapshot("session-1"),
+    ).resolves.toMatchObject({
+      model: { contextWindow: 100_000 },
+      compaction: { triggerAtTokens: 83_616 },
+    });
+  });
+
+  it("follows a model switch and ignores an invalid compactionTriggerAt", async () => {
+    const cliService = cliServiceFixture();
+    const sessionModel = (contextLimit: number) => ({
+      sessionId: "session-1",
+      agentName: "alran",
+      status: { statusType: 1 },
+      model: {
+        providerId: "alran",
+        modelId: "Alran-M3",
+        contextLimit,
+      },
+    });
+    vi.mocked(cliService.getSession).mockResolvedValue({
+      session: sessionModel(200_000),
+    } as never);
+    vi.mocked(cliService.listModels).mockResolvedValue([
+      {
+        providerId: "alran",
+        modelId: "Alran-M3",
+        selected: true,
+        contextLimit: 200_000,
+        maxOutputTokens: 32_000,
+      },
+    ] as never);
+    // An invalid setting (ratio above 1) is ignored like an unset one, the
+    // same way the Runtime's compactor treats it.
+    const adapter = new TuiRuntimeAdapter(cliService, {
+      readCompactionTriggerAt: () => 1.5,
+    });
+
+    // Output reserve is the configured 32k (below the quarter-window cap):
+    // 95% of (200k - 32k) = 159_600.
+    await expect(adapter.getContextSnapshot("session-1")).resolves.toMatchObject({
+      compaction: { triggerAtTokens: 159_600 },
+    });
+
+    // Switching the session model re-resolves the trigger from the new window.
+    vi.mocked(cliService.getSession).mockResolvedValue({
+      session: sessionModel(100_000),
+    } as never);
+    vi.mocked(cliService.listModels).mockResolvedValue([
+      {
+        providerId: "alran",
+        modelId: "Alran-M3",
+        selected: true,
+        contextLimit: 100_000,
+        maxOutputTokens: 32_000,
+      },
+    ] as never);
+    await expect(adapter.getContextSnapshot("session-1")).resolves.toMatchObject({
+      compaction: { triggerAtTokens: 71_250 },
+    });
+  });
+
   it("derives decision-blocked active state from generated interaction contracts", async () => {
     const cliService = cliServiceFixture();
     vi.mocked(cliService.listPendingPermissions).mockResolvedValueOnce({

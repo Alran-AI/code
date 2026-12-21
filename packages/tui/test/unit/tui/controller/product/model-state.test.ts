@@ -1,18 +1,141 @@
 import { describe, expect, it, vi } from 'vitest';
 
 import type { TuiModel } from '../../../../../src/runtime/port.js';
-import { TuiModelState } from '../../../../../src/tui/controller/product/model-state.js';
+import {
+  filterModelsByQuery,
+  filterPickerModels,
+  filterPickerModelsByQuery,
+  MODEL_SEARCH_THRESHOLD,
+  modelSearchEnabled,
+  TuiModelState,
+} from '../../../../../src/tui/controller/product/model-state.js';
 
-function model(modelId: string, selected = false): TuiModel {
+function model(modelId: string, selected = false, extra: Partial<TuiModel> = {}): TuiModel {
   return {
     providerId: 'alran',
     modelId,
     displayName: modelId,
     selected,
+    ...extra,
   };
 }
 
+describe('filterPickerModels', () => {
+  it('hides retired models unless they are the selected one', () => {
+    const models = [
+      model('current'),
+      model('old', false, { retired: true } as Partial<TuiModel>),
+      model('active-old', true, { retired: true } as Partial<TuiModel>),
+    ];
+    expect(filterPickerModels(models).map((entry) => entry.modelId)).toEqual([
+      'current',
+      'active-old',
+    ]);
+    expect(filterPickerModels(models)[1]?.displayName).toContain('(retired · in use)');
+  });
+
+  it('leaves non-retired models untouched and handles an empty catalog', () => {
+    const models = [model('current'), model('other')];
+    expect(filterPickerModels(models)).toEqual(models);
+    expect(filterPickerModels([])).toEqual([]);
+  });
+});
+
+describe('model search threshold', () => {
+  it('enables search only above 25 shown models', () => {
+    expect(MODEL_SEARCH_THRESHOLD).toBe(25);
+    expect(modelSearchEnabled(0)).toBe(false);
+    expect(modelSearchEnabled(25)).toBe(false);
+    expect(modelSearchEnabled(26)).toBe(true);
+  });
+});
+
+describe('filterModelsByQuery', () => {
+  const models = [
+    model('Alran-M3'),
+    { ...model('deepseek-v4-pro'), displayName: 'DeepSeek V4 Pro' },
+    { ...model('byok-large-5'), displayName: 'BYOK Large' },
+  ];
+
+  it('returns the full list for an empty or whitespace-only query', () => {
+    expect(filterModelsByQuery(models, '')).toEqual(models);
+    expect(filterModelsByQuery(models, '   ')).toEqual(models);
+  });
+
+  it('matches by display name, case-insensitively', () => {
+    expect(filterModelsByQuery(models, 'deepseek v4').map((entry) => entry.modelId)).toEqual([
+      'deepseek-v4-pro',
+    ]);
+    expect(filterModelsByQuery(models, 'BYOK LARGE').map((entry) => entry.modelId)).toEqual([
+      'byok-large-5',
+    ]);
+  });
+
+  it('matches by model id, case-insensitively', () => {
+    expect(filterModelsByQuery(models, 'alran-m3').map((entry) => entry.modelId)).toEqual([
+      'Alran-M3',
+    ]);
+    expect(filterModelsByQuery(models, 'large-5').map((entry) => entry.modelId)).toEqual([
+      'byok-large-5',
+    ]);
+  });
+
+  it('trims surrounding whitespace in the query', () => {
+    expect(filterModelsByQuery(models, '  deepseek  ').map((entry) => entry.modelId)).toEqual([
+      'deepseek-v4-pro',
+    ]);
+  });
+
+  it('returns an empty list when nothing matches', () => {
+    expect(filterModelsByQuery(models, 'zzzz-nope')).toEqual([]);
+  });
+});
+
+describe('filterPickerModelsByQuery', () => {
+  const models = [
+    model('current'),
+    model('old', false, { retired: true } as Partial<TuiModel>),
+    model('active-old', true, { retired: true } as Partial<TuiModel>),
+  ];
+
+  it('keeps the retired in-use model visible with an empty query', () => {
+    const shown = filterPickerModelsByQuery(models, '');
+    expect(shown.map((entry) => entry.modelId)).toEqual(['current', 'active-old']);
+    expect(shown[1]?.displayName).toContain('(retired · in use)');
+  });
+
+  it('shows matches only once a query is active, including the in-use model when it matches', () => {
+    expect(filterPickerModelsByQuery(models, 'curr').map((entry) => entry.modelId)).toEqual([
+      'current',
+    ]);
+    expect(
+      filterPickerModelsByQuery(models, 'active').map((entry) => entry.modelId),
+    ).toEqual(['active-old']);
+    // A retired model that is not in use never appears, query or not.
+    expect(filterPickerModelsByQuery(models, 'old').map((entry) => entry.modelId)).toEqual([
+      'active-old',
+    ]);
+  });
+});
+
 describe('TuiModelState', () => {
+  it('restores a retired model that is still the selected one', async () => {
+    const runtime = {
+      listModels: vi.fn(async () => [
+        model('current'),
+        model('old', true, { retired: true } as Partial<TuiModel>),
+      ]),
+      selectModel: vi.fn(async () => true),
+    };
+    const state = new TuiModelState({
+      runtime: runtime as never,
+      currentSessionId: () => undefined,
+      onChanged: vi.fn(),
+    });
+    await state.refresh();
+    expect(state.selected()).toMatchObject({ modelId: 'old' });
+  });
+
   it('restores the saved global effort on a fresh welcome screen', async () => {
     const runtime = {
       listModels: vi.fn(async () => [

@@ -78,7 +78,13 @@ export { bindTool, toRuntimeTool } from './bind.js';
 export { prepareEditArguments, type PreparedEditArguments } from './edit-prepare-arguments.js';
 export {
   coerceRuntimeToolInput,
+  expandedSchemaCost,
   isRuntimeToolInputValid,
+  repairRuntimeToolInput,
+  validateRuntimeToolInput,
+  type ExpandedSchemaCost,
+  type RuntimeToolInputRepair,
+  type RuntimeToolInputValidation,
 } from './input-validation.js';
 export {
   ReadToolDef,

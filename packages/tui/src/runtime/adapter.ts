@@ -6,6 +6,7 @@ import type {
   ConversationSteerInput,
   ConversationSteerResult,
 } from "@alran/local-runtime-v2/cli-service";
+import { getConfig } from "@alran/config";
 import { ALRAN_CODE_DEFAULT_AGENT_NAME } from "../product-context.js";
 import { TuiEventAccess } from "./adapters/event-access.js";
 import { TuiRuntimeAccessContext } from "./adapters/access-context.js";
@@ -106,6 +107,12 @@ export interface TuiRuntimeAdapterOptions {
    * Runtime only sees the overridden value. Required with `ptcLaunchOverride`.
    */
   readSavedPtc?: () => boolean;
+  /**
+   * Reads the user's `contextManagement.compactionTriggerAt` the same way the
+   * Runtime's compactor does, so the status line can count down to the real
+   * automatic-compaction trigger. Defaults to the shared `getConfig()` cache.
+   */
+  readCompactionTriggerAt?: () => number | undefined;
   tokenPlanAccountStatusGetter?: (options?: {
     readonly forceRefresh?: boolean;
   }) => Promise<TuiTokenPlanAccountStatus>;
@@ -146,6 +153,7 @@ export class TuiRuntimeAdapter implements TuiRuntime {
   private readonly contextMode: AlranContextMode;
   private readonly ptcLaunchOverride: boolean;
   private readonly readSavedPtc: (() => boolean) | undefined;
+  private readonly readCompactionTriggerAt: () => number | undefined;
 
   constructor(cliService: CliService, options: TuiRuntimeAdapterOptions = {}) {
     this.cliService = cliService;
@@ -159,6 +167,8 @@ export class TuiRuntimeAdapter implements TuiRuntime {
     this.contextMode = options.contextMode ?? "standard";
     this.ptcLaunchOverride = options.ptcLaunchOverride === true;
     this.readSavedPtc = options.readSavedPtc;
+    this.readCompactionTriggerAt =
+      options.readCompactionTriggerAt ?? defaultReadCompactionTriggerAt;
     this.conversationAccess = new TuiConversationAccess(cliService);
     this.pluginAccess = new TuiPluginAccess(cliService);
     this.context = new TuiRuntimeAccessContext({
@@ -178,6 +188,7 @@ export class TuiRuntimeAdapter implements TuiRuntime {
       this.context,
       defaultAgentName,
       options.workspaceDir,
+      { readCompactionTriggerAt: this.readCompactionTriggerAt },
     );
     this.interactionAccess = new TuiInteractionAccess(
       options.createQueueRequestId ?? createTuiQueueRequestId,
@@ -502,8 +513,8 @@ export class TuiRuntimeAdapter implements TuiRuntime {
     return this.productAccess.getRateLimitMode();
   }
 
-  setRateLimitMode(mode: string): Promise<string | undefined> {
-    return this.productAccess.setRateLimitMode(mode);
+  setRateLimitMode(mode: string, retryIntervalMs?: number): Promise<string | undefined> {
+    return this.productAccess.setRateLimitMode(mode, retryIntervalMs);
   }
 
   private projectPtcSetting(enabled: boolean | undefined): TuiPtcSetting | undefined {
@@ -857,4 +868,18 @@ export class TuiRuntimeAdapter implements TuiRuntime {
 
 export function createTuiQueueRequestId(): string {
   return `alran-code_${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 10)}`;
+}
+
+/**
+ * Reads the user `contextManagement.compactionTriggerAt` from the shared config
+ * cache — the same cached read the Runtime's default `configGetter` resolves
+ * through, so the status line and the compactor see the same value.
+ */
+function defaultReadCompactionTriggerAt(): number | undefined {
+  try {
+    return getConfig().contextManagement?.compactionTriggerAt;
+  } catch {
+    // An unreadable config keeps the status line counting to the full window.
+    return undefined;
+  }
 }

@@ -1,3 +1,4 @@
+import type { AgentMessage } from '@earendil-works/pi-agent-core';
 import type { RuntimeTool, RuntimeToolSource } from '@alran/agent-core/tools';
 import type { PiTurnRunnerLogger } from '@alran/agent-core/pi-turn-runner';
 import {
@@ -32,6 +33,7 @@ import { mergeAgentHostTurnCapabilities } from './local-turn-plugin-capabilities
 import { createPtcRunCodeTool } from '../runner/ptc/run-code-tool.js';
 import { registerPtcNativeCatalog, registerPtcTurnReminder } from '../execution/ptc/catalog.js';
 import type { PtcReturnArtifactWriter } from '../execution/ptc/return-spill.js';
+import { applyMcpDisclosureWindow } from './mcp-tool-disclosure-window.js';
 import {
   isPtcChildTool,
   isPtcDirectMcpTarget,
@@ -131,6 +133,8 @@ export type LocalAgentToolsAllowlistScope = 'native' | 'all';
 
 export interface BuildLocalTurnToolCatalogInput {
   readonly sessionId: string;
+  /** Canonical Turn history, used to reopen the MCP prefix window after compaction. */
+  readonly history?: readonly AgentMessage[];
   /** Log correlation only. */
   readonly turnId?: string;
   /** Log correlation only. */
@@ -376,7 +380,17 @@ export function buildLocalTurnToolCatalog(
   logAgentToolSelectorSummary(input, inventory.selectorSummary);
   const { nativeTools, mcpEntries, threadGoalTools } = inventory;
   const model = input.llmModel;
-  const plan = planMcpDisclosure({ entries: mcpEntries, model, options });
+  const rawPlan = planMcpDisclosure({ entries: mcpEntries, model, options });
+  const windowed = applyMcpDisclosureWindow({
+    sessionId: input.sessionId,
+    entries: mcpEntries,
+    plan: rawPlan,
+    options,
+    model,
+    history: input.history,
+    ptc,
+  });
+  const plan = windowed.plan;
   const tools = plan.deferred
     ? [
         ...nativeTools,
@@ -438,12 +452,19 @@ export function buildLocalTurnToolCatalog(
   const catalog = resolvedTurnCatalog(merged.tools, ptc, trustedNativeTools, input);
   return {
     tools: catalog.tools,
-    userPromptPrefix: renderUserPromptPrefix(
-      merged.reminder,
-      merged.plan.deferred,
-      options.systemHint,
-      ptc,
-    ),
+    userPromptPrefix: [
+      renderUserPromptPrefix(
+        merged.reminder,
+        merged.plan.deferred,
+        options.systemHint,
+        ptc,
+      ),
+      windowed.changesHeld
+        ? 'MCP tool declarations are frozen for this Session to preserve the prompt cache. New, changed, or removed configured tools are withheld until context compaction; compact the context to refresh the MCP catalog.'
+        : '',
+    ]
+      .filter(Boolean)
+      .join('\n\n'),
   };
 }
 

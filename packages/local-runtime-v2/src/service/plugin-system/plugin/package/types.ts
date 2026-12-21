@@ -31,6 +31,10 @@ export interface PluginReaderDiagnostic {
   readonly code: string;
   readonly capability?: 'MCP' | 'SKILL' | 'APP' | 'HOOK' | 'AGENT';
   readonly name?: string;
+  /** Additive fields for `FRONTMATTER_TOO_LARGE`: the file that was not loaded. */
+  readonly path?: string;
+  readonly bytes?: number;
+  readonly limit?: number;
 }
 
 export interface PluginAppReference {

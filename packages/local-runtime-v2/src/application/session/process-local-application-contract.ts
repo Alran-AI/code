@@ -267,7 +267,7 @@ export interface LocalRuntimeApplication {
     /** Effective `rateLimit.mode` — what happens after a rate limit (429). */
     getRateLimitMode?(): Promise<RateLimitMode | undefined>;
     /** Persists `rateLimit.mode` in config.yaml and returns the effective value. */
-    setRateLimitMode?(input: { mode: RateLimitMode }): Promise<RateLimitMode | undefined>;
+    setRateLimitMode?(input: { mode: RateLimitMode; retryIntervalMs?: number }): Promise<RateLimitMode | undefined>;
   };
   readonly models?: {
     list(input?: { sessionId?: string }): Promise<readonly unknown[]>;

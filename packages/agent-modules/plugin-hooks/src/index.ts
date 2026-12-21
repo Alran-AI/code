@@ -3,9 +3,11 @@ export {
   composePluginHookToolResultContent,
   isAllowedPluginHookTerminalSequence,
   mergePluginHookContext,
+  isPluginHookMcpServerBuiltIn,
   mergePluginHookDecisions,
   PluginHookRunner,
   renderPluginHookRejectionReminder,
+  resolvePluginHookInterruptedBy,
   resolvePluginDataDirectory,
 } from './runner.js';
 export {
@@ -23,7 +25,9 @@ export {
   type PluginHookEventInput,
   type PluginHookEventName,
   type PluginHookEffort,
+  type PluginHookInterruptedBy,
   type PluginHookLogger,
+  type PluginHookMcpServerDetail,
   type PluginHookObserver,
   type PluginHookPermissionAutoApproval,
   type PluginHookPermissionRuleValue,

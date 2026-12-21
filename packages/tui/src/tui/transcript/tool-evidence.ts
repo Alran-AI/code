@@ -33,6 +33,16 @@ const BASH_BACKGROUND_RESULT_PATTERN = /<bash_background\b/iu;
 const BASH_BACKGROUND_TASK_ID_PATTERN = /<bash_background\b[^>]*\btask_id=["']([^"']+)["']/iu;
 
 /**
+ * Maximum JSON nesting depth that gets pretty-printed for tool detail.
+ * Beyond this the detail collapses to a placeholder: pretty-printing deeper
+ * nesting grows quadratically (indent per level) and past ~5_000 levels V8
+ * throws RangeError from JSON.stringify — the transcript-open freeze fixed
+ * upstream in Claude Code.
+ */
+const MAX_JSON_DEPTH = 100;
+const DEEP_JSON_PLACEHOLDER = '"…[deep]"';
+
+/**
  * Reduce a shell command to a single summary-safe line.
  *
  * The execution summary row must stay on one line, so only the first line of a
@@ -443,11 +453,46 @@ function colorSearchResult(result: string): string {
 }
 
 function normalizeJson(value: string): string | undefined {
+  // Check nesting depth on the raw text first: JSON.parse itself tolerates
+  // deep input, but JSON.stringify(…, 2) recurses and its indented output
+  // grows quadratically with depth. Past the cap, render a truncated head
+  // with a placeholder instead of walking the whole structure.
+  if (jsonMaxDepth(value) > MAX_JSON_DEPTH) {
+    return `${value.slice(0, MAX_JSON_DEPTH * 4)}\n${DEEP_JSON_PLACEHOLDER}`;
+  }
   try {
     return JSON.stringify(JSON.parse(value) as unknown, undefined, 2);
   } catch {
     return undefined;
   }
+}
+
+/**
+ * Maximum bracket nesting depth of a JSON text, ignoring brackets inside
+ * strings. Returns Infinity once the depth exceeds {@link MAX_JSON_DEPTH} so
+ * the caller can short-circuit without scanning the rest of a huge payload.
+ */
+function jsonMaxDepth(value: string): number {
+  let depth = 0;
+  let maxDepth = 0;
+  let inString = false;
+  for (let index = 0; index < value.length; index++) {
+    const char = value[index];
+    if (inString) {
+      if (char === '\\') index++;
+      else if (char === '"') inString = false;
+      continue;
+    }
+    if (char === '"') inString = true;
+    else if (char === '{' || char === '[') {
+      depth++;
+      if (depth > maxDepth) maxDepth = depth;
+      if (depth > MAX_JSON_DEPTH) return maxDepth;
+    } else if (char === '}' || char === ']') {
+      depth = Math.max(0, depth - 1);
+    }
+  }
+  return maxDepth;
 }
 
 function toolLine(value: string, options: TranscriptToolEvidenceOptions): string {

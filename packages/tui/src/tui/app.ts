@@ -465,7 +465,7 @@ export function createTuiApp(options: CreateTuiAppOptions): TuiApp {
       // does not disqualify: it is the most common regret moment, and nothing
       // of value is discarded by resending.
       if (sessionFlow.isSideModeActive()) return;
-      const cells = transcript.snapshot().filter((cell) => cell.turnId === turnId);
+      const cells = transcript.cellsForTurn(turnId);
       const userCell = transcript.get(`user:${turnId}`);
       if (!userCell) return; // runtime-owned or retry-continuation turns
       // A second Esc in the settle window can reach the runtime-owned branch
@@ -697,7 +697,11 @@ export function createTuiApp(options: CreateTuiAppOptions): TuiApp {
   const writeRateLimitMode = options.runtime.setRateLimitMode?.bind(options.runtime);
   const rateLimitSetting =
     readRateLimitMode && writeRateLimitMode
-      ? { read: () => readRateLimitMode(), write: (mode: string) => writeRateLimitMode(mode) }
+      ? {
+          read: () => readRateLimitMode(),
+          write: (mode: string, retryIntervalMs?: number) =>
+            writeRateLimitMode(mode, retryIntervalMs),
+        }
       : undefined;
   commandFlow = new TuiCommandFlow({
     bashFlow,
@@ -778,7 +782,7 @@ export function createTuiApp(options: CreateTuiAppOptions): TuiApp {
       updateChrome(controller.snapshot());
       tui.requestRender();
     },
-    userMessageCount: () => transcript.snapshot().filter((cell) => cell.kind === 'user').length,
+    userMessageCount: () => transcript.countByKind('user'),
     onMessageAdmitted: (input) => {
       businessEventTracker?.trackChatSend(input);
       layout.forceFollowBottom();
@@ -962,6 +966,7 @@ export function createTuiApp(options: CreateTuiAppOptions): TuiApp {
       sessionMutationFlow.retainedEditAttachments().length,
     expandedDraft: () => editor.getExpandedText(),
     inputCommands: () => [...commandFlow.catalog.inputCommands, ...featureFlow.skillCommands()],
+    knownCommands: () => [...commandFlow.catalog.commands, ...featureFlow.skillCommands()],
     selectedModel: () => featureFlow.selectedModel(),
     selectedEffort: () => featureFlow.selectedEffort(),
     permissionMode: () => permissionModeFlow.snapshot(),

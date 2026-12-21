@@ -1,7 +1,8 @@
 import { createDefaultTokenEstimator, type TokenEstimator } from '@alran/context-manager';
 
-export const LOCAL_SKILL_CATALOG_MAX_BUDGET_TOKENS = 5_000;
+export const LOCAL_SKILL_CATALOG_MAX_BUDGET_TOKENS = 2_500;
 export const LOCAL_SKILL_DESCRIPTION_MAX_CODE_POINTS = 1_024;
+const LOCAL_SKILL_CATALOG_CONTEXT_WINDOW_RATIO = 0.015;
 const PROTECTED_SKILL_NAMES = new Set(['alran-tools-master', 'alran-code-product']);
 
 const PARTIAL_DESCRIPTION_NOTICE =
@@ -46,7 +47,10 @@ export function resolveLocalSkillCatalogBudgetTokens(contextWindowTokens?: numbe
   ) {
     return LOCAL_SKILL_CATALOG_MAX_BUDGET_TOKENS;
   }
-  return Math.min(Math.floor(contextWindowTokens * 0.02), LOCAL_SKILL_CATALOG_MAX_BUDGET_TOKENS);
+  return Math.min(
+    Math.floor(contextWindowTokens * LOCAL_SKILL_CATALOG_CONTEXT_WINDOW_RATIO),
+    LOCAL_SKILL_CATALOG_MAX_BUDGET_TOKENS,
+  );
 }
 
 export function renderLocalSkillsCatalog(

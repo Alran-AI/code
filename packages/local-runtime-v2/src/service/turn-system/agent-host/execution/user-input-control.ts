@@ -1,4 +1,5 @@
 import {
+  normalizeAbortSource,
   toPiUserMessage,
   type RunTurnInput,
   type SteeringPollContext,
@@ -27,7 +28,12 @@ const MAX_PLUGIN_STOP_CONTINUATIONS = 8;
 export function createContinuationControl(
   input: Pick<
     LocalTurnExecutionInput,
-    'lease' | 'control' | 'registerCanonicalUserMessageIds' | 'pluginHooks' | 'session'
+    | 'lease'
+    | 'control'
+    | 'registerCanonicalUserMessageIds'
+    | 'pluginHooks'
+    | 'pluginHookRuntimeContext'
+    | 'session'
   >,
   prepare: (input: AgentHostSteeringMessage) => Promise<PreparedSteeringUserMessage>,
   onConsumed: LocalRuntimeTurnExecutorOptions<
@@ -121,12 +127,56 @@ export function createContinuationControl(
         return true;
       }
       if (result.reason === 'steer-pending') return false;
+      if (result.reason === 'aborted') {
+        // The turn ended by interruption, not a normal Stop: fire the
+        // observational Interrupt hook (exactly once per turn, coordinated)
+        // before surfacing the close error. Best-effort: never mask it, and
+        // never let a hook failure change the outcome. The lease signal is
+        // already aborted, so dispatch on a fresh (non-aborted) context.
+        if (input.pluginHooks?.length) {
+          // tryBeginClose is synchronous (its contract returns boolean), so
+          // Interrupt is dispatched fire-and-forget: the coordinator dedupes
+          // per turn and the runner isolates hook failures. Never let an
+          // observational hook delay or change the authoritative close error.
+          void pluginHookCoordinator
+            .interruptTurn({
+              handlers: input.pluginHooks,
+              sessionId: input.lease.sessionId,
+              turnId: input.lease.turnId,
+              cwd: input.session.workspaceDir,
+              ...input.pluginHookRuntimeContext,
+              interruptedBy: interruptedByForAbortReason(result.abortReason),
+            })
+            .catch(() => undefined);
+        }
+      }
       throw new AgentHostTurnCloseError(
         result.reason,
         result.reason === 'aborted' ? result.abortReason : undefined,
       );
     },
   };
+}
+
+/**
+ * Maps a turn abort reason to the Interrupt hook's `interruptedBy` cause.
+ * `user_stop`/`session_leave` are person-driven stops (Esc/Ctrl+C/stop button,
+ * leaving the conversation); `immediate_send` is another session's send
+ * interrupting this turn. Everything else — safety aborts, lifecycle
+ * teardown, or an undeterminable cause — defaults to `'system'`.
+ */
+function interruptedByForAbortReason(
+  abortReason: string | undefined,
+): 'person' | 'session' | 'system' {
+  switch (normalizeAbortSource(abortReason)) {
+    case 'user_stop':
+    case 'session_leave':
+      return 'person';
+    case 'immediate_send':
+      return 'session';
+    default:
+      return 'system';
+  }
 }
 
 interface PluginStopState {
@@ -143,9 +193,13 @@ async function finishPluginStopAndTrack(
   const closed = await finishPluginStop(input, hookFollowUps, {
     stopHookActive: state.active,
     stopContinuationCount: state.continuationCount,
-    ...(closeContext.lastAssistantMessage
-      ? { lastAssistantMessage: closeContext.lastAssistantMessage }
-      : {}),
+    // Explicit null (not an omitted key) marks "this close boundary produced
+    // no assistant text"; the coordinator owns the empty/whitespace -> null
+    // normalization and must never substitute an earlier turn's reply.
+    lastAssistantMessage:
+      closeContext.lastAssistantMessage && closeContext.lastAssistantMessage.trim().length > 0
+        ? closeContext.lastAssistantMessage
+        : null,
   });
   if (!closed) {
     state.active = true;
@@ -268,7 +322,7 @@ async function finishPluginStop(
   context: {
     readonly stopHookActive: boolean;
     readonly stopContinuationCount: number;
-    readonly lastAssistantMessage?: string;
+    readonly lastAssistantMessage?: string | null;
   },
 ): Promise<boolean> {
   const result = await pluginHookCoordinator.finishTurn({
@@ -278,7 +332,9 @@ async function finishPluginStop(
     cwd: input.session.workspaceDir,
     ...input.pluginHookRuntimeContext,
     stopHookActive: context.stopHookActive,
-    ...(context.lastAssistantMessage ? { lastAssistantMessage: context.lastAssistantMessage } : {}),
+    // Always pass the explicit value (including null for a textless close)
+    // so the coordinator never has to guess whether text was absent.
+    lastAssistantMessage: context.lastAssistantMessage ?? null,
     signal: input.lease.signal,
   });
   await emitLocalPluginHookWarnings({

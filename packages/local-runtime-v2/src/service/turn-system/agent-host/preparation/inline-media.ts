@@ -1,6 +1,7 @@
 import { readFile } from 'node:fs/promises';
 
 import type { UserMessageInput } from '@alran/agent-core/pi-turn-runner';
+import { isImageDecodeDeferral } from '@alran/context-manager';
 import {
   encodeAttachmentImage,
   nativeMultimodalKindForMime,
@@ -96,7 +97,9 @@ async function encodeInlineImage(
   const bytes = await readInlineMediaBytes(candidate);
   if (!bytes) return candidate;
   const encoded = await encodeAttachmentImage(bytes, candidate.mime, encoding);
-  if (encoded === 'undecodable') return undefined;
+  if (encoded === 'undecodable' || (encoded !== undefined && isImageDecodeDeferral(encoded))) {
+    return undefined;
+  }
   if (!encoded) {
     return candidate.data
       ? candidate

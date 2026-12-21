@@ -633,8 +633,13 @@ function applyMessageSignals(
 ): void {
   if (!message) return;
   if (/\brequest was aborted\b/i.test(message)) facts.explicitAbort = true;
-  if (/\b429\b/u.test(message) || /rate[_\s-]?limit(?:ed)?/i.test(message))
+  if (
+    /\b429\b/u.test(message) ||
+    /rate[_\s-]?limit(?:ed|ing)?/i.test(message) ||
+    /\b50111\b/u.test(message)
+  ) {
     facts.httpStatus ??= 429;
+  }
   if (/\b529\b/u.test(message) || /cluster\s+overload/i.test(message)) facts.httpStatus ??= 529;
   if (/\b(?:2045|2046|2047|1039|1041)\b/u.test(message)) signals.add('tpm_rate_limit');
   if (

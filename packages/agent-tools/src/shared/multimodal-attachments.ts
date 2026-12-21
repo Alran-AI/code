@@ -11,12 +11,13 @@
 import {
   encodeRequestImageDetails,
   type EncodedRequestImageDetails,
+  type ImageDecodeDeferral,
   type RequestImageEncoding,
 } from '@alran/context-manager';
 
 /** Hosts that may not depend on context-manager pass the image encoding through this name. */
 export type AttachmentImageEncoding = RequestImageEncoding;
-export type EncodedAttachmentImage = EncodedRequestImageDetails;
+export type EncodedAttachmentImage = EncodedRequestImageDetails | ImageDecodeDeferral;
 
 export interface MultimodalAttachmentCapabilities {
   readonly support_image?: unknown;

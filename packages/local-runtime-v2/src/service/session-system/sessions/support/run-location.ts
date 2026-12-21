@@ -7,6 +7,11 @@ import { promisify } from 'node:util';
 
 const execFile = promisify(execFileCallback);
 
+/** Default ceiling for run-location git calls; a hung git must not hang resume/worktree creation. */
+export const RUN_LOCATION_GIT_TIMEOUT_MS = 60_000;
+/** Grace between SIGTERM and SIGKILL once a git call exceeds its ceiling. */
+export const RUN_LOCATION_GIT_KILL_GRACE_MS = 2_000;
+
 export type LocalRunLocationMode = 'current' | 'new-worktree' | 'existing-worktree';
 
 export interface LocalRunLocationInput {
@@ -342,15 +347,79 @@ async function git(
   cwd: string,
   timeoutMs?: number,
 ): Promise<{ readonly code: number; readonly stdout: string; readonly stderr: string }> {
-  try {
-    const result = await execFile('git', args, {
-      cwd,
-      encoding: 'utf-8',
-      env: { ...gitEnv(), GIT_TERMINAL_PROMPT: '0' },
-      ...(timeoutMs ? { timeout: timeoutMs } : {}),
+  const ceiling =
+    typeof timeoutMs === 'number' && Number.isFinite(timeoutMs) && timeoutMs > 0
+      ? timeoutMs
+      : RUN_LOCATION_GIT_TIMEOUT_MS;
+  let timedOut = false;
+  let child: ReturnType<typeof execFileCallback> | undefined;
+  // Callback form so the watchdog can escalate SIGTERM -> SIGKILL; execFile's
+  // own `timeout` option sends a single signal and never surfaces GIT_TIMEOUT.
+  const run = () =>
+    new Promise<{ stdout: string; stderr: string }>((resolvePromise, reject) => {
+      let watchdog: ReturnType<typeof setTimeout> | undefined;
+      child = execFileCallback(
+        'git',
+        [...args],
+        {
+          cwd,
+          encoding: 'utf-8',
+          env: { ...gitEnv(), GIT_TERMINAL_PROMPT: '0' },
+          timeout: ceiling,
+          killSignal: 'SIGTERM',
+        },
+        (error, stdout, stderr) => {
+          if (watchdog) clearTimeout(watchdog);
+          if (timedOut) {
+            reject(
+              new LocalRunLocationError(
+                `git ${args.join(' ')} timed out after ${ceiling}ms`,
+                'GIT_TIMEOUT',
+              ),
+            );
+          } else if (error) {
+            reject(Object.assign(error, { stdout, stderr }));
+          } else {
+            resolvePromise({ stdout: String(stdout ?? ''), stderr: String(stderr ?? '') });
+          }
+        },
+      );
+      watchdog = setTimeout(() => {
+        timedOut = true;
+        try {
+          child?.kill('SIGTERM');
+        } catch {
+          // Child may already be gone.
+        }
+        const killTimer = setTimeout(() => {
+          try {
+            child?.kill('SIGKILL');
+          } catch {
+            // Child may already be gone.
+          }
+        }, RUN_LOCATION_GIT_KILL_GRACE_MS);
+        killTimer.unref?.();
+        // Reject now; the child is still escalated to SIGKILL after grace.
+        reject(
+          new LocalRunLocationError(
+            `git ${args.join(' ')} timed out after ${ceiling}ms`,
+            'GIT_TIMEOUT',
+          ),
+        );
+      }, ceiling);
+      watchdog.unref?.();
     });
-    return { code: 0, stdout: String(result.stdout ?? ''), stderr: String(result.stderr ?? '') };
+  try {
+    const result = await run();
+    return { code: 0, stdout: result.stdout, stderr: result.stderr };
   } catch (error) {
+    if (error instanceof LocalRunLocationError && error.code === 'GIT_TIMEOUT') throw error;
+    if (timedOut) {
+      throw new LocalRunLocationError(
+        `git ${args.join(' ')} timed out after ${ceiling}ms`,
+        'GIT_TIMEOUT',
+      );
+    }
     const failure = error as ExecFileException & {
       readonly stdout?: string | Buffer;
       readonly stderr?: string | Buffer;

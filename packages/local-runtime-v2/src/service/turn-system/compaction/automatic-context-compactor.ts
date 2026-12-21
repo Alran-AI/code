@@ -50,17 +50,53 @@ interface AutomaticContextCompactorDependencies {
   readonly resolveEarlierFiles?: EarlierFilesResolver;
 }
 
+/**
+ * Structured notice emitted on the compactor's existing logger channel when
+ * automatic compaction was triggered but gave up. Content-free: counts,
+ * limits, and an attempt total only — never conversation text.
+ *
+ * Reason mapping (what the code actually distinguishes):
+ * - `attempts-exhausted`: every checkpoint candidate overflowed the Provider
+ *   input/output budget (`COMPACTION_INPUT_TOO_LARGE`), including when the
+ *   smallest candidate never fit locally (`attempts` is then 0).
+ * - `insufficient-savings`: a tool-result candidate was planned but not
+ *   admitted (no reduction, does not fit, or below minimum savings), and no
+ *   checkpoint could run.
+ * - `provider-failed`: the checkpoint Provider failed (`CHECKPOINT_PROVIDER_FAILED`),
+ *   the generated checkpoint failed final admission (`POST_ADMISSION_FAILED`),
+ *   or any other non-abort error escaped the policy.
+ * - `policy`: trigger matched but no candidate and no checkpoint were
+ *   possible (e.g. tool-result materialization failed best-effort).
+ */
+export type CompactionGaveUpReason = 'attempts-exhausted' | 'insufficient-savings' | 'provider-failed' | 'policy';
+
+export interface CompactionGaveUpNotice {
+  readonly kind: 'compaction-gave-up';
+  readonly reason: CompactionGaveUpReason;
+  readonly attempts: number;
+  /** Share of the model context window the triggering footprint occupied. */
+  readonly contextWasPercent?: number;
+  readonly timestamp: number;
+}
+
 export class AutomaticContextCompactor implements AutomaticContextCompactorPort {
   private readonly toolResultArchiver?: ToolResultArchiver;
   private readonly promptSnapshots?: PromptSnapshotSource;
   private readonly getCompactionTriggerAt?: () => number | undefined;
   private readonly getRecoveryDivisor?: () => number;
   private readonly resolveEarlierFiles?: EarlierFilesResolver;
+  /**
+   * Footprint keys for which a give-up notice already fired. The hook can
+   * re-enter within one turn with an unchanged (still over-limit) history —
+   * e.g. a failed recovery followed by the next iteration — and each such
+   * re-entry must not repeat the line to the user.
+   */
+  private readonly gaveUpNotices = new Set<string>();
 
   constructor(
     private readonly usageAnchor: ContextUsageAnchorState | undefined,
     private readonly checkpointState: SubagentCheckpointStateSource | undefined,
-    private readonly logger: Pick<PiTurnRunnerLogger, 'error'> | undefined,
+    private readonly logger: Pick<PiTurnRunnerLogger, 'info' | 'error'> | undefined,
     dependencies: AutomaticContextCompactorDependencies,
   ) {
     this.toolResultArchiver = dependencies.toolResultArchiver;
@@ -107,21 +143,101 @@ export class AutomaticContextCompactor implements AutomaticContextCompactorPort 
     );
     input.signal?.throwIfAborted();
     if (!toolResultCompactionCandidate && !preparation.normalTriggerMatched) {
+      // The probe matched (tool-result plan) but materialization gave up
+      // best-effort and no normal trigger backs it: silent before this notice.
+      this.notifyCompactionGaveUp(input, preparation, {
+        reason: preparation.toolResultCompactionPlan
+          ? 'insufficient-savings'
+          : 'nothing-to-compact',
+        attempts: 0,
+      });
       return { status: 'unchanged', reason: 'nothing-to-compact' };
     }
-    const decision = await runAutomaticPolicy({
-      input,
-      hooks,
-      preparation,
-      toolResultCompactionCandidate,
-      checkpointState: this.checkpointState,
-      logger: this.logger,
-      archiver: this.toolResultArchiver,
-      promptSnapshots: this.promptSnapshots,
-      resolveEarlierFiles: this.resolveEarlierFiles,
-    });
+    // Count checkpoint attempts through the existing hook so the notice can
+    // report how many Provider requests were spent giving up.
+    let checkpointAttempts = 0;
+    const countingHooks: ContextCompactionHooks | undefined = hooks
+      ? {
+          ...hooks,
+          onCheckpointAttemptSettled: (metadata) => {
+            checkpointAttempts = Math.max(checkpointAttempts, metadata.attemptNumber);
+            hooks.onCheckpointAttemptSettled?.(metadata);
+          },
+        }
+      : {
+          onStarted: async () => undefined,
+          onCheckpointAttemptSettled: (metadata) => {
+            checkpointAttempts = Math.max(checkpointAttempts, metadata.attemptNumber);
+          },
+        };
+    let decision: CompactContextDecision;
+    try {
+      decision = await runAutomaticPolicy({
+        input,
+        hooks: countingHooks,
+        preparation,
+        toolResultCompactionCandidate,
+        checkpointState: this.checkpointState,
+        logger: this.logger,
+        archiver: this.toolResultArchiver,
+        promptSnapshots: this.promptSnapshots,
+        resolveEarlierFiles: this.resolveEarlierFiles,
+      });
+    } catch (error) {
+      this.notifyCompactionGaveUp(input, preparation, {
+        reason: compactionGaveUpReason(error),
+        attempts: checkpointAttempts,
+      });
+      throw error;
+    }
     this.usageAnchor?.invalidate(input.sessionId);
     return completedAutomaticCompaction(input, decision);
+  }
+
+  /**
+   * Emits the structured give-up notice on the existing logger channel,
+   * exactly once per triggering footprint. Aborts are user/turn actions, not
+   * give-ups, and never surface a line.
+   */
+  private notifyCompactionGaveUp(
+    input: AutomaticContextCompactionInput,
+    preparation: ReturnType<typeof prepareAutomaticCompaction>,
+    notice: {
+      readonly reason: CompactionGaveUpReason | 'nothing-to-compact';
+      readonly attempts: number;
+    },
+  ): void {
+    if (notice.reason === 'nothing-to-compact') return;
+    if (input.signal?.aborted) return;
+    const key = [
+      input.sessionId,
+      preparation.footprint.inputTokens,
+      preparation.footprint.serializedBytes,
+      input.messages.length,
+    ].join(':');
+    if (this.gaveUpNotices.has(key)) return;
+    this.gaveUpNotices.add(key);
+    const contextWasPercent = compactionContextPercent(
+      input,
+      preparation.footprint.inputTokens,
+    );
+    const payload: CompactionGaveUpNotice & { readonly event: 'context_compaction_gave_up' } = {
+      event: 'context_compaction_gave_up',
+      kind: 'compaction-gave-up',
+      reason: notice.reason,
+      attempts: notice.attempts,
+      ...(contextWasPercent === undefined ? {} : { contextWasPercent }),
+      timestamp: Date.now(),
+    };
+    try {
+      if (this.logger?.info) {
+        this.logger.info(payload, '[local-runtime-v2] automatic context compaction gave up');
+      } else {
+        this.logger?.error?.(payload, '[local-runtime-v2] automatic context compaction gave up');
+      }
+    } catch {
+      // Diagnostics are best effort and cannot change compaction.
+    }
   }
 
   /** A failing config read degrades to the built-in trigger. */
@@ -401,6 +517,30 @@ function hmidRecoveryMetadata(decision: CompactContextDecision): {
     ? { hmidOverflowRecovered: true }
     : {};
 }
+function compactionGaveUpReason(error: unknown): CompactionGaveUpReason {
+  if (error !== null && typeof error === 'object') {
+    try {
+      const code = Reflect.get(error, 'code');
+      if (code === 'COMPACTION_INPUT_TOO_LARGE') return 'attempts-exhausted';
+      if (code === 'CHECKPOINT_PROVIDER_FAILED' || code === 'POST_ADMISSION_FAILED') {
+        return 'provider-failed';
+      }
+    } catch {
+      // Fall through to the generic provider-failed mapping.
+    }
+  }
+  return 'provider-failed';
+}
+
+function compactionContextPercent(
+  input: AutomaticContextCompactionInput,
+  inputTokens: number,
+): number | undefined {
+  const { contextWindow } = input.model;
+  if (!(contextWindow > 0) || !(inputTokens >= 0)) return undefined;
+  return Math.round((inputTokens / contextWindow) * 100);
+}
+
 function hasReadTool(tools: AutomaticContextCompactionInput['tools']): boolean {
   return tools?.some((tool) => tool.name === 'read') === true;
 }
