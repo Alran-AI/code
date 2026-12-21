@@ -100,9 +100,13 @@ export class TuiModelPicker implements Component, Focusable {
     this.selectedModelKey = selectedModel ? modelKey(selectedModel) : undefined;
     this.focusBeforeSearchKey = this.selectedModelKey;
     // Retired filtering composes before search: the picker only ever sees
-    // the shown list, so the >25 search threshold counts shown models.
+    // the shown list, so the >25 search threshold counts shown models. A
+    // non-empty initial query is an explicit ask to search, so it enables
+    // the field even below the threshold — dropping it silently would make
+    // Enter confirm the wrong (previously selected) model.
     this.pickerModels = filterPickerModels(models as readonly TuiPickerModel[]);
-    this.searchEnabled = modelSearchEnabled(this.pickerModels.length);
+    this.searchEnabled =
+      modelSearchEnabled(this.pickerModels.length) || initialQuery.trim().length > 0;
     this.searchInput.setValue(this.searchEnabled ? initialQuery.trim() : '');
     this.searchInput.moveCursorToEnd();
     this.list = this.createList();

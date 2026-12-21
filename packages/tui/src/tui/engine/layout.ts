@@ -62,14 +62,6 @@ interface LayoutContext {
 	primaryScrollView: ScrollView | undefined;
 }
 
-export interface LayoutContextOptions {
-	/** Persist the render cache across frames instead of creating a fresh one.
-	 *  A shared cache dramatically reduces work in fullscreen mode where the
-	 *  transcript, tool output and other large components are re-rendered on
-	 *  every frame even though nothing changed. */
-	renderCache?: Map<Component, Map<number, string[]>>;
-}
-
 function intersect(a: LayoutRect, b: LayoutRect): LayoutRect {
 	const x = Math.max(a.x, b.x);
 	const y = Math.max(a.y, b.y);
@@ -374,13 +366,12 @@ export function renderLayoutFrame(
 	width: number,
 	height: number,
 	requestRender: () => void,
-	options?: LayoutContextOptions,
 ): LayoutFrame {
 	const safeWidth = Math.max(1, Math.floor(width));
 	const safeHeight = Math.max(1, Math.floor(height));
 	const context: LayoutContext = {
 		viewport: { width: safeWidth, height: safeHeight },
-		renderCache: options?.renderCache ?? new Map(),
+		renderCache: new Map(),
 		requestRender,
 		primaryScrollView: undefined,
 	};
