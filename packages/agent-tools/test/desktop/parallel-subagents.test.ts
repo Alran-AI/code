@@ -120,7 +120,9 @@ describe('native parallel delegation', () => {
     expect(waitForTasks.mock.calls[0]?.[1]).toMatchObject({ waitMs: 900_000 });
     expect(waitForTasks.mock.calls[0]?.[1].taskIds).toBeUndefined();
     expect(result.text).toContain('timed_out="true"');
+    // The clamp hint reports the runtime's effective cap, not a constant.
     expect(result.text).toContain('capped at 600000 ms');
+    expect(result.text).toContain('configured cap');
   });
 
   it('blocks canonical subagents from spawning or parking', () => {

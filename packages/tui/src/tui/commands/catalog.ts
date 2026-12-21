@@ -134,6 +134,13 @@ const COMMAND_SOURCES: readonly TuiCommandSource[] = [
     readiness: 'immediate',
   },
   {
+    name: 'welcome',
+    description: 'Show the first-run onboarding: help page, sign-in, and model pick',
+    category: 'Application',
+    discoverability: 'search-only',
+    readiness: 'immediate',
+  },
+  {
     ...TUI_COMMAND_DESCRIPTORS.new,
     aliases: ['clear'],
     category: 'Session',

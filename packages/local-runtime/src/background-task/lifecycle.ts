@@ -1,3 +1,5 @@
+import { readSubagentsConfig, type SubagentsConfig } from '@alran/config';
+
 import type { LocalTaskRunnerHostWithSessionLookup } from '../api/local-task-host.js';
 import { logger } from '../common/logger.js';
 
@@ -22,8 +24,21 @@ interface HostBackgroundTaskState {
   readonly slotWaiters: Set<() => void>;
 }
 
-/** Bound a single turn's child-Agent fan-out without capping background Bash. */
+/**
+ * Historical default concurrency bound. The live limit comes from the
+ * `subagents.maxConcurrent` config key (see SUBAGENT_CONFIG_DEFAULTS in
+ * @alran/config, re-read on every admission); this constant stays exported
+ * for tests and as documentation of the default.
+ */
 export const MAX_CONCURRENT_SUBAGENT_TASKS = 8;
+
+/** Reads the current subagent limits. Injectable for tests; defaults to the config file reader. */
+export type SubagentLimitsReader = () => SubagentsConfig;
+
+const defaultLimitsReader: SubagentLimitsReader = () => readSubagentsConfig();
+
+/** How often a queued child re-reads the concurrency limit while parked. */
+const SUBAGENT_SLOT_RECHECK_MS = 250;
 
 export interface BackgroundTaskAdmission {
   bind(settled: Promise<void>): void;
@@ -87,12 +102,18 @@ export function admitBackgroundTask(
 export async function waitForSubagentSlot(
   host: LocalTaskRunnerHostWithSessionLookup,
   signal?: AbortSignal,
+  readLimits: SubagentLimitsReader = defaultLimitsReader,
 ): Promise<() => void> {
   const state = getHostState(host);
   for (;;) {
     if (state.closing) throw new Error('Local Runtime is shutting down');
     if (signal?.aborted) throw new Error('Operation aborted');
-    if (state.runningSubagents.size < MAX_CONCURRENT_SUBAGENT_TASKS) {
+    // Re-read on every loop pass so a hand edit to config.yaml raises (or
+    // lowers) the fan-out bound for queued work without a restart. Lowering
+    // never evicts a running child; it only stops admitting new ones past
+    // the new bound.
+    const limit = readLimits().maxConcurrent;
+    if (state.runningSubagents.size < limit) {
       const token = Symbol('subagent-slot');
       state.runningSubagents.add(token);
       let released = false;
@@ -112,7 +133,12 @@ export async function waitForSubagentSlot(
         cleanup();
         reject(new Error('Operation aborted'));
       };
+      // A raised limit must admit parked waiters even when nothing releases:
+      // re-check on a short timer so a config edit takes effect promptly.
+      const recheck = setTimeout(wake, SUBAGENT_SLOT_RECHECK_MS);
+      recheck.unref?.();
       const cleanup = () => {
+        clearTimeout(recheck);
         state.slotWaiters.delete(wake);
         signal?.removeEventListener('abort', onAbort);
       };

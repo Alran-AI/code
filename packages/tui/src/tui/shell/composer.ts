@@ -383,6 +383,12 @@ const COMPOSER_INPUT_INTENT_PRESENTATION: Readonly<
     action: 'invoke',
     color: 'orbit',
   },
+  'unknown-command': {
+    title: 'Unknown command',
+    qualifier: 'sends as prompt',
+    action: 'send',
+    color: 'warning',
+  },
 };
 
 function formatAttachmentCount(count: number | undefined): string | undefined {

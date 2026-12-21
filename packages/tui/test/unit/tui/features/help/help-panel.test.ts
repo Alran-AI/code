@@ -131,12 +131,13 @@ describe('TuiHelpPanel search interaction', () => {
     expect(onCancel).toHaveBeenCalledOnce();
   });
 
-  it('shows a single no-match line quoting the query', () => {
+  it('shows a single no-match line quoting the query with a clear hint', () => {
     const { panel } = buildPanel();
     for (const key of 'zzzz') panel.handleInput(key);
 
     const text = renderText(panel);
     expect(text).toContain('No commands match "zzzz"');
+    expect(text).toContain('Esc clears the search');
     expect(text).not.toContain('/model');
   });
 
