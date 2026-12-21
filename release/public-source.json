@@ -3187,7 +3187,6 @@
     "packages/tui/src/tui/engine/native-modifiers.ts",
     "packages/tui/src/tui/engine/native-module-path.ts",
     "packages/tui/src/tui/engine/public.ts",
-    "packages/tui/src/tui/engine/render-cache.ts",
     "packages/tui/src/tui/engine/stdin-buffer.ts",
     "packages/tui/src/tui/engine/terminal-colors.ts",
     "packages/tui/src/tui/engine/terminal-image.ts",
