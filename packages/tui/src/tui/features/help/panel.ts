@@ -219,7 +219,7 @@ export class TuiHelpPanel implements Component, Focusable {
           })
         : [
             truncateToWidth(
-              `    ${chalk.hex(colors.muted)(`No commands match "${query}"`)}`,
+              `    ${chalk.hex(colors.muted)(`No commands match "${query}" · Esc clears the search`)}`,
               width,
             ),
           ]

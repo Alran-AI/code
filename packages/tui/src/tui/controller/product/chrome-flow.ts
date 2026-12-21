@@ -72,6 +72,12 @@ export class TuiChromeFlow {
       readonly attachmentCount: () => number;
       readonly expandedDraft: () => string;
       readonly inputCommands?: () => readonly TuiCommand[];
+      /**
+       * Every known command name, including commands without a local handler
+       * whose input Enter deliberately sends as a prompt (e.g. `/config`).
+       * Used only to tell an unknown `/token` from a known one.
+       */
+      readonly knownCommands?: () => readonly TuiCommand[];
       readonly selectedModel: () => TuiModel | undefined;
       readonly selectedEffort?: () => string | undefined;
       readonly permissionMode: () => TuiPermissionModeSnapshot | undefined;
@@ -267,6 +273,7 @@ export class TuiChromeFlow {
       inputIntent: resolveTuiComposerInputIntent(
         expandedDraft,
         this.options.inputCommands?.() ?? ALRAN_CODE_COMMANDS.filter(isTuiCommandDiscoverable),
+        this.options.knownCommands?.(),
       ),
     };
     const composer =
