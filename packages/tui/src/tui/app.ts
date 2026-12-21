@@ -107,6 +107,14 @@ export function createTuiApp(options: CreateTuiAppOptions): TuiApp {
     }),
     workspaceDir: options.workspaceDir,
     appendOnly: () => renderer.mode === 'regular',
+    // Fullscreen has no terminal scrollback: keep a long session reachable.
+    // Bounded because a resize re-wraps every projected message.
+    scrollable: {
+      maxInitialTurns: 200,
+      maxCellsPerTurn: 500,
+      maxProjectedTurns: 300,
+      maxProjectedCells: 6_000,
+    },
     // Trailing frame for a streaming reply whose presentation is being paced.
     requestRender: () => (started && !stopped ? tui.requestRender() : undefined),
   });
