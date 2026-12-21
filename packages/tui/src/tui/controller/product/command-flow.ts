@@ -11,6 +11,7 @@ import type { TuiComposerDraft } from '../../features/composer/draft.js';
 import type { TuiWorkspaceRoots } from '../../features/composer/workspace-roots.js';
 import { TuiApiKeyInput } from '../../features/auth/api-key-input.js';
 import { firstRunWelcomeSeen, markFirstRunWelcomeSeen } from '../../features/auth/first-run.js';
+import { TuiOnboardingHelp } from '../../features/auth/onboarding-help.js';
 import { TuiWelcomePicker } from '../../features/auth/welcome-picker.js';
 import {
   TuiLoginMethodPicker,
@@ -229,6 +230,10 @@ export class TuiCommandFlow {
   readonly catalog: TuiCommandCatalog;
   private preparationTail: Promise<void> = Promise.resolve();
   private loginMethodPicker: TuiLoginMethodPicker | undefined;
+  private onboardingHelp: TuiOnboardingHelp | undefined;
+  /** Identifies the guided onboarding run in flight; settle callbacks of child flows check it before advancing. */
+  private onboardingRunId = 0;
+  private onboardingActiveRun: number | undefined;
   private welcomePicker: TuiWelcomePicker | undefined;
   private apiKeyInput: TuiApiKeyInput | undefined;
   private permissionModePicker: TuiPermissionModePicker | undefined;
@@ -1163,6 +1168,7 @@ export class TuiCommandFlow {
   private createHandlers(): Readonly<Record<string, TuiCommandHandler>> {
     return {
       help: async () => this.options.activeRunFlow.showHelp(),
+      welcome: async () => this.showOnboarding(),
       update: async () => this.options.updateFlow.show(),
       changelog: async () => this.options.featureFlow.showChangelog(),
       new: () => this.options.sessionFlow.startNew(),
@@ -1750,17 +1756,61 @@ export class TuiCommandFlow {
   }
 
   /**
-   * The first start without an account or a provider: a short, optional welcome that offers the ways in.
-   * It opens once (the mark is written when it opens), never over another surface, and Esc leaves the
-   * composer as it was.
+   * The first start without an account or a provider: a short, optional onboarding.
+   * It opens once (the mark is written when it opens), never over another surface,
+   * and Esc at any step leaves the composer as it was. The guided chain is:
+   * help page → sign-in choice (Ottili login, API key, or own provider) → model
+   * picker. `/welcome` reopens the same chain on demand.
    */
   maybeShowFirstRunWelcome(account: TuiAccountStatus | undefined): void {
     const { dataDir } = this.options;
     if (!dataDir || !account || !this.options.auth) return;
     if (!tuiAccountNeedsLoginPrompt(account)) return;
-    if (this.welcomePicker || this.loginMethodPicker || this.apiKeyInput) return;
     if (firstRunWelcomeSeen(dataDir)) return;
     markFirstRunWelcomeSeen(dataDir);
+    this.showOnboarding();
+  }
+
+  /**
+   * Opens the guided onboarding: the short help page first, then the sign-in
+   * choices. Each step is owned by its existing flow (login, API-key input,
+   * provider onboarding, model picker); a run id ties their settle callbacks
+   * to this run, so Esc or a fresh start stops the chain cleanly.
+   */
+  showOnboarding(): void {
+    if (!this.options.auth) {
+      this.options.append('Onboarding is unavailable in this host (no sign-in).', 'warning');
+      return;
+    }
+    if (this.onboardingHelp || this.welcomePicker || this.loginMethodPicker || this.apiKeyInput) {
+      return;
+    }
+    const runId = ++this.onboardingRunId;
+    this.onboardingActiveRun = runId;
+    const account = this.options.controller.snapshot().account;
+    // Someone who is already signed in does not need the sign-in choices again:
+    // after the help page the chain goes straight to the model picker. An
+    // unknown account status keeps the full chain — skipping sign-in blind
+    // would strand a signed-out user at the model picker.
+    const signedIn = account !== undefined && !tuiAccountNeedsLoginPrompt(account);
+    const help = new TuiOnboardingHelp({
+      onContinue: () => {
+        if (this.onboardingHelp !== help || this.onboardingActiveRun !== runId) return;
+        this.options.surface.close(help);
+        this.onboardingHelp = undefined;
+        if (signedIn) this.advanceOnboardingToModel(runId);
+        else this.showWelcomePicker(runId);
+      },
+      onCancel: () => {
+        if (this.onboardingHelp !== help) return;
+        this.cancelOnboarding(runId);
+      },
+    });
+    this.onboardingHelp = help;
+    this.options.surface.show(help);
+  }
+
+  private showWelcomePicker(runId: number): void {
     const close = (picker: TuiWelcomePicker): void => {
       this.options.surface.close(picker);
       if (this.welcomePicker === picker) this.welcomePicker = undefined;
@@ -1771,12 +1821,60 @@ export class TuiCommandFlow {
         close(picker);
         if (choice === 'platform') void this.runAuthCommand('login', 'platform');
         else if (choice === 'api-key') this.showApiKeyInput();
-        else if (choice === 'provider') void this.options.featureFlow.showProviderManager();
+        else if (choice === 'provider') {
+          void this.options.featureFlow.showProviderOnboardingForOnboarding(() =>
+            this.finishOnboarding(
+              runId,
+              'Provider setup was cancelled — run /provider anytime to add one.',
+            ),
+          );
+        } else if (choice === 'skip') this.cancelOnboarding(runId);
       },
-      () => close(picker),
+      () => {
+        close(picker);
+        this.cancelOnboarding(runId);
+      },
     );
     this.welcomePicker = picker;
     this.options.surface.show(picker);
+  }
+
+  /** Advances the guided chain to the model picker once access is established. */
+  private advanceOnboardingToModel(runId: number): void {
+    if (this.onboardingActiveRun !== runId) return;
+    void this.options.featureFlow.showModelPicker('', (picked) =>
+      this.finishOnboarding(
+        runId,
+        picked
+          ? "You're set."
+          : 'Models weren\'t picked yet — run /model anytime to choose one.',
+      ),
+    );
+  }
+
+  private finishOnboarding(runId: number, residue: string): void {
+    if (this.onboardingActiveRun !== runId) return;
+    this.onboardingActiveRun = undefined;
+    // `residue` names the step the chain did not finish (if any), so the
+    // closing line points at exactly what is left to do — never a blanket
+    // "you're set" after a cancel.
+    this.options.append(
+      `${residue} Describe your task to begin — /model switches models, /provider manages providers, /help lists every command.`,
+    );
+    this.options.onChanged();
+  }
+
+  private cancelOnboarding(runId: number): void {
+    if (this.onboardingActiveRun !== runId) return;
+    this.onboardingActiveRun = undefined;
+    if (this.onboardingHelp) {
+      this.options.surface.close(this.onboardingHelp);
+      this.onboardingHelp = undefined;
+    }
+    if (this.welcomePicker) {
+      this.options.surface.close(this.welcomePicker);
+      this.welcomePicker = undefined;
+    }
   }
 
   /** The API-key path needs no browser round trip, so the key is typed in the TUI. */
@@ -2126,6 +2224,9 @@ export class TuiCommandFlow {
     }
     if (result.state === 'authenticated' || result.state === 'already-authenticated') {
       await this.notifyAuthContextChanged('authenticated');
+      // A sign-in during the guided onboarding continues to the model picker.
+      const runId = this.onboardingActiveRun;
+      if (runId !== undefined) this.advanceOnboardingToModel(runId);
     }
     try {
       await this.options.controller.requireLoginForAgentAction();
