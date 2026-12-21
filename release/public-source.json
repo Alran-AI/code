@@ -3458,12 +3458,9 @@
     "packages/tui/test/unit/plugin-size-limit.test.ts",
     "packages/tui/test/unit/prefix-process-registry.test.ts",
     "packages/tui/test/unit/provider-application.test.ts",
-<<<<<<< HEAD
     "packages/tui/test/unit/read-only-guard.test.ts",
-=======
     "packages/tui/test/unit/review/review-guidance.test.ts",
     "packages/tui/test/unit/review/review-labels.test.ts",
->>>>>>> origin/main
     "packages/tui/test/unit/run-coordinator-usage.test.ts",
     "packages/tui/test/unit/run-coordinator.test.ts",
     "packages/tui/test/unit/runtime-data-dir.test.ts",
