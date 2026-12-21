@@ -3,7 +3,7 @@ import { isOrdinaryQuestionnaireResponseOrigin } from '@alran/shared/questionnai
 
 import type { DisplayMessageRecord } from '../repo/contract.js';
 
-const INTERNAL_USER_SOURCES = new Set(['system', 'communication', 'team-engine']);
+const INTERNAL_USER_SOURCES = new Set(['system', 'communication', 'team-engine', 'link']);
 const SYNTHETIC_RESPONSE_RE = /<(questionnaire|permission)-response\b/u;
 const QUESTIONNAIRE_RESPONSE_RE = /<questionnaire-response\b/u;
 

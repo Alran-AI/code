@@ -255,14 +255,7 @@ function renderCapabilityTemplate(
     (_match, feature: string, content: string) =>
       Reflect.get(capabilities.features, feature) === true ? content : '',
   );
-  const now = new Date();
-  const tz = Intl.DateTimeFormat().resolvedOptions().timeZone;
-  return result
-    .replaceAll('{{TODAY}}', now.toISOString().split('T')[0])
-    .replaceAll('{{UTC_TIME}}', now.toISOString())
-    .replaceAll('{{SERVER_TIME}}', now.toLocaleString(undefined, { timeZone: tz }))
-    .replaceAll('{{CWD}}', process.cwd())
-    .replaceAll('{{MODEL_ID}}', '');
+  return result.replaceAll('{{CWD}}', process.cwd()).replaceAll('{{MODEL_ID}}', '');
 }
 
 async function readRequiredText(filePath: string, message: string): Promise<string> {

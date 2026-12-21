@@ -26,6 +26,81 @@ const AGENT_CONFIG: IAgentConfig = {
   skills: [],
 };
 
+describe('LocalModelResolver prompt-cache retention', () => {
+  const resolverInput = {
+    sessionId: 'session-cache-retention',
+    turnId: 'turn-cache-retention',
+    agentConfig: AGENT_CONFIG,
+  };
+  const providerConfig = {
+    'provider-native': {
+      options: { apiKey: 'cache-test-key', baseURL: 'https://provider.example/v1' },
+    },
+  };
+
+  it('defaults to the cheaper short cache retention', async () => {
+    vi.stubEnv('ALRAN_CACHE_RETENTION', '');
+    try {
+      const resolved = await new LocalModelResolver({ providerConfig }).resolveModel(
+        resolverInput,
+      );
+      expect(resolved.cacheRetention).toBe('short');
+    } finally {
+      vi.unstubAllEnvs();
+    }
+  });
+
+  it('reads ALRAN_CACHE_RETENTION when no resolver override is configured', async () => {
+    vi.stubEnv('ALRAN_CACHE_RETENTION', 'long');
+    try {
+      const resolved = await new LocalModelResolver({ providerConfig }).resolveModel(
+        resolverInput,
+      );
+      expect(resolved.cacheRetention).toBe('long');
+    } finally {
+      vi.unstubAllEnvs();
+    }
+  });
+
+  it('preserves the existing PI_CACHE_RETENTION setting as a fallback', async () => {
+    vi.stubEnv('ALRAN_CACHE_RETENTION', '');
+    vi.stubEnv('PI_CACHE_RETENTION', 'long');
+    try {
+      const resolved = await new LocalModelResolver({ providerConfig }).resolveModel(
+        resolverInput,
+      );
+      expect(resolved.cacheRetention).toBe('long');
+    } finally {
+      vi.unstubAllEnvs();
+    }
+  });
+
+  it('prefers an explicit resolver setting over environment defaults', async () => {
+    vi.stubEnv('ALRAN_CACHE_RETENTION', 'long');
+    vi.stubEnv('PI_CACHE_RETENTION', 'long');
+    try {
+      const resolved = await new LocalModelResolver({
+        providerConfig,
+        cacheRetention: 'short',
+      }).resolveModel(resolverInput);
+      expect(resolved.cacheRetention).toBe('short');
+    } finally {
+      vi.unstubAllEnvs();
+    }
+  });
+
+  it.each(['none', 'short', 'long'] as const)(
+    'honors an explicit %s cache-retention override',
+    async (cacheRetention) => {
+      const resolved = await new LocalModelResolver({
+        providerConfig,
+        cacheRetention,
+      }).resolveModel(resolverInput);
+      expect(resolved.cacheRetention).toBe(cacheRetention);
+    },
+  );
+});
+
 describe('LocalModelResolver', () => {
   it('uses the frozen M3 1M context in the resolved executor model', async () => {
     const resolver = new LocalModelResolver({
@@ -523,6 +598,7 @@ describe('LocalModelResolver BYOK routing and fallback', () => {
             models: {
               'org/model-v1': {
                 limit: { context: 96_000, output: 12_000 },
+                cost: { input: 0.4, output: 1.2, cache_read: 0.08 },
                 headers: { ModelHeader: 'model' },
               },
             },
@@ -552,6 +628,7 @@ describe('LocalModelResolver BYOK routing and fallback', () => {
         api: 'openai-completions',
         baseUrl: 'https://custom.example/v1',
         contextWindow: 96_000,
+        cost: { input: 0.4, output: 1.2, cacheRead: 0.08, cacheWrite: 0 },
       },
       headers: {
         ProviderHeader: 'provider',

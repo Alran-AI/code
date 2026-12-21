@@ -12,7 +12,9 @@ import {
   type TuiStatusLineItem,
 } from './status-line-items.js';
 
-const WORKSPACE_GIT_REFRESH_INTERVAL_MS = 10_000;
+// The branch/status rail is advisory. Turn completion and workspace changes refresh
+// immediately; this interval only catches edits made outside the running TUI.
+const WORKSPACE_GIT_REFRESH_INTERVAL_MS = 30_000;
 
 export interface CreateTuiWorkspaceStatusLineOptions {
   runtime: TuiWorkspaceGitPort;
@@ -224,6 +226,7 @@ export class TuiWorkspaceStatusLine extends TuiStatusLine {
     try {
       const metadata = await this.runtime.getWorkspaceGitMetadata(this.shellState.workspace);
       if (this.disposed || refreshSequence !== this.refreshSequence) return;
+      if (sameWorkspaceGitMetadata(this.workspaceGit, metadata)) return;
       this.workspaceGit = metadata;
       this.pushState();
       this.requestRender();
@@ -231,4 +234,20 @@ export class TuiWorkspaceStatusLine extends TuiStatusLine {
       // Status context is optional; Runtime startup and the TUI stay available when Git is not.
     }
   }
+}
+
+function sameWorkspaceGitMetadata(
+  left: TuiWorkspaceGitMetadata | undefined,
+  right: TuiWorkspaceGitMetadata,
+): boolean {
+  return (
+    left !== undefined &&
+    left.isGitRepo === right.isGitRepo &&
+    left.branch === right.branch &&
+    left.detached === right.detached &&
+    left.isWorktree === right.isWorktree &&
+    left.reviewLink?.vendor === right.reviewLink?.vendor &&
+    left.reviewLink?.url === right.reviewLink?.url &&
+    left.reviewLink?.number === right.reviewLink?.number
+  );
 }

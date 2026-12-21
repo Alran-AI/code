@@ -48,7 +48,15 @@ const ASSISTANT_ANCHOR_MARKER = '●';
 const OSC133_ZONE_START = '\x1b]133;A\x07';
 const OSC133_ZONE_END = '\x1b]133;B\x07';
 const OSC133_ZONE_FINAL = '\x1b]133;C\x07';
-/** Width of the `└ ` / `├ ` connector rendered before every tool row. */
+/**
+ * Claude Code marks warnings, errors and notices with a `∷` so they are easy
+ * to tell apart from the assistant's replies. Here those arrive as the
+ * `warning`, `error`, and local-notice (`final-summary`) transcript cells;
+ * assistant, user and other cells stay unmarked.
+ */
+const NOTICE_MARK = '∷';
+
+/** Width of the two-space indent rendered before every tool row. */
 const TOOL_ROW_CONNECTOR_WIDTH = 2;
 /** Below this the command is too clipped to identify, so keep the row uniform instead. */
 const MIN_SHELL_COMMAND_WIDTH = 12;
@@ -265,7 +273,13 @@ export class TranscriptView implements Component {
         }
       }
       blockStart = lines.length;
-      if (next && rendered.length > 0 && !connectedToNext && !isPendingSteerUnit(next)) {
+      if (
+        next &&
+        rendered.length > 0 &&
+        !connectedToNext &&
+        !isGluedRenderUnit(unit, next) &&
+        !isPendingSteerUnit(next)
+      ) {
         lines.push(' ');
       }
     });
@@ -424,11 +438,13 @@ export class TranscriptView implements Component {
       }
       return assistant.lines;
     }
+    const groupKey =
+      unit.kind === 'execution-wave'
+        ? (unit.cells.find((cell) => cell.kind === 'tool')?.id ?? undefined)
+        : undefined;
     const content =
-      unit.kind === 'read-group'
-        ? renderReadGroup(unit.cells, width, connectedToNext, (cell) =>
-            this.resolveDisplayMode(cell),
-          )
+      unit.kind === 'execution-wave'
+        ? this.renderExecutionWave(unit.cells, width, connectedToNext, groupKey)
         : unit.kind === 'ptc-group'
           ? renderPtcGroup(
               unit.cell,
@@ -441,8 +457,9 @@ export class TranscriptView implements Component {
               unit.cell,
               width,
               connectedToNext,
-              (cell) => this.resolveDisplayMode(cell),
+              (cell) => this.resolveDisplayMode(cell, groupKey),
               this.workspaceDir,
+              this.mainMode() === 'detailed',
             );
     const rendered = content;
     this.unitCache.set(key, {
@@ -507,13 +524,75 @@ export class TranscriptView implements Component {
     return typeof this.cells === 'function' ? this.cells() : this.cells;
   }
 
-  private resolveDisplayMode(cell: TranscriptCell) {
-    return this.displayModes.resolveMainDisplayMode(cell);
+  private resolveDisplayMode(cell: TranscriptCell, groupKey?: string) {
+    return this.displayModes.resolveMainDisplayMode(cell, groupKey);
+  }
+
+  private mainMode(): TranscriptMainMode {
+    return this.displayModes.mainMode ?? 'compact';
+  }
+
+  /**
+   * Render a turn's execution wave — the consecutive Tool Calls with the
+   * Thinking cells woven between them — as one calm summary row. Each category
+   * of work ("Ran 5 commands", "Read 3 files", "Searched 2 searches · 2 failed")
+   * keeps its own count in first-appearance order. In the normal (compact)
+   * stream only the header is shown; the full member detail in original order
+   * is revealed in detailed mode or when this wave is expanded. The member
+   * cells are untouched — this only reads them.
+   */
+  private renderExecutionWave(
+    cells: readonly TranscriptCell[],
+    width: number,
+    connectedToNext: boolean,
+    groupKey: string | undefined,
+  ): string[] {
+    const tools = cells.filter((cell) => cell.kind === 'tool');
+    const header = buildWaveHeader(tools);
+    const lines: string[] = header ? renderToolRow(header, width) : [];
+    // Failed calls never fold into the summary: each gets its own red line.
+    for (const cell of tools) {
+      if (cell.status === 'failed') lines.push(renderFailedToolLine(cell, width));
+    }
+    const groupRail = '  ';
+    const expanded =
+      this.mainMode() === 'detailed' ||
+      (groupKey !== undefined && this.displayModes.isGroupExpanded?.(groupKey) === true);
+    if (!expanded) return lines;
+
+    tools.forEach((cell) => {
+      const displayMode = this.resolveDisplayMode(cell, groupKey);
+      if (displayMode === 'collapsed') return;
+      const detailRail = `${groupRail}  `;
+      const { summary, evidence } = renderToolSummary(cell, width, detailRail, displayMode);
+      lines.push(
+        truncateToWidth(
+          `    ${summary}`,
+          Math.max(0, width),
+          chalk.hex(colors.muted)('…'),
+        ),
+      );
+      pushToolDetailLines(lines, cell, width, groupRail, detailRail, displayMode, evidence);
+    });
+    return lines;
   }
 
   private presentationSignature(unit: TranscriptRenderUnit): string {
     const cells = renderUnitCells(unit);
-    return cells.map((cell) => this.resolveDisplayMode(cell)).join(':');
+    const groupKey =
+      unit.kind === 'execution-wave'
+        ? (unit.cells.find((cell) => cell.kind === 'tool')?.id ?? undefined)
+        : undefined;
+    // The main mode folds/unfolds long user prompts even though user cells
+    // resolve to the same per-cell display mode in both modes.
+    const userFoldDependsOnMainMode =
+      unit.kind === 'cell' && unit.cell.kind === 'user'
+        ? this.mainMode()
+        : undefined;
+    return [
+      userFoldDependsOnMainMode ?? '',
+      ...cells.map((cell) => this.resolveDisplayMode(cell, groupKey)),
+    ].join(':');
   }
 
   private resetFrameCacheMetrics(): void {
@@ -538,7 +617,13 @@ export class TranscriptView implements Component {
 
 type TranscriptRenderUnit =
   | { kind: 'cell'; cell: TranscriptCell }
-  | { kind: 'read-group'; cells: TranscriptCell[] }
+  /**
+   * A turn's execution wave: consecutive Tool Calls with the Thinking cells
+   * woven between them, collapsed into a single summary row. The member cells
+   * stay intact in the store; the wave is a pure projection over their
+   * positions.
+   */
+  | { kind: 'execution-wave'; cells: TranscriptCell[] }
   /** A `run_code` program with the child Tool Calls it made, wherever they sit in the turn. */
   | { kind: 'ptc-group'; cell: TranscriptCell; children: TranscriptCell[] };
 
@@ -551,7 +636,8 @@ function renderUnitCells(unit: TranscriptRenderUnit): readonly TranscriptCell[] 
 function renderUnitKey(unit: TranscriptRenderUnit): string {
   if (unit.kind === 'cell') return `cell:${unit.cell.id}`;
   if (unit.kind === 'ptc-group') return `ptc-group:${unit.cell.id}`;
-  return `read-group:${unit.cells[0]?.id ?? 'empty'}`;
+  const firstTool = unit.cells.find((cell) => cell.kind === 'tool')?.id;
+  return `execution-wave:${firstTool ?? 'empty'}`;
 }
 
 function renderUnitSignature(
@@ -591,12 +677,26 @@ function renderUnitSignature(
 }
 
 function isMutableCell(cell: TranscriptCell): boolean {
-  return cell.status === 'pending' || cell.status === 'running' || cell.status === 'blocked';
+  if (cell.status === 'pending' || cell.status === 'running') return true;
+  // 'blocked' means "waiting for the user", which only an inline decision can do.
+  // A blocked prompt or reply never changes again, and treating it as live would
+  // pin every later row behind the held-rows notice for the rest of the session.
+  if (cell.status !== 'blocked') return false;
+  return cell.kind === 'permission' || cell.kind === 'question';
+}
+
+/**
+ * A wave is the maximal run of same-turn Tool Calls with the Thinking cells
+ * woven between them: thinking is invisible filler that never breaks the wave,
+ * while prose, plans, and everything else do.
+ */
+function isWaveCell(cell: TranscriptCell): boolean {
+  return cell.kind === 'tool' || cell.kind === 'thinking';
 }
 
 function createRenderUnits(projectedCells: readonly TranscriptCell[]): TranscriptRenderUnit[] {
   const ptc = collectPtcGroups(projectedCells);
-  // PTC children render only under their program and never join a read group.
+  // PTC children render only under their program and never join a wave.
   const cells = ptc ? projectedCells.filter((cell) => !ptc.absorbed.has(cell.id)) : projectedCells;
   const units: TranscriptRenderUnit[] = [];
   let index = 0;
@@ -608,126 +708,150 @@ function createRenderUnits(projectedCells: readonly TranscriptCell[]): Transcrip
       index += 1;
       continue;
     }
-    if (!cell || !isReadToolCell(cell)) {
-      if (cell) units.push({ kind: 'cell', cell });
-      index += 1;
+    if (cell && isWaveCell(cell)) {
+      const wave = [cell];
+      let cursor = index + 1;
+      while (cursor < cells.length) {
+        const next = cells[cursor];
+        if (!next || !isWaveCell(next) || !isSameExecutionTurn(cell, next)) break;
+        wave.push(next);
+        cursor += 1;
+      }
+      // Two or more tools read as one summary row; a lone tool (or only
+      // thinking) keeps its individual presentation.
+      const toolCount = wave.filter((candidate) => candidate.kind === 'tool').length;
+      if (toolCount >= 2) units.push({ kind: 'execution-wave', cells: wave });
+      else for (const waveCell of wave) units.push({ kind: 'cell', cell: waveCell });
+      index = cursor;
       continue;
     }
-
-    const group = [cell];
-    let cursor = index + 1;
-    while (cursor < cells.length) {
-      const next = cells[cursor];
-      if (!next || !isReadToolCell(next) || !isSameExecutionTurn(cell, next)) break;
-      group.push(next);
-      cursor += 1;
-    }
-    if (group.length >= 2) units.push({ kind: 'read-group', cells: group });
-    else units.push({ kind: 'cell', cell });
-    index = cursor;
+    if (cell) units.push({ kind: 'cell', cell });
+    index += 1;
   }
   return units;
 }
 
-function renderReadGroup(
-  cells: readonly TranscriptCell[],
-  width: number,
-  connectedToNext: boolean,
-  resolveDisplayMode: (cell: TranscriptCell) => ReturnType<typeof resolveTranscriptCellDisplayMode>,
-): string[] {
-  const entries = groupedToolEntries(cells);
-  const running = entries.filter(
-    ({ cell }) => cell.status === 'pending' || cell.status === 'running',
-  ).length;
-  const failed = entries.filter(({ cell }) => cell.status === 'failed').length;
-  const marker =
-    running > 0
-      ? chalk.hex(colors.accent)('•')
-      : failed === entries.length
-        ? chalk.hex(colors.error)('×')
-        : failed > 0
-          ? chalk.hex(colors.warning)('!')
-          : chalk.hex(colors.success)('•');
-  const action = renderGroupAction(cells, running > 0);
-  const failure =
-    failed === entries.length
-      ? chalk.hex(colors.error)(' · failed')
-      : failed > 0
-        ? chalk.hex(colors.error)(` · ${failed} failed`)
-        : '';
-  const operationCount = new Set(
-    cells.map((cell) => JSON.stringify([normalizeToolName(cell.title), cell.content])),
-  ).size;
-  const groupLabel = groupNoun(cells);
-  const noun =
-    operationCount === 1
-      ? groupLabel === 'searches'
-        ? 'search'
-        : groupLabel.slice(0, -1)
-      : groupLabel;
-  const attempts =
-    cells.length > operationCount ? chalk.hex(colors.muted)(` · ${cells.length} calls`) : '';
-  const header = `${marker} ${chalk.bold.hex(colors.text)(`${action} ${operationCount} ${noun}`)}${failure}${attempts}`;
-  const lines = renderToolRow(connectedToNext ? '├' : '└', header, width);
-  const groupRail = connectedToNext ? '│ ' : '  ';
+type WavePartKey =
+  | 'shell'
+  | 'read'
+  | 'search'
+  | 'list'
+  | 'edit'
+  | 'write'
+  | 'task'
+  | 'mcp'
+  | 'web'
+  | 'other';
 
-  entries.forEach(({ cell, target }, index) => {
-    const displayMode = resolveDisplayMode(cell);
-    if (displayMode === 'collapsed') return;
+const WAVE_PART_PRESENTATION: Record<
+  WavePartKey,
+  {
+    readonly done: string;
+    readonly running: string;
+    readonly singular?: string;
+    readonly plural?: string;
+    /** Custom label for parts whose wording breaks the "Verb N noun" shape. */
+    readonly format?: (calls: number, running: boolean) => string;
+  }
+> = {
+  shell: { done: 'Ran', running: 'Running', singular: 'command', plural: 'commands' },
+  read: { done: 'Read', running: 'Reading', singular: 'file', plural: 'files' },
+  search: { done: 'Searched', running: 'Searching', singular: 'search', plural: 'searches' },
+  list: { done: 'Listed', running: 'Listing', singular: 'path', plural: 'paths' },
+  edit: { done: 'Edited', running: 'Editing', singular: 'file', plural: 'files' },
+  write: { done: 'Wrote', running: 'Writing', singular: 'file', plural: 'files' },
+  task: {
+    done: 'Started',
+    running: 'Starting',
+    singular: 'background task',
+    plural: 'background tasks',
+  },
+  mcp: { done: 'Called', running: 'Calling', singular: 'tool', plural: 'tools' },
+  web: {
+    done: 'Searched',
+    running: 'Searching',
+    format: (calls, running) =>
+      running ? 'Searching the Web' : calls === 1 ? 'Searched the Web' : `Searched the Web ${calls} times`,
+  },
+  other: { done: 'Ran', running: 'Running', singular: 'tool', plural: 'tools' },
+};
 
-    const isLast = index === entries.length - 1;
-    const tail =
-      cell.status === 'pending' || cell.status === 'running'
-        ? chalk.hex(colors.muted)(` · ${renderGroupedToolProgress(cell)}`)
-        : cell.status === 'failed'
-          ? chalk.hex(colors.error)(' · failed')
-          : '';
-    const prefix = chalk.hex(colors.dim)(`${groupRail}${isLast ? '└' : '├'} `);
-    lines.push(
-      truncateToWidth(
-        `${prefix}${chalk.hex(colors.text)(target)}${tail}`,
-        Math.max(0, width),
-        chalk.hex(colors.muted)('…'),
-      ),
-    );
-    if (cell.detail) {
-      const detailRail = `${groupRail}${isLast ? '  ' : '│ '}  `;
-      const evidence = presentTranscriptToolEvidence(
-        cell,
-        resolveTranscriptToolDefinition(cell.title),
-        {
-          width,
-          prefix: detailRail,
-          displayMode,
-        },
-      );
-      lines.push(
-        ...(evidence.handlesDetail
-          ? evidence.lines
-          : displayMode === 'expanded'
-            ? renderExecutionDetail(cell.detail, width, detailRail)
-            : renderExecutionDetailPreview(
-                cell.detail,
-                width,
-                detailRail,
-                previewLineLimit(cell),
-                undefined,
-                cell.status === 'succeeded' ? 'head' : 'tail',
-              )),
-      );
-    }
-  });
-  return lines;
+function wavePartCategory(cell: TranscriptCell): WavePartKey {
+  const title = cell.title?.trim().toLocaleLowerCase().replaceAll('-', '_');
+  if (title === 'bash' || title === 'run' || title === 'execute' || title === 'shell') return 'shell';
+  if (
+    title === 'edit' ||
+    title === 'edit_file' ||
+    title === 'apply_patch' ||
+    title === 'multiedit' ||
+    title === 'multi_edit'
+  ) {
+    return 'edit';
+  }
+  if (title === 'write' || title === 'write_file') return 'write';
+  if (title === 'task' || title === 'task_spawn' || title === 'delegate' || title === 'spawn_agent') {
+    return 'task';
+  }
+  if (title === 'web_search' || title === 'websearch' || title === 'web_research') return 'web';
+  if (title === 'mcp' || title?.startsWith('mcp_')) return 'mcp';
+  if (title === 'read' || title === 'read_file' || title === 'readfile') return 'read';
+  if (title === 'grep' || title === 'search') return 'search';
+  if (title === 'glob' || title === 'list' || title === 'list_files') return 'list';
+  return 'other';
 }
 
-function groupedToolEntries(
-  cells: readonly TranscriptCell[],
-): Array<{ readonly cell: TranscriptCell; readonly target: string }> {
-  return cells.map((cell) => {
-    const target = formatTuiToolSummary(cell.content) || 'file';
-    return { cell, target };
-  });
+/**
+ * Build the wave's single muted summary row: one part per category of work in
+ * first-appearance order ("Read 2 files · Ran 1 command"). Failed calls are
+ * excluded — they render their own red line and never fold into this summary.
+ */
+function buildWaveHeader(tools: readonly TranscriptCell[]): string {
+  const partsByCategory = new Map<WavePartKey, TranscriptCell[]>();
+  for (const cell of tools) {
+    if (cell.status === 'failed') continue;
+    const key = wavePartCategory(cell);
+    const part = partsByCategory.get(key);
+    if (part) part.push(cell);
+    else partsByCategory.set(key, [cell]);
+  }
+  return Array.from(partsByCategory.entries())
+    .map(([key, partCells]) => {
+      const presentation = WAVE_PART_PRESENTATION[key];
+      const running = partCells.filter(
+        (cell) => cell.status === 'pending' || cell.status === 'running',
+      );
+      const runningAny = running.length > 0;
+      const interrupted = partCells.filter((cell) => cell.status === 'cancelled').length;
+      const operations = new Set(
+        partCells.map((cell) => JSON.stringify([normalizeToolName(cell.title), cell.content])),
+      ).size;
+      const noun = operations === 1 ? presentation.singular : presentation.plural;
+      const label = presentation.format
+        ? presentation.format(partCells.length, runningAny)
+        : `${runningAny ? presentation.running : presentation.done} ${operations} ${noun}`;
+      let part = chalk.hex(colors.muted)(label);
+      // While the part is running, the settled calls are the progress the
+      // composer's "Running…" line cannot show: `Reading 2/3 files` instead
+      // of a row that stands still (the counts are per call, replacing the
+      // calls suffix so the row does not stutter).
+      if (runningAny && !presentation.format) {
+        const settled = partCells.filter((cell) => cell.status === 'succeeded').length;
+        const total = partCells.length;
+        if (settled > 0 && settled < total) {
+          part = chalk.hex(colors.muted)(
+            `${presentation.running} ${settled}/${total} ${total === 1 ? presentation.singular : presentation.plural}`,
+          );
+        }
+      }
+      if (interrupted > 0) part += chalk.hex(colors.muted)(` · ${interrupted} interrupted`);
+      if (!presentation.format && partCells.length > operations) {
+        part += chalk.hex(colors.muted)(` · ${partCells.length} calls`);
+      }
+      return part;
+    })
+    .join(chalk.hex(colors.muted)(' · '));
 }
+
 
 type PtcGroupMode = 'collapsed' | 'compact' | 'expanded';
 type PtcChildState = 'running' | 'succeeded' | 'failed' | 'interrupted';
@@ -829,20 +953,16 @@ function renderPtcGroup(
 ): string[] {
   const entries = children.map((cell) => ({ cell, state: resolvePtcChildState(cell, program) }));
   const input = readRunCodeInput(program.content);
-  const lines = renderToolRow(
-    connectedToNext ? '├' : '└',
-    renderPtcHeader(program, entries, input.description, width),
-    width,
-  );
+  const lines = renderToolRow(renderPtcHeader(program, entries, input.description, width), width);
   if (mode === 'collapsed') return lines;
 
-  const groupRail = connectedToNext ? '│ ' : '  ';
+  const groupRail = '  ';
   const blockRail = `${groupRail}  `;
   const running = isMutableCell(program);
 
   if (mode === 'expanded') {
     if (input.code?.trim()) {
-      const prefix = chalk.hex(colors.dim)(blockRail);
+      const prefix = blockRail;
       lines.push(
         ...highlightSyntaxLines(input.code.replace(/\n+$/u, ''), 'javascript').map((line) =>
           truncateToWidth(`${prefix}${line}`, Math.max(0, width), chalk.hex(colors.muted)('…')),
@@ -853,7 +973,7 @@ function renderPtcGroup(
     if (foldedCalls > 0) {
       lines.push(
         truncateToWidth(
-          `${chalk.hex(colors.dim)(`${groupRail}${entries.length > 0 ? '├' : '└'} `)}${chalk.hex(
+          `${blockRail}${chalk.hex(
             colors.muted,
           )(`… ${foldedCalls} earlier ${foldedCalls === 1 ? 'call' : 'calls'} folded`)}`,
           Math.max(0, width),
@@ -861,15 +981,10 @@ function renderPtcGroup(
         ),
       );
     }
-    entries.forEach(({ cell, state }, index) => {
-      const isLast = index === entries.length - 1;
-      lines.push(
-        renderPtcChildRow(cell, state, `${groupRail}${isLast ? '└' : '├'} `, width, false),
-      );
+    entries.forEach(({ cell, state }) => {
+      lines.push(renderPtcChildRow(cell, state, blockRail, width, false));
       if (state === 'failed' && cell.detail?.trim()) {
-        lines.push(
-          ...renderExecutionDetail(cell.detail, width, `${groupRail}${isLast ? '  ' : '│ '}  `),
-        );
+        lines.push(...renderExecutionDetail(cell.detail, width, blockRail));
       }
     });
     if (program.detail?.trim())
@@ -896,12 +1011,9 @@ function renderPtcGroup(
       problems.length - visible.length + (folded ? folded.failed + folded.interrupted : 0);
     if (more > 0) rows.push(chalk.hex(colors.muted)(`… ${more} more`));
   }
-  rows.forEach((row, index) => {
-    const connector = chalk.hex(colors.dim)(
-      `${groupRail}${index === rows.length - 1 ? '└' : '├'} `,
-    );
+  rows.forEach((row) => {
     lines.push(
-      truncateToWidth(`${connector}${row}`, Math.max(0, width), chalk.hex(colors.muted)('…')),
+      truncateToWidth(`${blockRail}${row}`, Math.max(0, width), chalk.hex(colors.muted)('…')),
     );
   });
   if (!running && program.detail?.trim()) {
@@ -933,32 +1045,15 @@ function renderPtcHeader(
   const interrupted =
     entries.filter(({ state }) => state === 'interrupted').length + (folded?.interrupted ?? 0);
   const definition = resolveTranscriptToolDefinition(program.title);
-  const { marker, action } = running
-    ? {
-        marker: chalk.hex(colors.accent)('•'),
-        action: chalk.bold.hex(colors.text)(definition?.runningAction ?? 'Running code'),
-      }
-    : program.status === 'failed'
-      ? {
-          marker: chalk.hex(colors.error)('×'),
-          action: chalk.bold.hex(colors.error)(
-            definition
-              ? resolveTranscriptToolFailedAction(definition, program.toolErrorCode)
-              : 'Code failed',
-          ),
-        }
-      : program.status === 'cancelled'
-        ? {
-            marker: chalk.hex(colors.muted)('⊘'),
-            action: chalk.bold.hex(colors.muted)('Code interrupted'),
-          }
-        : {
-            marker:
-              failed + interrupted > 0
-                ? chalk.hex(colors.warning)('!')
-                : chalk.hex(colors.success)('•'),
-            action: chalk.bold.hex(colors.text)(definition?.completedAction ?? 'Ran code'),
-          };
+  const action = running
+    ? definition?.runningAction ?? 'Running code'
+    : program.status === 'cancelled'
+      ? 'Code interrupted'
+      : program.status === 'failed'
+        ? definition
+          ? resolveTranscriptToolFailedAction(definition, program.toolErrorCode)
+          : 'Code failed'
+        : definition?.completedAction ?? 'Ran code';
   const meta = running
     ? ''
     : [
@@ -970,17 +1065,21 @@ function renderPtcHeader(
           : '',
       ].join('');
   const subject = description || formatTuiToolSummary(program.content);
-  if (!subject) return `${marker} ${action}${meta}`;
-  const head = `${marker} ${action}`;
+  // A failed program keeps its own red line, like any failed tool call.
+  const head =
+    program.status === 'failed'
+      ? chalk.hex(colors.error)(`✕ ${action}`)
+      : chalk.hex(colors.muted)(action);
+  if (!subject) return `${head}${meta}`;
   const available =
     width -
     TOOL_ROW_CONNECTOR_WIDTH -
-    visibleWidth(head) -
+    visibleWidth(action) -
     visibleWidth(meta) -
     visibleWidth(' · ');
   const fitted =
     available >= MIN_PTC_DESCRIPTION_WIDTH ? truncateToWidth(subject, available, '…') : subject;
-  return `${head}${chalk.hex(colors.muted)(' · ')}${chalk.hex(colors.text)(fitted)}${meta}`;
+  return `${head}${chalk.hex(colors.muted)(' · ')}${chalk.hex(colors.muted)(fitted)}${meta}`;
 }
 
 function renderPtcChildRow(
@@ -1010,18 +1109,18 @@ function renderPtcChildLabel(
   );
   const summary = formatTuiToolSummary(cell.content);
   if (state === 'interrupted') {
-    return chalk.hex(colors.muted)(`⊘ ${action}${summary ? ` ${summary}` : ''} · interrupted`);
+    return chalk.hex(colors.muted)(`${action}${summary ? ` ${summary}` : ''} · interrupted`);
   }
-  const icon =
-    state === 'running'
-      ? chalk.hex(colors.accent)('…')
-      : state === 'failed'
-        ? chalk.hex(colors.error)('×')
-        : chalk.hex(colors.success)('✓');
-  const error = state === 'failed' && inlineError ? firstVisibleLine(cell.detail) : '';
-  return `${icon} ${chalk.hex(colors.text)(action)}${
-    summary ? chalk.hex(colors.muted)(` ${summary}`) : ''
-  }${error ? chalk.hex(colors.error)(` · ${error}`) : ''}`;
+  if (state === 'failed') {
+    const error = inlineError ? firstVisibleLine(cell.detail) : '';
+    return chalk.hex(colors.error)(
+      `✕ ${action}${summary ? ` ${summary}` : ''}${error ? ` · ${error}` : ''}`,
+    );
+  }
+  const liveIndicator = state === 'running' ? `${chalk.hex(colors.accent)('…')} ` : '';
+  return `${liveIndicator}${chalk.hex(colors.muted)(action)}${
+    summary ? chalk.hex(colors.dim)(` ${summary}`) : ''
+  }`;
 }
 
 function readRunCodeInput(content: string): { description?: string; code?: string } {
@@ -1070,19 +1169,108 @@ function firstVisibleLine(value: string | undefined): string {
   );
 }
 
+/**
+ * One calm summary row's worth of a Tool Call: action and target in one
+ * muted format for every tool kind, plus the evidence that decides how the
+ * detail below the row is presented.
+ */
+function renderToolSummary(
+  cell: TranscriptCell,
+  width: number,
+  detailPrefix: string,
+  displayMode: ReturnType<typeof resolveTranscriptCellDisplayMode>,
+): {
+  summary: string;
+  evidence: ReturnType<typeof presentTranscriptToolEvidence>;
+} {
+  const definition = resolveTranscriptToolDefinition(cell.title);
+  const evidence = presentTranscriptToolEvidence(cell, definition, {
+    width,
+    prefix: detailPrefix,
+    displayMode,
+  });
+  const backgroundBash = isBackgroundBashTranscriptCell(cell);
+  const title = chalk.hex(colors.muted)(
+    backgroundBash
+      ? formatBackgroundBashAction(cell.status)
+      : formatToolAction(cell.title, cell.status, cell.content, cell.toolErrorCode),
+  );
+  const rawSummary = formatTuiToolSummary(cell.content);
+  const isShellTool = definition?.family === 'shell';
+  const toolSummary = isShellTool ? evidence.summary : rawSummary || evidence.summary;
+  const target = toolSummary
+    ? isShellTool
+      ? `  ${styleShellSummary(
+          toolSummary,
+          width,
+          visibleWidth(title),
+          backgroundBash ? 'background' : (evidence.summaryKind ?? 'command'),
+        )}`
+      : chalk.hex(colors.muted)(
+          definition?.summaryStyle === 'dot' ? ` · ${toolSummary}` : ` (${toolSummary})`,
+        )
+    : '';
+  return { summary: `${title}${target}`, evidence };
+}
+
+/**
+ * Render a Tool Call's detail blocks (structured preview, then its output or
+ * fallback detail) under its summary row, mirroring the single-cell layout.
+ */
+function pushToolDetailLines(
+  lines: string[],
+  cell: TranscriptCell,
+  width: number,
+  previewPrefix: string,
+  detailPrefix: string,
+  displayMode: ReturnType<typeof resolveTranscriptCellDisplayMode>,
+  evidence: ReturnType<typeof presentTranscriptToolEvidence>,
+): void {
+  if (displayMode === 'collapsed') return;
+  if (cell.structuredPreview) {
+    lines.push(
+      ...renderTuiStructuredPreview(cell.structuredPreview, width, {
+        prefix: previewPrefix,
+        maxBodyLines: displayMode === 'expanded' ? 30 : 8,
+      }),
+    );
+  }
+  if (evidence.lines.length > 0 && (!cell.structuredPreview || cell.status === 'failed')) {
+    lines.push(...evidence.lines);
+  } else if (
+    cell.detail &&
+    !evidence.handlesDetail &&
+    (!cell.structuredPreview || cell.status === 'failed')
+  ) {
+    lines.push(
+      ...(displayMode === 'expanded'
+        ? renderExecutionDetail(cell.detail, width, detailPrefix)
+        : renderExecutionDetailPreview(
+            cell.detail,
+            width,
+            detailPrefix,
+            previewLineLimit(cell),
+            undefined,
+            cell.status === 'succeeded' ? 'head' : 'tail',
+          )),
+    );
+  }
+}
+
 function renderCell(
   cell: TranscriptCell,
   width: number,
   connectedToNext: boolean,
   resolveDisplayMode: (cell: TranscriptCell) => ReturnType<typeof resolveTranscriptCellDisplayMode>,
   workspaceDir: string,
+  detailed = false,
 ): string[] {
   if (cell.kind === 'shell') return renderShellBlock(cell, width);
   if (cell.kind === 'user') {
     return wrapSemanticMessageZone(
       cell.userPresentation === 'pending-steer'
         ? renderPendingSteerMessage(cell, width)
-        : renderUserMessage(cell, width),
+        : renderUserMessage(cell, width, detailed),
     );
   }
 
@@ -1127,7 +1315,6 @@ function renderCell(
   if (cell.kind === 'compaction') {
     const running = cell.status === 'pending' || cell.status === 'running';
     const failed = cell.status === 'failed';
-    const marker = failed ? chalk.hex(colors.error)('×') : chalk.hex(colors.accent)('•');
     const label = chalk.bold.hex(failed ? colors.error : colors.muted)(
       cell.title ??
         (running
@@ -1146,7 +1333,7 @@ function renderCell(
             )} tokens`,
           )
         : '';
-    return renderToolRow(connectedToNext ? '├' : '└', `${marker} ${label}${tokenDelta}`, width);
+    return renderToolRow(`${label}${tokenDelta}`, width);
   }
 
   if (cell.kind === 'turn-duration') {
@@ -1155,42 +1342,15 @@ function renderCell(
       ? ` · ⚡ ${cell.outputTokensPerSecondEstimated === true ? '~' : ''}${formatTokensPerSecond(cell.outputTokensPerSecond)} tok/s`
       : '';
     const summary = chalk.hex(colors.muted)(
-      `  └ ${label} ${formatTuiDuration((cell.durationMs ?? 0) / 1_000)}${outputRate}`,
+      `  ${label} ${formatTuiDuration((cell.durationMs ?? 0) / 1_000)}${outputRate}`,
     );
     return [truncateToWidth(summary, Math.max(0, width), chalk.hex(colors.muted)('…'))];
   }
 
   if (cell.kind === 'thinking') {
-    const running = cell.status === 'pending' || cell.status === 'running';
-    const failed = cell.status === 'failed';
-    const marker = failed ? chalk.hex(colors.error)('×') : chalk.hex(colors.accent)('•');
-    const label = running
-      ? chalk.bold.hex(colors.muted)('Thinking…')
-      : chalk.bold.hex(failed ? colors.error : colors.muted)(formatThinkingSummary(cell));
-    const lines = renderToolRow(connectedToNext ? '├' : '└', `${marker} ${label}`, width);
-    const displayMode = resolveDisplayMode(cell);
-    if (displayMode === 'collapsed') return lines;
-    const edge = running || failed ? 'tail' : 'head';
-    const detail =
-      displayMode === 'preview' ? boundThinkingPreview(cell.content, edge) : cell.content;
-    const sourceTruncated = detail.length < cell.content.length;
-    if (detail.trim() || sourceTruncated) {
-      const prefix = connectedToNext ? '│   ' : '    ';
-      lines.push(
-        ...(displayMode === 'expanded'
-          ? renderExecutionDetail(detail, width, prefix)
-          : renderExecutionDetailPreview(
-              detail,
-              width,
-              prefix,
-              3,
-              undefined,
-              edge,
-              sourceTruncated,
-            )),
-      );
-    }
-    return lines;
+    // Internal reasoning is never surfaced in the transcript; while the model
+    // thinks, the activity line below the composer reports "Thinking".
+    return [];
   }
 
   if (cell.kind === 'todo') {
@@ -1198,78 +1358,38 @@ function renderCell(
   }
 
   if (cell.kind === 'tool') {
-    const definition = resolveTranscriptToolDefinition(cell.title);
-    const marker =
-      cell.status === 'failed'
-        ? chalk.hex(colors.error)('×')
-        : chalk.hex(cell.status === 'succeeded' ? colors.success : colors.accent)(
-            cell.status === 'succeeded' && definition?.succeededMarker === 'check' ? '✓' : '•',
-          );
     const displayMode = resolveDisplayMode(cell);
-    const detailPrefix = connectedToNext ? '│   ' : '    ';
-    const evidence = presentTranscriptToolEvidence(cell, definition, {
+    const detailPrefix = '    ';
+    if (cell.status === 'failed') {
+      // Compact stream: one red line with the cause. The full detail stays in
+      // the detail view (detailed mode or an expanded cell).
+      const lines = [renderFailedToolLine(cell, width)];
+      if (displayMode === 'expanded') {
+        if (cell.structuredPreview) {
+          lines.push(
+            ...renderTuiStructuredPreview(cell.structuredPreview, width, {
+              prefix: '  ',
+              maxBodyLines: 30,
+            }),
+          );
+        }
+        if (cell.detail?.trim()) {
+          lines.push(...renderExecutionDetail(cell.detail, width, detailPrefix));
+        }
+      }
+      return lines;
+    }
+    const { summary, evidence } = renderToolSummary(cell, width, detailPrefix, displayMode);
+    const lines = renderToolRow(summary, width);
+    pushToolDetailLines(
+      lines,
+      cell,
       width,
-      prefix: detailPrefix,
+      '  ',
+      detailPrefix,
       displayMode,
-    });
-    const backgroundBash = isBackgroundBashTranscriptCell(cell);
-    const title = styleToolAction(
-      backgroundBash
-        ? formatBackgroundBashAction(cell.status)
-        : formatToolAction(cell.title, cell.status, cell.content, cell.toolErrorCode),
-      definition?.accentLabel,
-      cell.status,
+      evidence,
     );
-    const rawSummary = formatTuiToolSummary(cell.content);
-    const isShellTool = definition?.family === 'shell';
-    const toolSummary = isShellTool ? evidence.summary : rawSummary || evidence.summary;
-    const target = toolSummary
-      ? isShellTool
-        ? `  ${styleShellSummary(
-            toolSummary,
-            width,
-            visibleWidth(`${marker} ${title}`),
-            backgroundBash ? 'background' : (evidence.summaryKind ?? 'command'),
-          )}`
-        : chalk.hex(colors.muted)(
-            definition?.summaryStyle === 'dot' ? ` · ${toolSummary}` : ` (${toolSummary})`,
-          )
-      : '';
-    const summary = `${marker} ${title}${target}`;
-    const lines = renderToolRow(connectedToNext ? '├' : '└', summary, width);
-    if (displayMode !== 'collapsed' && cell.structuredPreview) {
-      lines.push(
-        ...renderTuiStructuredPreview(cell.structuredPreview, width, {
-          prefix: connectedToNext ? '│ ' : '  ',
-          maxBodyLines: displayMode === 'expanded' ? 30 : 3,
-        }),
-      );
-    }
-    if (
-      displayMode !== 'collapsed' &&
-      evidence.lines.length > 0 &&
-      (!cell.structuredPreview || cell.status === 'failed')
-    ) {
-      lines.push(...evidence.lines);
-    } else if (
-      displayMode !== 'collapsed' &&
-      cell.detail &&
-      !evidence.handlesDetail &&
-      (!cell.structuredPreview || cell.status === 'failed')
-    ) {
-      lines.push(
-        ...(displayMode === 'expanded'
-          ? renderExecutionDetail(cell.detail, width, detailPrefix)
-          : renderExecutionDetailPreview(
-              cell.detail,
-              width,
-              detailPrefix,
-              previewLineLimit(cell),
-              undefined,
-              cell.status === 'succeeded' ? 'head' : 'tail',
-            )),
-      );
-    }
     return lines;
   }
 
@@ -1295,22 +1415,70 @@ function renderCell(
   }
 
   if (cell.kind === 'error') {
-    return [...new Text(chalk.hex(colors.error)(`× Error  ${cell.content}`), 2, 0).render(width)];
+    const body = stripNoticeMark(sanitizeTerminalText(cell.content));
+    return [...new Text(chalk.hex(colors.error)(`${NOTICE_MARK} × Error  ${body}`), 2, 0).render(width)];
   }
 
   if (cell.kind === 'warning') {
-    const title = sanitizeTerminalText(cell.title ?? 'Warning');
-    const content = sanitizeTerminalText(cell.content);
-    return [...new Text(chalk.hex(colors.warning)(`! ${title}  ${content}`), 2, 0).render(width)];
+    const title = stripNoticeMark(sanitizeTerminalText(cell.title ?? 'Warning'));
+    const body = stripNoticeMark(sanitizeTerminalText(cell.content));
+    return [...new Text(chalk.hex(colors.warning)(`${NOTICE_MARK} ! ${title}  ${body}`), 2, 0).render(width)];
+  }
+
+  if (cell.kind === 'final-summary') {
+    // Local notices (append's default kind) carry the mark too. Empty
+    // notices render nothing; marked ones keep a single ∷ (idempotent —
+    // a refresh across a re-render never stacks the mark).
+    if (!cell.content.trim()) return [...new Text(cell.content, 2, 0).render(width)];
+    const painted = chalk.hex(colors.success)(`${stripNoticeMark(sanitizeTerminalText(cell.content))}`);
+    return prefixNoticeLines([...new Text(painted, 2, 0).render(width)]);
   }
 
   return [...new Text(cell.content, 2, 0).render(width)];
 }
 
+/**
+ * Prepends `∷ ` to the first rendered line (the first line carrying visible
+ * text, since a leading blank row is not a notice line). Lines that already
+ * start with the mark are left untouched, so re-rendering never stacks it.
+ */
+function prefixNoticeLines(lines: readonly string[]): string[] {
+  const firstTextIndex = lines.findIndex((line) => stripAnsi(line).trim() !== '');
+  if (firstTextIndex === -1) return [...lines];
+  const first = lines[firstTextIndex] ?? '';
+  if (stripAnsi(first).trimStart().startsWith(NOTICE_MARK)) return [...lines];
+  return lines.map((line, index) => {
+    if (index !== firstTextIndex) return line;
+    const indent = line.match(/^\s*/u)?.[0] ?? '';
+    const rest = line.slice(indent.length);
+    return rest.startsWith(NOTICE_MARK) ? line : `${indent}${NOTICE_MARK} ${rest}`;
+  });
+}
+
+/**
+ * Removes one leading `∷` mark (plus following spaces) from the start of the
+ * value, so the render choke point can re-add exactly one mark and
+ * already-marked content never double-prefixes.
+ */
+function stripNoticeMark(value: string): string {
+  return value.replace(/^[ \t]*∷[ \t]*/u, '');
+}
+
 function anchorAssistantLines(lines: readonly string[], width: number): string[] {
   if (lines.length === 0 || width <= 0) return [];
+  // Model messages often start with a blank line; anchoring it would leave an
+  // empty bullet row above the text, so the marker goes on the first visible line.
+  // Trailing blank lines are dropped too: model text routinely ends with
+  // "\n\n", and a dangling blank row would visually separate the message from
+  // the execution steps glued underneath it.
+  let start = 0;
+  while (start < lines.length && (lines[start] ?? '').trim() === '') start += 1;
+  let end = lines.length;
+  while (end > start && (lines[end - 1] ?? '').trim() === '') end -= 1;
+  if (start >= end) return []; // nothing visible (e.g. pure "\n\n" while streaming)
+  const anchored = lines.slice(start, end);
   const marker = chalk.hex(colors.text)(ASSISTANT_ANCHOR_MARKER);
-  return lines.map((line, index) => {
+  return anchored.map((line, index) => {
     const prefix =
       index === 0
         ? width === 1
@@ -1338,24 +1506,24 @@ function renderDelegatedAgent(
   width: number,
   connectedToNext: boolean,
 ): string[] {
+  // The state word carries the status (never color alone); color marks live
+  // work (accent), success (muted green), and failure (red).
   const presentation =
     cell.status === 'running' || cell.status === 'pending'
-      ? { marker: chalk.hex(colors.accent)('●'), label: 'Running' }
+      ? chalk.hex(colors.accent)('Running')
       : cell.status === 'succeeded'
-        ? { marker: chalk.hex(colors.success)('✓'), label: 'Done' }
+        ? chalk.hex(colors.success)('Done')
         : cell.status === 'cancelled'
-          ? { marker: chalk.hex(colors.muted)('■'), label: 'Stopped' }
-          : { marker: chalk.hex(colors.error)('×'), label: 'Failed' };
+          ? chalk.hex(colors.muted)('Stopped')
+          : chalk.hex(colors.error)('Failed');
   const agent = sanitizeDelegationLabel(cell.title, 'sub-agent');
   const task = sanitizeDelegationLabel(cell.content, 'Delegated task');
-  const summary = `${presentation.marker} ${chalk.bold.hex(colors.text)(agent)} ${chalk.hex(
+  const summary = `${chalk.hex(colors.text)(agent)} ${presentation}${task ? chalk.hex(
     colors.muted,
-  )(presentation.label)}${task ? chalk.hex(colors.muted)(` · ${task}`) : ''}`;
-  const lines = renderToolRow(connectedToNext ? '├' : '└', summary, width);
+  )(` · ${task}`) : ''}`;
+  const lines = renderToolRow(summary, width);
   if ((cell.status === 'failed' || cell.status === 'cancelled') && cell.detail?.trim()) {
-    lines.push(
-      ...renderExecutionDetailPreview(cell.detail, width, connectedToNext ? '│   ' : '    ', 2),
-    );
+    lines.push(...renderExecutionDetailPreview(cell.detail, width, '    ', 2));
   }
   return lines;
 }
@@ -1365,15 +1533,35 @@ function sanitizeDelegationLabel(value: string | undefined, fallback: string): s
   return sanitized || fallback;
 }
 
+/** Prompts longer than this many lines fold to a single marker row. */
+const USER_PROMPT_FOLD_LINES = 12;
+
 /**
  * Render the user's own prompt as literal text inside the user band.
  * See `wrapLiteralUserText` for why prompts never go through Markdown.
+ * Very long pasted prompts fold to one muted row; the full text stays in
+ * the detail view and the model always receives the untruncated input.
  */
-function renderUserIntent(content: string, width: number): string[] {
+function renderUserIntent(
+  content: string,
+  width: number,
+  detailed: boolean,
+): string[] {
   const normalizedWidth = Math.max(0, Math.floor(width));
   if (normalizedWidth === 0) return [];
   const verticalPadding = renderUserBandLine('', normalizedWidth);
   const bodyWidth = Math.max(1, normalizedWidth - 4);
+  const lineCount = content.split('\n').filter((line) => line.trim() !== '').length;
+  if (!detailed && lineCount > USER_PROMPT_FOLD_LINES) {
+    return [
+      verticalPadding,
+      renderUserBandLine(
+        ` ${chalk.hex(colors.signal)('▸')} ${chalk.hex(colors.muted)(`Pasted prompt · ${lineCount} lines`)}`,
+        normalizedWidth,
+      ),
+      verticalPadding,
+    ];
+  }
   const body = wrapLiteralUserText(content, bodyWidth);
   if (body.length === 0) {
     return [
@@ -1394,9 +1582,9 @@ function renderUserIntent(content: string, width: number): string[] {
   ];
 }
 
-function renderUserMessage(cell: TranscriptCell, width: number): string[] {
+function renderUserMessage(cell: TranscriptCell, width: number, detailed: boolean): string[] {
   const attachments = renderUserAttachments(cell, width);
-  const body = cell.content.trim() ? renderUserIntent(cell.content, width) : [];
+  const body = cell.content.trim() ? renderUserIntent(cell.content, width, detailed) : [];
   const rows =
     attachments.length > 0 && body.length > 0
       ? [...attachments, ' ', ...body]
@@ -1511,9 +1699,56 @@ function renderUserBandLine(content: string, width: number): string {
   return chalk.bgHex(colors.userMessageBg)(padded);
 }
 
-function renderToolRow(connector: '├' | '└', content: string, width: number): string[] {
-  const prefix = chalk.hex(colors.dim)(`${connector} `);
-  return [truncateToWidth(`${prefix}${content}`, Math.max(0, width), chalk.hex(colors.muted)('…'))];
+/**
+ * A calm tool-summary row: two-space indent, no bullet, no tree glyphs.
+ * The row sits directly under the step it belongs to.
+ */
+function renderToolRow(content: string, width: number): string[] {
+  return [truncateToWidth(`  ${content}`, Math.max(0, width), chalk.hex(colors.muted)('…'))];
+}
+
+/**
+ * A failed tool call never folds into a summary: one red line with the
+ * command (or action plus target) and the first line of the cause.
+ */
+function renderFailedToolLine(cell: TranscriptCell, width: number): string {
+  const normalized = normalizeToolName(cell.title);
+  const target = formatTuiToolSummary(cell.content);
+  const definition = resolveTranscriptToolDefinition(normalized);
+  const isShell =
+    definition?.family === 'shell' || normalized === 'bash' || normalized === 'run';
+  const action = formatToolAction(cell.title, 'failed', cell.content, cell.toolErrorCode);
+  const label = isShell
+    ? (target || action)
+    : target
+      ? `${action}${definition?.summaryStyle === 'dot' ? ` · ${target}` : ` (${target})`}`
+      : action;
+  const cause =
+    failedCauseLine(cell.detail) ??
+    (cell.toolErrorCode ? String(cell.toolErrorCode) : undefined) ??
+    '';
+  const content = chalk.hex(colors.error)(`✕ ${label}${cause ? ` · ${cause}` : ''}`);
+  return truncateToWidth(`  ${content}`, Math.max(0, width), chalk.hex(colors.error)('…'));
+}
+
+const ERRORISH_LINE_PATTERN =
+  /error|fail|exception|denied|enoent|cannot|refused|panic|traceback|unhandled|no such file|usage:|abort|not iterable/iu;
+
+/**
+ * The most informative line of a failed tool's output: the last line that
+ * looks like an error message, falling back to the last visible line. Error
+ * output conventionally ends with the message that matters.
+ */
+function failedCauseLine(detail?: string): string {
+  const lines = (detail ?? '')
+    .split('\n')
+    .map((line) => line.trim())
+    .filter((line) => line !== '');
+  if (lines.length === 0) return '';
+  for (let index = lines.length - 1; index >= 0; index -= 1) {
+    if (ERRORISH_LINE_PATTERN.test(lines[index] ?? '')) return lines[index] ?? '';
+  }
+  return lines[lines.length - 1] ?? '';
 }
 
 /**
@@ -1554,19 +1789,7 @@ function shellOutputSummaryIndex(summary: string): number {
   return / · (?:\d+ output lines?|no output)$/u.exec(summary)?.index ?? -1;
 }
 
-// Bound work before ANSI styling, wrapping and width measurement. The cell retains
-// the full text for expanded details and the Transcript inspector.
-const THINKING_PREVIEW_MAX_CHARS = 2_000;
-
-function boundThinkingPreview(detail: string, edge: 'head' | 'tail'): string {
-  if (detail.length <= THINKING_PREVIEW_MAX_CHARS) return detail;
-  // Do not leave half of a UTF-16 surrogate pair at the cut boundary.
-  return edge === 'head'
-    ? detail.slice(0, THINKING_PREVIEW_MAX_CHARS).replace(/[\uD800-\uDBFF]$/u, '')
-    : detail.slice(-THINKING_PREVIEW_MAX_CHARS).replace(/^[\uDC00-\uDFFF]/u, '');
-}
-
-function renderExecutionDetail(detail: string, width: number, rawPrefix = '  │ '): string[] {
+function renderExecutionDetail(detail: string, width: number, rawPrefix = '    '): string[] {
   const prefix = chalk.hex(colors.dim)(rawPrefix);
   const contentWidth = Math.max(1, width - visibleLength(rawPrefix));
   return new Text(chalk.hex(colors.muted)(sanitizeTerminalText(detail)), 0, 0)
@@ -1612,8 +1835,8 @@ function renderTodoCell(cell: TranscriptCell, width: number, connectedToNext: bo
   const marker = chalk.hex(active || pending ? colors.accent : colors.success)('•');
   const cancelledLabel = cancelled > 0 ? chalk.hex(colors.muted)(` · ${cancelled} cancelled`) : '';
   const header = `${marker} ${chalk.bold.hex(colors.text)(`Todo list ${completed}/${items.length}`)}${cancelledLabel}`;
-  const lines = renderToolRow(connectedToNext ? '├' : '└', header, width);
-  const rail = connectedToNext ? '│   ' : '    ';
+  const lines = renderToolRow(header, width);
+  const rail = '    ';
 
   for (const item of items) {
     const presentation = todoItemPresentation(item.status);
@@ -1671,18 +1894,22 @@ function visibleLength(value: string): number {
   return Array.from(value).length;
 }
 
+/**
+ * A permission decision is a system notice, not an event: one muted line
+ * (red when denied), no marker glyph.
+ */
 function renderPermissionReceipt(cell: TranscriptCell, width: number): string[] {
   if (cell.status !== 'resolved') return [];
   const denied = cell.detail?.startsWith('Denied') ?? false;
-  const color = denied ? colors.error : resolveTuiDecisionColor('permission', true);
-  const marker = denied ? '×' : '✓';
+  const color = denied ? colors.error : colors.muted;
   const title = cell.detail ?? `Resolved: ${cell.title ?? 'tool action'}`;
-  const heading = truncateToWidth(
-    `${chalk.bold.hex(color)(marker)} ${chalk.bold.hex(colors.text)(title)}`,
-    Math.max(0, width),
-    '',
-  );
-  return [heading];
+  return [
+    truncateToWidth(
+      chalk.hex(color)(`  ${title}`),
+      Math.max(0, width),
+      chalk.hex(colors.muted)('…'),
+    ),
+  ];
 }
 
 function renderQuestionReceipt(cell: TranscriptCell, width: number): string[] {
@@ -1697,10 +1924,8 @@ function renderQuestionReceipt(cell: TranscriptCell, width: number): string[] {
   // native scrollback owns reading it; the decision panel below stays compact.
   if (cell.contentFormat === 'markdown') {
     const resolved = cell.status === 'resolved';
-    const marker = resolved ? '✓' : '◆';
-    const color = resolved ? colors.success : colors.signal;
     const heading = truncateToWidth(
-      `${chalk.bold.hex(color)(marker)} ${chalk.bold.hex(colors.text)(cell.title ?? 'Plan Review')}`,
+      `${chalk.bold.hex(colors.text)(cell.title ?? 'Plan Review')}`,
       Math.max(0, width),
       '',
     );
@@ -1714,12 +1939,12 @@ function renderQuestionReceipt(cell: TranscriptCell, width: number): string[] {
 
   const presentation =
     cell.status === 'resolved'
-      ? { marker: '✓', title: cell.title ?? 'Answers sent', color: colors.success }
+      ? { title: cell.title ?? 'Answers sent', color: colors.muted }
       : cell.status === 'pending'
-        ? { marker: '●', title: 'Sending answers…', color: colors.accent }
-        : { marker: '◆', title: 'Answers so far', color: colors.signal };
+        ? { title: 'Sending answers…', color: colors.accent }
+        : { title: 'Answers so far', color: colors.muted };
   const heading = truncateToWidth(
-    `${chalk.bold.hex(presentation.color)(presentation.marker)} ${chalk.bold.hex(colors.text)(presentation.title)}`,
+    chalk.hex(presentation.color)(`  ${presentation.title}`),
     Math.max(0, width),
     '',
   );
@@ -1747,70 +1972,16 @@ function isExecutionCell(cell: TranscriptCell): boolean {
   return cell.kind === 'thinking' || cell.kind === 'todo' || cell.kind === 'tool';
 }
 
-function isReadToolCell(cell: TranscriptCell): boolean {
-  if (cell.kind !== 'tool') return false;
-  const title = cell.title?.trim().toLocaleLowerCase().replaceAll('-', '_');
-  return (
-    title === 'read' ||
-    title === 'read_file' ||
-    title === 'readfile' ||
-    title === 'grep' ||
-    title === 'search' ||
-    title === 'glob' ||
-    title === 'list' ||
-    title === 'list_files'
-  );
-}
-
-function groupNoun(cells: readonly TranscriptCell[]): string {
-  const titles = new Set(
-    cells
-      .map((cell) => cell.title?.trim().toLocaleLowerCase().replaceAll('-', '_'))
-      .filter((title): title is string => Boolean(title)),
-  );
-  if (readGroupCategories(titles).size > 1) return 'operations';
-  if (titles.has('grep') || titles.has('search')) return 'searches';
-  if (titles.has('glob') || titles.has('list') || titles.has('list_files')) return 'paths';
-  return 'files';
-}
-
-function renderGroupAction(cells: readonly TranscriptCell[], running: boolean): string {
-  const titles = new Set(
-    cells
-      .map((cell) => cell.title?.trim().toLocaleLowerCase().replaceAll('-', '_'))
-      .filter((title): title is string => Boolean(title)),
-  );
-  if (readGroupCategories(titles).size > 1) return running ? 'Exploring' : 'Explored';
-  if (titles.has('grep') || titles.has('search')) return running ? 'Searching' : 'Searched';
-  if (titles.has('glob') || titles.has('list') || titles.has('list_files')) {
-    return running ? 'Listing' : 'Listed';
-  }
-  return running ? 'Reading' : 'Read';
-}
-
-function readGroupCategories(titles: ReadonlySet<string>): Set<'read' | 'search' | 'list'> {
-  const categories = new Set<'read' | 'search' | 'list'>();
-  titles.forEach((title) => {
-    if (title === 'grep' || title === 'search') categories.add('search');
-    else if (title === 'glob' || title === 'list' || title === 'list_files') {
-      categories.add('list');
-    } else {
-      categories.add('read');
-    }
-  });
-  return categories;
-}
-
-function renderGroupedToolProgress(cell: TranscriptCell): string {
-  const title = cell.title?.trim().toLocaleLowerCase().replaceAll('-', '_');
-  if (title === 'grep' || title === 'search') return 'searching';
-  if (title === 'glob' || title === 'list' || title === 'list_files') return 'listing';
-  return 'reading';
-}
-
 function isSameExecutionTurn(left: TranscriptCell, right: TranscriptCell): boolean {
   if (left.turnId && right.turnId) return left.turnId === right.turnId;
   return !left.turnId && !right.turnId;
+}
+
+/** The first and last Tool Cells decide how a wave connects to its neighbors. */
+function waveToolCell(unit: TranscriptRenderUnit, position: 'first' | 'last'): TranscriptCell | undefined {
+  if (unit.kind !== 'execution-wave') return undefined;
+  const tools = unit.cells.filter((cell) => cell.kind === 'tool');
+  return position === 'first' ? tools[0] : tools[tools.length - 1];
 }
 
 function isConnectedRenderUnit(
@@ -1818,9 +1989,42 @@ function isConnectedRenderUnit(
   next: TranscriptRenderUnit | undefined,
 ): boolean {
   if (!next) return false;
-  const last = unit.kind === 'read-group' ? unit.cells[unit.cells.length - 1] : unit.cell;
-  const first = next.kind === 'read-group' ? next.cells[0] : next.cell;
+  const last =
+    unit.kind === 'execution-wave' ? waveToolCell(unit, 'last') : unit.cell;
+  const first =
+    next.kind === 'execution-wave' ? waveToolCell(next, 'first') : next.cell;
   return Boolean(last && first && isConnectedExecution(last, first));
+}
+
+function firstUnitCell(unit: TranscriptRenderUnit): TranscriptCell | undefined {
+  if (unit.kind === 'execution-wave') return waveToolCell(unit, 'first');
+  return unit.cell;
+}
+
+/**
+ * Units that belong to the block above them render without their own gap, so a
+ * turn reads as one calm block: the execution steps an assistant message (or a
+ * plan preamble) introduced hang directly under it, and the first reply sits
+ * under the submitted prompt, whose block already carries bottom padding.
+ */
+function isGluedRenderUnit(unit: TranscriptRenderUnit, next: TranscriptRenderUnit): boolean {
+  if (unit.kind !== 'cell') return false;
+  const anchor = unit.cell;
+  const first = firstUnitCell(next);
+  if (!first) return false;
+  // A preamble sits under the message it introduces and directly above the
+  // execution steps it announces, so both hang without their own gap.
+  if (anchor.kind === 'assistant-preamble') {
+    return (first.kind === 'assistant' || isExecutionCell(first)) && isSameExecutionTurn(anchor, first);
+  }
+  // A submitted prompt already renders its own bottom padding; the reply hangs under it.
+  if (anchor.kind === 'user') {
+    if (first.kind === 'assistant') return true;
+    // When a turn opens with execution instead of a preamble, the steps hang
+    // under the prompt the same way the first reply does.
+    return isExecutionCell(first) && isSameExecutionTurn(anchor, first);
+  }
+  return anchor.kind === 'assistant' && isExecutionCell(first) && isSameExecutionTurn(anchor, first);
 }
 
 function isPendingSteerUnit(unit: TranscriptRenderUnit): boolean {
@@ -1893,15 +2097,6 @@ function styleToolAction(
   const before = action.slice(0, accentStart);
   const after = action.slice(accentStart + accentLabel.length);
   return `${chalk.bold.hex(colors.text)(before)}${chalk.bold.hex(colors.signal)(accentLabel)}${chalk.bold.hex(colors.text)(after)}`;
-}
-
-function formatThinkingSummary(cell: TranscriptCell): string {
-  const durationMs =
-    cell.durationMs ?? Math.max(0, Math.floor(cell.updatedAtMs - cell.createdAtMs));
-  const duration = durationMs > 0 ? ` for ${formatDuration(durationMs)}` : '';
-  if (cell.status === 'cancelled') return `Thought${duration} before interruption`;
-  if (cell.status === 'failed') return `Thought${duration} before failure`;
-  return `Thought${duration}`;
 }
 
 function formatDuration(durationMs: number): string {

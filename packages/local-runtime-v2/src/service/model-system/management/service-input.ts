@@ -157,7 +157,31 @@ function modelMetadataFields(model: UserModelInputView): Partial<LocalModelConfi
   if (model.temperature !== undefined) fields.temperature = model.temperature;
   if (model.modalities) fields.modalities = model.modalities as LocalModelConfig['modalities'];
   if (limit) fields.limit = limit;
+  const cost = normalizeModelCost(model.cost);
+  if (cost) fields.cost = cost;
   return fields;
+}
+
+function normalizeModelCost(
+  cost: UserModelInputView['cost'],
+): LocalModelConfig['cost'] | undefined {
+  if (!cost) return undefined;
+  const validate = (name: string, value: unknown): number => {
+    if (typeof value !== 'number' || !Number.isFinite(value) || value < 0) {
+      throw new LocalModelProviderError(
+        400,
+        'Model cost ' + name + ' must be a finite non-negative USD/MTok value',
+        'VALIDATION_ERROR',
+      );
+    }
+    return value;
+  };
+  return {
+    input: validate('input', cost.input),
+    output: validate('output', cost.output),
+    ...(cost.cache_read !== undefined ? { cache_read: validate('cache_read', cost.cache_read) } : {}),
+    ...(cost.cache_write !== undefined ? { cache_write: validate('cache_write', cost.cache_write) } : {}),
+  };
 }
 
 function modelReasoningFields(

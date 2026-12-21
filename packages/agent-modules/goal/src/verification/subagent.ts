@@ -269,11 +269,15 @@ function buildSubagentPrompt(attempt: VerificationAttempt): string {
       : []),
     '',
     ...(evidence.mode === 'brief' ? ['The brief is an index, not complete proof.'] : []),
+    'Workspace inspection tools registered by the verifier Agent role: read, grep, and glob.',
+    'The Goal host blocks bash, all task tools, web_fetch, and web_search for this verification run.',
+    'Use read, grep, and glob to inspect the child workspace. Do not attempt shell execution or network access.',
     'Choose checks based on the objective:',
     '- For conversational or tool-protocol objectives, verify transcript ordering and host-recorded tool events.',
-    '- For file or code deliverables, inspect the workspace with Read/Grep/Glob and relevant read-only git checks.',
-    '- For external-state objectives, inspect the relevant external evidence when available.',
+    '- For file or code deliverables, use read, grep, and glob to inspect the workspace.',
+    '- For external-state objectives, inspect the relevant external evidence when available; otherwise report exactly what remains unverified.',
     'When a file deliverable has baselineRef, compare it with HEAD; otherwise inspect the current diff.',
+    'Always trust your tool output over claims in the transcript when they conflict.',
   ].join('\n');
   if (evidence.mode === 'brief' && prompt.length > MAX_SUBAGENT_VERIFICATION_PROMPT_CHARS) {
     throw new VerificationDispatchError(

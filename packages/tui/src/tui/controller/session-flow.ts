@@ -28,6 +28,7 @@ import {
   isSideSession,
   resolveBtwStartDecision,
 } from '../commands/side-session.js';
+import { findSessionByNameForMatch } from '../rendering/terminal-text.js';
 
 export interface TuiSessionFlowOptions {
   readonly observability?: Pick<TuiObservability, 'recordSideSessionFailure'>;
@@ -602,7 +603,21 @@ export class TuiSessionFlow {
       .snapshot()
       .sessions.find((session) => session.sessionId === reference);
     if (exactLoadedSession) return exactLoadedSession;
+    // `/resume <name>`: fall back to a zero-width-insensitive exact title
+    // match, so a Persian ZWNJ, Hindi ZWJ, or emoji-ZWJ name resolves with or
+    // without those characters. Exact-ID matches still win first (above and
+    // in the page loop below, and a unique ID-prefix match outranks the
+    // paged name fallback). Titles are compared case-sensitively, unchanged
+    // from ID matching. Ambiguity (names differing only by zero-width chars)
+    // resolves deterministically: most recently updated wins, then
+    // ascending sessionId.
+    const nameMatch = findSessionByNameForMatch(
+      this.options.controller.snapshot().sessions,
+      reference,
+    );
+    if (nameMatch) return nameMatch;
     const matches = new Map<string, TuiSession>();
+    const nameCandidates: TuiSession[] = [];
     let cursor: string | undefined;
     const seenCursors = new Set<string>();
     while (cursor === undefined || !seenCursors.has(cursor)) {
@@ -617,11 +632,13 @@ export class TuiSessionFlow {
       if (exact) return exact;
       for (const session of page.sessions) {
         if (session.sessionId.startsWith(reference)) matches.set(session.sessionId, session);
+        nameCandidates.push(session);
       }
       if (!page.hasMore || !page.nextCursor) break;
       cursor = page.nextCursor;
     }
-    return matches.size === 1 ? matches.values().next().value : undefined;
+    if (matches.size === 1) return matches.values().next().value;
+    return findSessionByNameForMatch(nameCandidates, reference);
   }
 
   private async resolveUserNavigableSession(sessionId: string): Promise<TuiSession> {

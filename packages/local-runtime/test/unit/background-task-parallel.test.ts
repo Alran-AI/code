@@ -76,9 +76,21 @@ const outputStore = {
 
 const ctx = { sessionId: 'session-a', turnId: 'turn-1' } as LocalRuntimeToolContext;
 
-function fixture() {
+function fixture(limits?: Partial<{ maxConcurrent: number; maxWaitMs: number; maxOutputPollMs: number }>) {
   const store = new MemoryTaskStore();
-  const service = new LocalBackgroundTaskService({ store, outputStore });
+  const readSubagentLimits = limits
+    ? () => ({
+        maxConcurrent: 8,
+        maxWaitMs: 600_000,
+        maxOutputPollMs: 30_000,
+        ...limits,
+      })
+    : undefined;
+  const service = new LocalBackgroundTaskService({
+    store,
+    outputStore,
+    ...(readSubagentLimits ? { readSubagentLimits } : {}),
+  });
   return { store, service };
 }
 
@@ -125,6 +137,16 @@ describe('task_wait', () => {
     expect(result.timedOut).toBe(false);
   });
 
+  it('clamps to the configured maxWaitMs instead of the historical default', async () => {
+    const { service } = fixture({ maxWaitMs: 120_000 });
+    const result = await service.waitForTasks(ctx, {
+      taskIds: ['missing'],
+      waitMs: 900_000,
+    });
+    expect(result.effective_wait_ms).toBe(120_000);
+    expect(result.wait_ms_clamped).toBe(true);
+  });
+
   it('waits for every active task in the session when no ids are given', async () => {
     const { service } = fixture();
     await service.create(taskRecord('task-3', 'session-a', { status: 'running' }));
@@ -160,6 +182,54 @@ describe('subagent fan-out limit', () => {
       releases[0]?.();
       await overflow;
       expect(overflowStarted).toBe(true);
+    } finally {
+      for (const release of releases) release();
+    }
+  });
+
+  it('honours a configured lower fan-out bound', async () => {
+    const { service } = fixture();
+    const host = backgroundBashHost(service, '/tmp');
+    const releases: Array<() => void> = [];
+    const readLimit = () => ({ maxConcurrent: 2, maxWaitMs: 600_000, maxOutputPollMs: 30_000 });
+    try {
+      releases.push(await waitForSubagentSlot(host, undefined, readLimit));
+      releases.push(await waitForSubagentSlot(host, undefined, readLimit));
+      let thirdStarted = false;
+      const third = waitForSubagentSlot(host, undefined, readLimit).then((release) => {
+        thirdStarted = true;
+        releases.push(release);
+      });
+      await new Promise((resolve) => setTimeout(resolve, 20));
+      expect(thirdStarted).toBe(false);
+      releases[0]?.();
+      await third;
+      expect(thirdStarted).toBe(true);
+    } finally {
+      for (const release of releases) release();
+    }
+  });
+
+  it('admits a parked waiter promptly when the limit is raised in config', async () => {
+    const { service } = fixture();
+    const host = backgroundBashHost(service, '/tmp');
+    const releases: Array<() => void> = [];
+    let limit = 1;
+    const readLimit = () => ({ maxConcurrent: limit, maxWaitMs: 600_000, maxOutputPollMs: 30_000 });
+    try {
+      releases.push(await waitForSubagentSlot(host, undefined, readLimit));
+      let secondStarted = false;
+      const second = waitForSubagentSlot(host, undefined, readLimit).then((release) => {
+        secondStarted = true;
+        releases.push(release);
+      });
+      await new Promise((resolve) => setTimeout(resolve, 20));
+      expect(secondStarted).toBe(false);
+      // Operator raises the bound in config.yaml: the parked waiter must be
+      // admitted by the recheck timer, with no running child releasing.
+      limit = 2;
+      await second;
+      expect(secondStarted).toBe(true);
     } finally {
       for (const release of releases) release();
     }

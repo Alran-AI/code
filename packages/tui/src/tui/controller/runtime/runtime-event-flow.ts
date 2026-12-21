@@ -114,7 +114,7 @@ export class TuiRuntimeEventFlow {
   private reviewStoppedTurn:
     | { readonly turnId: string; readonly variant: ContentReviewStopVariant }
     | undefined;
-  private staleRunTimer: ReturnType<typeof setInterval> | undefined;
+  private staleRunTimer: ReturnType<typeof setTimeout> | undefined;
   private staleRunCheck: Promise<boolean> | undefined;
   private staleRunGeneration = 0;
   private staleRunCandidate:
@@ -155,7 +155,7 @@ export class TuiRuntimeEventFlow {
 
   start(): void {
     if (this.task || this.options.isStopped()) return;
-    this.startStaleRunWatchdog();
+    this.scheduleStaleRunWatchdog();
     this.abortController = new AbortController();
     const busController = this.abortController;
     const task = this.consume(busController);
@@ -178,7 +178,7 @@ export class TuiRuntimeEventFlow {
 
   stop(): void {
     this.clearLlmRetry();
-    if (this.staleRunTimer) clearInterval(this.staleRunTimer);
+    if (this.staleRunTimer) clearTimeout(this.staleRunTimer);
     this.staleRunTimer = undefined;
     this.staleRunGeneration += 1;
     this.staleRunCandidate = undefined;
@@ -195,6 +195,8 @@ export class TuiRuntimeEventFlow {
     this.staleRunGeneration += 1;
     this.staleRunCandidate = undefined;
     const previousTask = this.task;
+    if (this.staleRunTimer) clearTimeout(this.staleRunTimer);
+    this.staleRunTimer = undefined;
     this.abortController?.abort();
     if (this.task === previousTask) this.task = undefined;
     this.abortController = undefined;
@@ -234,11 +236,31 @@ export class TuiRuntimeEventFlow {
     return this.staleRunCheck;
   }
 
-  private startStaleRunWatchdog(): void {
+  /**
+   * The stale-run safety net is only useful while a Runtime-owned Turn is
+   * projected. Keep one unref'ed timeout armed during that window instead of
+   * waking the event loop every few seconds for the entire idle session.
+   * Each completed check schedules the next one only if the projection still
+   * owns a Turn; reconciliation and its two-read confirmation stay unchanged.
+   */
+  private scheduleStaleRunWatchdog(): void {
     const intervalMs = this.options.staleRunCheckIntervalMs ?? STALE_RUN_CHECK_INTERVAL_MS;
-    if (this.staleRunTimer || intervalMs <= 0) return;
-    this.staleRunTimer = setInterval(() => {
-      void this.reconcileStaleRun().catch(() => undefined);
+    // Foreground submissions are owned by the in-process controller and settle
+    // through their own Promise. Only Runtime-projected Turns need this safety net.
+    const projectedTurnId =
+      this.options.runProjection.snapshot().latestRuntimeTurnId ?? this.liveTurn?.turnId;
+    if (this.options.isStopped() || intervalMs <= 0 || !projectedTurnId) {
+      if (this.staleRunTimer) clearTimeout(this.staleRunTimer);
+      this.staleRunTimer = undefined;
+      if (!projectedTurnId) this.staleRunCandidate = undefined;
+      return;
+    }
+    if (this.staleRunTimer || this.staleRunCheck) return;
+    this.staleRunTimer = setTimeout(() => {
+      this.staleRunTimer = undefined;
+      void this.reconcileStaleRun()
+        .catch(() => undefined)
+        .finally(() => this.scheduleStaleRunWatchdog());
     }, intervalMs);
     this.staleRunTimer.unref?.();
   }
@@ -335,6 +357,7 @@ export class TuiRuntimeEventFlow {
       this.options.controller.runtimeTurnSettlement.settleProjection(projectedTurnId, 'succeeded');
     }
     this.options.runProjection.reconcileRuntimeTurn(undefined);
+    this.scheduleStaleRunWatchdog();
     this.recordRunLifecycle({ kind: 'stale-run-reconciled', ...observation });
     this.breadcrumb('cli.run.stale_reconciled', {
       runtimeState: activeRun.state,
@@ -389,6 +412,7 @@ export class TuiRuntimeEventFlow {
       (run) => run.status === 'running' || run.status === 'blocked',
     );
     this.options.runProjection.reconcileRuntimeTurn(activeRun?.turnId ?? activeRun?.runId);
+    this.scheduleStaleRunWatchdog();
     this.options.updateFollowUpPanel();
     this.options.interactionFlow.replaceFromActiveSession();
     this.options.onChanged();
@@ -780,6 +804,7 @@ export class TuiRuntimeEventFlow {
     // Retain the turn until that event settles its projection.
     const task = this.consumeLiveTurn(liveTurn).catch(() => undefined);
     this.liveTurn = { ...liveTurn, task };
+    this.scheduleStaleRunWatchdog();
     this.options.onChanged();
   }
 
@@ -1013,6 +1038,7 @@ export class TuiRuntimeEventFlow {
         : undefined;
     if (activeRuntimeTurnId && event.turnId && activeRuntimeTurnId !== event.turnId) {
       this.options.runProjection.reconcileRuntimeTurn(activeRuntimeTurnId);
+      this.scheduleStaleRunWatchdog();
       this.options.onChanged();
       return false;
     }
@@ -1050,6 +1076,7 @@ export class TuiRuntimeEventFlow {
     }
 
     this.options.runProjection.reconcileRuntimeTurn();
+    this.scheduleStaleRunWatchdog();
     const terminalReconciliationTimeoutMs =
       this.options.terminalReconciliationTimeoutMs ?? TERMINAL_RECONCILIATION_TIMEOUT_MS;
     const requiresDurableAutomationAnswer =
@@ -1207,6 +1234,7 @@ export class TuiRuntimeEventFlow {
           ? (activeRun.turnId ?? `session:${sessionId}`)
           : undefined;
       this.options.runProjection.reconcileRuntimeTurn(turnId);
+      this.scheduleStaleRunWatchdog();
       activeTurnId = turnId?.startsWith('session:') ? undefined : turnId;
     }
     const reconciled = await this.refreshRuntimeSessionProjection(sessionId);

@@ -344,7 +344,6 @@ export function createTuiApplicationWidgets(options: {
     { phase: 'idle' },
     {
       requestRender: () => options.tui.requestRender(),
-      keybindings: options.app.keybindings,
     },
   );
   const imagePreview = new TuiComposerImagePreview({
@@ -507,8 +506,7 @@ export function createTuiBusinessEventTracker(options: {
         : undefined;
       return sessionState?.execution.subagents.size ? 'agent_team' : 'chat';
     },
-    userMessageCount: () =>
-      options.transcript.snapshot().filter((cell) => cell.kind === 'user').length,
+    userMessageCount: () => options.transcript.countByKind('user'),
     skillCommandNames: () =>
       new Set(
         options.featureFlow.skillCommands().map((command) => command.name.toLocaleLowerCase()),

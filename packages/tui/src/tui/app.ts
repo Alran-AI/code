@@ -1,6 +1,7 @@
 import { readConversationStopConfig } from '@alran/config';
 
 import { disposeComponents } from './rendering/component.js';
+import { getTuiLinkHost } from '../runtime/link-host-registry.js';
 import {
   checkTuiApplicationUpdate,
   createTuiApplicationDraftLifecycle,
@@ -39,6 +40,7 @@ import { createLocalTranscriptAppender } from './transcript/local-appender.js';
 import { TuiBashFlow } from './controller/product/bash-flow.js';
 import { TranscriptPresentationController } from './transcript/presentation/state.js';
 import { TuiActiveRunFlow } from './controller/run/active-run-flow.js';
+import { TuiLinkFlow } from './features/link/flow.js';
 import { TuiRuntimeStateCoordinator } from './controller/runtime/runtime-state-coordinator.js';
 import { TuiInteractionFlow } from './controller/interaction/interaction-flow.js';
 import { TuiFeatureFlow } from './controller/product/feature-flow.js';
@@ -67,6 +69,13 @@ import { showTuiMascot } from './controller/product/mascot-setup.js';
 import { TuiCodexHandoffFlow } from './controller/product/codex-handoff-flow.js';
 import { tuiTerminalSessionLabel } from './platform/terminal-title.js';
 
+/** Collapse an inbound Link message into a single-line preview for the TUI. */
+function truncateLinkPreview(text: string, max = 120): string {
+  const flat = text.replace(/\s+/g, ' ').trim();
+  if (flat.length <= max) return flat;
+  return `${flat.slice(0, max - 1)}…`;
+}
+
 export type { CreateTuiAppOptions, TuiApp, TuiStopOptions };
 export function createTuiApp(options: CreateTuiAppOptions): TuiApp {
   const sessionLifecycle = createTuiSessionLifecycleBridge(options.runtime);
@@ -92,7 +101,10 @@ export function createTuiApp(options: CreateTuiAppOptions): TuiApp {
   const transcript = new TranscriptStore();
   const transcriptVisibility = new TranscriptVisibilityProjection(transcript);
   const transcriptView = new TranscriptView(transcriptVisibility, {
-    displayModes: new TranscriptPresentationController(),
+    displayModes: new TranscriptPresentationController({
+      initialMode: options.transcriptDetail,
+      onModeChange: options.persistTranscriptDetail,
+    }),
     workspaceDir: options.workspaceDir,
     appendOnly: () => renderer.mode === 'regular',
     // Trailing frame for a streaming reply whose presentation is being paced.
@@ -161,6 +173,33 @@ export function createTuiApp(options: CreateTuiAppOptions): TuiApp {
         stateStore.dispatch({ type: 'session/activate', sessionId });
         sessionMutationFlow?.reconcileSession();
         void goalFlow?.refresh(sessionId);
+      }
+      // Link: surface inbound one-line previews, then bind the host to the
+      // active session and keep its registry facts (title, busy state) fresh.
+      const linkHost = getTuiLinkHost();
+      if (linkHost) {
+        const linkNotices = linkHost.takeNotices();
+        if (linkNotices.length > 0) {
+          for (const notice of linkNotices) {
+            const text =
+              notice.kind === 'delivered'
+                ? `[Link] message from ${notice.fromName}: ${truncateLinkPreview(notice.text)}`
+                : notice.kind === 'held'
+                  ? `[Link] held message from ${notice.fromName} — run /link to review it`
+                  : `[Link] loop guard: this session stopped answering Link messages after ${notice.turns} message turns`;
+            appendLocalCell(text);
+          }
+        }
+        if (sessionId && linkHost.enabled) {
+          if (linkHost.sessionId !== sessionId) {
+            void linkHost.bindSession(sessionId).catch(() => undefined);
+          } else {
+            linkHost.noteState(sessionId, {
+              title: snapshot.session?.title,
+              busy: Boolean(snapshot.activeTurnId),
+            });
+          }
+        }
       }
       updateChrome(snapshot);
       activeRunFlow?.schedule(snapshot);
@@ -501,7 +540,7 @@ export function createTuiApp(options: CreateTuiAppOptions): TuiApp {
       // does not disqualify: it is the most common regret moment, and nothing
       // of value is discarded by resending.
       if (sessionFlow.isSideModeActive()) return;
-      const cells = transcript.snapshot().filter((cell) => cell.turnId === turnId);
+      const cells = transcript.cellsForTurn(turnId);
       const userCell = transcript.get(`user:${turnId}`);
       if (!userCell) return; // runtime-owned or retry-continuation turns
       // A second Esc in the settle window can reach the runtime-owned branch
@@ -729,6 +768,16 @@ export function createTuiApp(options: CreateTuiAppOptions): TuiApp {
     readPtcSetting && writePtcSetting
       ? { read: () => readPtcSetting(), write: (enabled: boolean) => writePtcSetting(enabled) }
       : undefined;
+  const readRateLimitMode = options.runtime.getRateLimitMode?.bind(options.runtime);
+  const writeRateLimitMode = options.runtime.setRateLimitMode?.bind(options.runtime);
+  const rateLimitSetting =
+    readRateLimitMode && writeRateLimitMode
+      ? {
+          read: () => readRateLimitMode(),
+          write: (mode: string, retryIntervalMs?: number) =>
+            writeRateLimitMode(mode, retryIntervalMs),
+        }
+      : undefined;
   commandFlow = new TuiCommandFlow({
     bashFlow,
     workspaceDir: options.workspaceDir,
@@ -743,6 +792,7 @@ export function createTuiApp(options: CreateTuiAppOptions): TuiApp {
     sessionMutationFlow,
     updateFlow,
     goalFlow,
+    linkFlow: new TuiLinkFlow({ append: appendLocalCell }),
     planModeFlow,
     permissionModeFlow,
     ...(options.runtime.getPromptSuggestionEnabled && options.runtime.setPromptSuggestionEnabled
@@ -759,6 +809,7 @@ export function createTuiApp(options: CreateTuiAppOptions): TuiApp {
         }
       : {}),
     ...(ptcSetting ? { ptcSetting } : {}),
+    ...(rateLimitSetting ? { rateLimitSetting } : {}),
     ...(options.auth ? { auth: options.auth } : {}),
     openExternalTarget: options.openExternalTarget,
     interactionFlow,
@@ -807,7 +858,7 @@ export function createTuiApp(options: CreateTuiAppOptions): TuiApp {
       updateChrome(controller.snapshot());
       tui.requestRender();
     },
-    userMessageCount: () => transcript.snapshot().filter((cell) => cell.kind === 'user').length,
+    userMessageCount: () => transcript.countByKind('user'),
     onMessageAdmitted: (input) => {
       businessEventTracker?.trackChatSend(input);
       layout.forceFollowBottom();
@@ -991,6 +1042,7 @@ export function createTuiApp(options: CreateTuiAppOptions): TuiApp {
       sessionMutationFlow.retainedEditAttachments().length,
     expandedDraft: () => editor.getExpandedText(),
     inputCommands: () => [...commandFlow.catalog.inputCommands, ...featureFlow.skillCommands()],
+    knownCommands: () => [...commandFlow.catalog.commands, ...featureFlow.skillCommands()],
     selectedModel: () => featureFlow.selectedModel(),
     selectedEffort: () => featureFlow.selectedEffort(),
     permissionMode: () => permissionModeFlow.snapshot(),
@@ -1144,7 +1196,11 @@ export function createTuiApp(options: CreateTuiAppOptions): TuiApp {
       chromeFlow?.setStartupHint(message);
       updateChromeAndRequestRender();
     },
-    submit: (input) => commandFlow.submit(input).then(() => undefined),
+    submit: (input) => {
+      // Any user action resets the Link loop guard.
+      getTuiLinkHost()?.noteUserInput();
+      return commandFlow.submit(input).then(() => undefined);
+    },
     /** Exposed for integration tests that submit with an explicit seed. */
     commandFlow,
     abortTurn: abortLiveTurn,

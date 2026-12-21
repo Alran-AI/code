@@ -2,6 +2,27 @@ import { stripAnsi, visibleWidth } from "../../src/tui/rendering/text.js";
 import { describe, expect, it, vi } from "vitest";
 import { TuiModelPicker } from "../../src/tui/features/model/picker.js";
 
+type PickerModel = Parameters<typeof TuiModelPicker>[0][number];
+
+/**
+ * Pad a roster past the >25 search threshold with filler models that never
+ * match the queries used below (`filler-NN` / `Filler NN` contain none of
+ * the search terms), so the picker's search box is shown.
+ */
+function padPastSearchThreshold<T extends PickerModel>(models: readonly T[]): T[] {
+  const pad: PickerModel[] = [];
+  for (let index = 0; pad.length + models.length <= 25; index += 1) {
+    const suffix = String(index).padStart(2, "0");
+    pad.push({
+      providerId: "filler",
+      providerName: "Filler",
+      modelId: `filler-${suffix}`,
+      displayName: `Filler ${suffix}`,
+    });
+  }
+  return [...models, ...pad] as T[];
+}
+
 describe("TuiModelPicker", () => {
   it("selects each declared Kimi K3 effort without inventing a medium level", () => {
     const onSelect = vi.fn();
@@ -70,7 +91,7 @@ describe("TuiModelPicker", () => {
     };
     const onSelect = vi.fn();
     const onCancel = vi.fn();
-    const picker = new TuiModelPicker([model], onSelect, onCancel);
+    const picker = new TuiModelPicker(padPastSearchThreshold([model]), onSelect, onCancel);
     picker.handleInput("M3");
     picker.handleInput("\t");
     expect(stripAnsi(picker.render(100).join("\n"))).toContain("Search: M3");
@@ -82,7 +103,7 @@ describe("TuiModelPicker", () => {
       expect.objectContaining({ contextLimit: 1_000_000 }),
       "high",
     );
-    const cancelled = new TuiModelPicker([model], onSelect, onCancel);
+    const cancelled = new TuiModelPicker(padPastSearchThreshold([model]), onSelect, onCancel);
     cancelled.handleInput("\t");
     cancelled.handleInput("\x1b");
     expect(onCancel).toHaveBeenCalledOnce();
@@ -159,7 +180,7 @@ describe("TuiModelPicker", () => {
   it("groups models by provider and filters the grouped list while typing", () => {
     const onSelect = vi.fn();
     const picker = new TuiModelPicker(
-      [
+      padPastSearchThreshold([
         {
           providerId: "alran",
           providerName: "Alran",
@@ -178,7 +199,7 @@ describe("TuiModelPicker", () => {
           modelId: "deepseek-v4-pro",
           displayName: "deepseek-v4-pro",
         },
-      ],
+      ]),
       onSelect,
       vi.fn(),
     );
@@ -205,7 +226,7 @@ describe("TuiModelPicker", () => {
 
   it("searches Provider display names and restores the grouped list after an empty result", () => {
     const picker = new TuiModelPicker(
-      [
+      padPastSearchThreshold([
         {
           providerId: "gateway-east",
           providerName: "Team Gateway",
@@ -218,7 +239,7 @@ describe("TuiModelPicker", () => {
           modelId: "model-b",
           displayName: "Model B",
         },
-      ],
+      ]),
       vi.fn(),
       vi.fn(),
     );
@@ -243,7 +264,7 @@ describe("TuiModelPicker", () => {
   it("restores the Runtime-selected model after clearing a filter that hid it", () => {
     const onSelect = vi.fn();
     const picker = new TuiModelPicker(
-      [
+      padPastSearchThreshold([
         {
           providerId: "alran",
           modelId: "Alran-M3",
@@ -255,7 +276,7 @@ describe("TuiModelPicker", () => {
           modelId: "deepseek-v4-pro",
           displayName: "deepseek-v4-pro",
         },
-      ],
+      ]),
       onSelect,
       vi.fn(),
     );
@@ -273,7 +294,7 @@ describe("TuiModelPicker", () => {
   it("keeps Think effort unchanged while left and right move the search cursor", () => {
     const onSelect = vi.fn();
     const picker = new TuiModelPicker(
-      [
+      padPastSearchThreshold([
         {
           providerId: "provider",
           modelId: "model-a",
@@ -281,7 +302,7 @@ describe("TuiModelPicker", () => {
           selected: true,
           effortOptions: ["low", "medium", "high"],
         },
-      ],
+      ]),
       onSelect,
       vi.fn(),
       {},
@@ -883,7 +904,7 @@ describe("TuiModelPicker favorites", () => {
   it("appends a new favorite last and unstars from the group without losing focus", async () => {
     const onToggleFavorite = vi.fn(async () => true);
     const onSelect = vi.fn();
-    const picker = new TuiModelPicker(catalog(), onSelect, vi.fn(), { onToggleFavorite });
+    const picker = new TuiModelPicker(padPastSearchThreshold(catalog()), onSelect, vi.fn(), { onToggleFavorite });
 
     picker.handleInput("M2.7");
     expect(lines(picker).join("\n")).toContain("ctrl+s favorite");
@@ -920,7 +941,7 @@ describe("TuiModelPicker favorites", () => {
   });
 
   it("filters the Favorites group with the search query", () => {
-    const picker = new TuiModelPicker(catalog(), vi.fn(), vi.fn(), {
+    const picker = new TuiModelPicker(padPastSearchThreshold(catalog()), vi.fn(), vi.fn(), {
       onToggleFavorite: vi.fn(),
     });
     picker.handleInput("deepseek");
@@ -938,7 +959,7 @@ describe("TuiModelPicker favorites", () => {
       },
     ];
     const onToggleFavorite = vi.fn(() => outcomes.shift()!());
-    const picker = new TuiModelPicker(catalog(), vi.fn(), vi.fn(), {
+    const picker = new TuiModelPicker(padPastSearchThreshold(catalog()), vi.fn(), vi.fn(), {
       onToggleFavorite,
       requestRender,
     });
@@ -968,5 +989,118 @@ describe("TuiModelPicker favorites", () => {
     expect(rendered).not.toContain("ctrl+s");
     expect(rendered).toContain("★ Favorites · 2");
     expect(rendered).not.toMatch(/Search: \S/u);
+  });
+});
+
+describe("TuiModelPicker search threshold", () => {
+  const roster = (count: number) =>
+    Array.from({ length: count }, (_, index) => {
+      const suffix = String(index + 1).padStart(2, "0");
+      return {
+        providerId: "alran",
+        providerName: "Alran",
+        modelId: `model-${suffix}`,
+        displayName: `Model ${suffix}`,
+      };
+    });
+  const rendered = (picker: TuiModelPicker) => stripAnsi(picker.render(90).join("\n"));
+
+  it("shows no search field at exactly 25 models and ignores printable keys", () => {
+    const onSelect = vi.fn();
+    const picker = new TuiModelPicker(roster(25), onSelect, vi.fn());
+    expect(rendered(picker)).not.toContain("Search:");
+    expect(rendered(picker)).not.toContain("type to search");
+
+    picker.handleInput("7");
+    expect(rendered(picker)).not.toContain("Search:");
+    expect(rendered(picker)).toContain("model-07");
+    picker.handleInput("\r");
+    expect(onSelect).toHaveBeenCalledOnce();
+  });
+
+  it("shows the search field above 25 models and filters on digits and letters", () => {
+    const onSelect = vi.fn();
+    const picker = new TuiModelPicker(roster(26), onSelect, vi.fn());
+    expect(rendered(picker)).toContain("Search:");
+
+    picker.handleInput("2");
+    const filtered = rendered(picker);
+    expect(filtered).toContain("Search: 2");
+    expect(filtered).toContain("model-12");
+    expect(filtered).not.toContain("model-11");
+    picker.handleInput("\r");
+    // The first row still matching `2` is model-02 (focusBeforeSearchKey
+    // only restores focus when the query empties), so Enter confirms it.
+    expect(onSelect).toHaveBeenCalledWith(
+      expect.objectContaining({ providerId: "alran", modelId: "model-02" }),
+    );
+  });
+
+  it("matches display names case-insensitively and shows the no-match line", () => {
+    const picker = new TuiModelPicker(roster(26), vi.fn(), vi.fn());
+    picker.handleInput("MODEL-07");
+    const filtered = rendered(picker);
+    expect(filtered).toContain("model-07");
+    expect(filtered).not.toContain("model-08");
+
+    picker.handleInput("zzzz");
+    expect(rendered(picker)).toContain("No matching models");
+  });
+
+  it("clears the query on the first Esc and closes on the second", () => {
+    const onCancel = vi.fn();
+    const picker = new TuiModelPicker(padPastSearchThreshold(roster(1)), vi.fn(), onCancel);
+    picker.handleInput("model");
+    expect(rendered(picker)).toContain("Search: model");
+
+    picker.handleInput("\x1b");
+    expect(onCancel).not.toHaveBeenCalled();
+    expect(rendered(picker)).not.toContain("Search: model");
+    expect(rendered(picker)).toContain("filler-00");
+
+    picker.handleInput("\x1b");
+    expect(onCancel).toHaveBeenCalledOnce();
+  });
+
+  it("keeps a retired in-use model visible idle but shows matches only while searching", () => {
+    // Shown list = 25 after retired filtering (26 rows, one retired hidden),
+    // so search stays off: retired entries never leak into the picker.
+    const hidden = new TuiModelPicker(
+      [
+        ...roster(25),
+        {
+          providerId: "alran",
+          modelId: "legacy-retired",
+          displayName: "Legacy Retired",
+          retired: true,
+        } as PickerModel,
+      ],
+      vi.fn(),
+      vi.fn(),
+    );
+    expect(rendered(hidden)).not.toContain("Legacy Retired");
+    expect(rendered(hidden)).not.toContain("Search:");
+
+    // 27 shown models: the retired in-use model is shown idle (retired
+    // filtering keeps it), but a non-matching query hides it.
+    const models: PickerModel[] = [
+      ...roster(26),
+      {
+        providerId: "alran",
+        modelId: "legacy-active",
+        displayName: "Legacy Active",
+        selected: true,
+        retired: true,
+      },
+    ];
+    const picker = new TuiModelPicker(models, vi.fn(), vi.fn());
+    const idle = rendered(picker);
+    expect(idle).toContain("Legacy Active (retired · in use)");
+    expect(idle).toContain("Search:");
+
+    picker.handleInput("model-03");
+    const filtered = rendered(picker);
+    expect(filtered).toContain("model-03");
+    expect(filtered).not.toContain("Legacy Active");
   });
 });

@@ -29,6 +29,7 @@ export interface AlranProviderModel {
   readonly selected?: boolean;
   readonly contextLimit?: number;
   readonly maxOutputTokens?: number;
+  readonly cost?: ModelConfig['cost'];
   readonly status?: AlranProviderStatus;
 }
 
@@ -80,6 +81,7 @@ export interface AlranProviderModelInput {
   readonly capabilities?: Readonly<NonNullable<ModelConfig['capabilities']>>;
   readonly modalities?: { readonly input?: readonly string[]; readonly output?: readonly string[] };
   readonly limit?: { readonly context?: number; readonly output?: number };
+  readonly cost?: ModelConfig['cost'];
 }
 
 export interface AlranProviderTemplate {
@@ -163,6 +165,10 @@ export interface AlranSaveProviderCandidateResult {
 export interface AlranProviderTestResult {
   readonly success: boolean;
   readonly status: AlranProviderStatus;
+  /** Vision input capability observed while testing the model, when probed. */
+  readonly vision?: 'supported' | 'unsupported' | 'unknown';
+  /** Human-readable probe outcome (e.g. the provider's rejection message), when probed. */
+  readonly visionDetail?: string;
 }
 
 export interface AlranProviderRuntimePort {

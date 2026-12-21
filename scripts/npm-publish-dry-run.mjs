@@ -35,7 +35,17 @@ try {
     copyFileSync(path.join(root, name), path.join(stage, name));
   }
   const output = execFileSync('npm', ['publish', '--dry-run', '--json', '--ignore-scripts'], { cwd: stage, encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'] });
-  const report = JSON.parse(output.slice(output.indexOf('{')));
+  let report = JSON.parse(output.slice(output.indexOf('{')));
+  // npm >= 11 wraps the dry-run payload in a single object keyed by the package
+  // name ({ "alran": { ... } }); older npm emitted the payload flat. Unwrap it so
+  // the legal-file check reads the same shape on both.
+  {
+    const keys = Object.keys(report);
+    const [only] = keys;
+    if (keys.length === 1 && only !== 'files' && typeof report[only] === 'object' && report[only] !== null && Array.isArray(report[only].files)) {
+      report = report[only];
+    }
+  }
   const files = report.files ?? [];
   const legal = ['LICENSE', 'THIRD_PARTY_NOTICES.md', 'NOTICE'].filter((name) => files.some((file) => file.path === name));
   process.stdout.write(`${JSON.stringify({

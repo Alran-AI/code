@@ -76,6 +76,8 @@ export interface LocalRuntimeConfig {
   permissionMode?: 'default' | 'acceptEdits' | 'bypassPermissions' | 'auto' | 'off';
   /** Permission policy rollout; omitted local views inherit the config default. */
   permission?: Partial<Config['permission']>;
+  /** Auto-approve engine routing (Design v0.2): legacy (default) / shadow / v2. */
+  autoApprove?: Config['autoApprove'];
   skipWindowsHardSafetyChecks?: Config['skipWindowsHardSafetyChecks'];
   /** The commit / pull request attribution lines — see `AttributionConfig`. */
   attribution?: Config['attribution'];
@@ -91,6 +93,8 @@ export interface LocalRuntimeConfig {
   asr?: Partial<AsrConfig>;
   contentReview?: Config['contentReview'];
   review?: Config['review'];
+  /** What happens after a rate limit (429) (`rateLimit:` in config.yaml). */
+  rateLimit?: Partial<Config['rateLimit']>;
   worktreeRefreshBeforeCreate?: boolean;
   /** Read-only projection. Sandbox writes use the dedicated transaction endpoint. */
   sandbox?: Config['sandbox'];

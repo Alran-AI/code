@@ -14,6 +14,7 @@ export interface LocalTurnToolCatalogSource {
 
 export interface LocalTurnToolCatalogBuildInput {
   readonly sessionId: string;
+  readonly history?: ModelContextAssemblyCtx['history'];
   readonly turnId: string;
   readonly agentName: string;
   readonly resourceAgentName: string;
@@ -45,6 +46,7 @@ export function createLocalTurnToolCatalogInput(
   const agentProfile = readAgentProfile(context.agentConfig);
   return {
     sessionId: context.sessionId,
+    history: context.history,
     turnId: context.turnId,
     agentName: context.agentName,
     resourceAgentName: readString(context.agentConfig, 'resourceAgentName') ?? context.agentName,

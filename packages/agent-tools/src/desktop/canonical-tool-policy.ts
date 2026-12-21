@@ -11,6 +11,13 @@ export const DELEGATION_TOOL_NAMES: ReadonlySet<string> = new Set([
   'task_append',
   'task_spawn',
 ]);
+/**
+ * Link messaging is a top-level-session capability. Canonical subagents
+ * (explore/worker/verifier) must not discover or message peer sessions: a
+ * delegated worker talking to another session would bypass the user's
+ * per-session trust decisions. The main session keeps the tools.
+ */
+export const LINK_TOOL_NAMES: ReadonlySet<string> = new Set(['link_list', 'link_send']);
 const READ_ONLY_CANONICAL_BLOCKED_TOOL_NAMES = new Set([
   'write',
   'edit',
@@ -46,12 +53,15 @@ export function filterCanonicalNativeToolCeiling<T extends RuntimeTool>(
   if (canonicalRole === 'worker') {
     return tools.filter(
       (tool) =>
-        !DELEGATION_TOOL_NAMES.has(tool.def.name) && tool.def.name !== 'task_wait',
+        !DELEGATION_TOOL_NAMES.has(tool.def.name) &&
+        tool.def.name !== 'task_wait' &&
+        !LINK_TOOL_NAMES.has(tool.def.name),
     );
   }
   return tools.filter(
     (tool) =>
       !READ_ONLY_CANONICAL_BLOCKED_TOOL_NAMES.has(tool.def.name) &&
+      !LINK_TOOL_NAMES.has(tool.def.name) &&
       !isComputerUseRuntimeToolName(tool.def.name) &&
       (canonicalRole !== 'explore' ||
         !['task_query', 'task_output', 'task_stop', 'task_wait'].includes(tool.def.name)),

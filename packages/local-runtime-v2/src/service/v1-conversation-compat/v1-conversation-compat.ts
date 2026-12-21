@@ -26,6 +26,7 @@ import {
 } from '../session-system/index.js';
 import type { AgentHostTurnOutcome, RequestCompactionResult } from '../turn-system/index.js';
 import type { V1ConversationCompatibilityOptions } from './contracts.js';
+import { isQueueMessageSource } from '../session-system/queue/repo/codec.js';
 
 /** v2 service implementation injected into hosted v1 compatibility consumers. */
 export class V1ConversationCompatibilityService implements RuntimeConversation {
@@ -149,6 +150,10 @@ export class V1ConversationCompatibilityService implements RuntimeConversation {
       return toQueuedItem(updated);
     },
     promoteQueuedSource: async (sessionId, itemId, source) => {
+      // Link (and any future non-queue ConversationSource) is delivered through
+      // the steer path, never as a queue row; the queue layer only knows its
+      // own source union, so anything else is rejected here.
+      if (!isQueueMessageSource(source)) return undefined;
       const updated = await this.options.sessions.queue.promote(sessionId, itemId, source);
       if (!updated || updated === 'not_editable') return updated;
       await this.wake(sessionId, itemId);

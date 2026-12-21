@@ -6,6 +6,11 @@ import { visibleWidth } from '../../rendering/text.js';
 import { SelectList } from '../../widgets/select-list.js';
 import { sanitizeTerminalText } from '../../rendering/terminal-text.js';
 import type { TuiModel } from '../../../runtime/port.js';
+import {
+  filterPickerModels,
+  modelSearchEnabled,
+  type TuiPickerModel,
+} from '../../controller/product/model-state.js';
 import type { AlranCodexOAuthState } from '../../../provider/contract.js';
 import {
   tuiChalk as chalk,
@@ -49,6 +54,10 @@ export class TuiModelPicker implements Component, Focusable {
   readonly fullscreenViewport = true;
   readonly handlesViewportKeys = true;
   private list: SelectList;
+  /** Retired-filtered roster (retired hidden except the in-use model). */
+  private readonly pickerModels: readonly TuiPickerModel[];
+  /** Search is only offered when the shown list exceeds the threshold. */
+  private readonly searchEnabled: boolean;
   private focusedModelKey: ModelKey | undefined;
   private readonly selectedModelKey: ModelKey | undefined;
   private focusBeforeSearchKey: ModelKey | undefined;
@@ -63,7 +72,7 @@ export class TuiModelPicker implements Component, Focusable {
   private _focused = false;
 
   constructor(
-    private readonly models: readonly TuiModel[],
+    models: readonly TuiModel[],
     private readonly onSelectModel: (model: TuiModel, effort?: string) => void,
     private readonly onCancel: () => void,
     private readonly availability: {
@@ -90,7 +99,15 @@ export class TuiModelPicker implements Component, Focusable {
     const selectedModel = models.find((model) => model.selected);
     this.selectedModelKey = selectedModel ? modelKey(selectedModel) : undefined;
     this.focusBeforeSearchKey = this.selectedModelKey;
-    this.searchInput.setValue(initialQuery.trim());
+    // Retired filtering composes before search: the picker only ever sees
+    // the shown list, so the >25 search threshold counts shown models. A
+    // non-empty initial query is an explicit ask to search, so it enables
+    // the field even below the threshold — dropping it silently would make
+    // Enter confirm the wrong (previously selected) model.
+    this.pickerModels = filterPickerModels(models as readonly TuiPickerModel[]);
+    this.searchEnabled =
+      modelSearchEnabled(this.pickerModels.length) || initialQuery.trim().length > 0;
+    this.searchInput.setValue(this.searchEnabled ? initialQuery.trim() : '');
     this.searchInput.moveCursorToEnd();
     this.list = this.createList();
   }
@@ -107,6 +124,15 @@ export class TuiModelPicker implements Component, Focusable {
   handleInput(data: string): void {
     const keybindings = getKeybindings();
     if (keybindings.matches(data, 'tui.select.cancel')) {
+      // Mirror the help panel: Esc clears an active search first, then closes.
+      if (this.searchEnabled && this.searchInput.getValue().trim().length > 0) {
+        this.searchInput.setValue('');
+        this.searchInput.moveCursorToEnd();
+        this.focusedModelKey = this.focusBeforeSearchKey ?? this.focusedModelKey;
+        this.focusBeforeSearchKey = undefined;
+        this.list = this.createList();
+        return;
+      }
       this.onCancel();
       return;
     }
@@ -129,7 +155,7 @@ export class TuiModelPicker implements Component, Focusable {
       this.list = this.createList();
       return;
     }
-    const query = this.searchInput.getValue();
+    const query = !this.searchEnabled ? '' : this.searchInput.getValue();
     if (
       model &&
       query.trim().length === 0 &&
@@ -154,6 +180,9 @@ export class TuiModelPicker implements Component, Focusable {
       return;
     }
 
+    // At or below the threshold there is no search: printable keys never
+    // enter a query, so the list shows every (retired-filtered) model.
+    if (!this.searchEnabled) return;
     const previousQuery = query;
     this.searchInput.handleInput(data);
     if (this.searchInput.getValue() !== previousQuery) {
@@ -191,7 +220,7 @@ export class TuiModelPicker implements Component, Focusable {
       ...(layout.bodyHeight >= 3 && this.favoriteStatus
         ? [chalk.hex(colors.warning)(this.favoriteStatus)]
         : []),
-      ...(layout.bodyHeight >= 2 ? [`${searchPrompt}${search}`] : []),
+      ...(this.searchEnabled && layout.bodyHeight >= 2 ? [`${searchPrompt}${search}`] : []),
       ...(layout.bodyHeight >= 4 &&
       this.visibleModels().length === 0 &&
       (this.availability.onAddProvider || this.availability.codexOAuth)
@@ -316,7 +345,7 @@ export class TuiModelPicker implements Component, Focusable {
     const visible = this.visibleModels();
     const groups = groupModels(visible);
     this.modelByKey.clear();
-    for (const model of this.models) this.modelByKey.set(modelKey(model), model);
+    for (const model of this.pickerModels) this.modelByKey.set(modelKey(model), model);
 
     const row = (model: TuiModel, value: string, groupLabel: string, star: boolean) => {
       const unavailable = Boolean(this.availability.isUnavailable?.(model));
@@ -425,18 +454,26 @@ export class TuiModelPicker implements Component, Focusable {
     return list;
   }
 
-  private visibleModels(): TuiModel[] {
-    const query = this.searchInput.getValue().trim().toLocaleLowerCase();
-    if (!query) return [...this.models];
-    return this.models.filter((model) => searchableModelText(model).includes(query));
+  private visibleModels(): TuiPickerModel[] {
+    // Search applies after retired filtering: pickerModels is already the
+    // retired-filtered shown list. Its haystack (provider names/ids, the
+    // `provider/model` ref) is a superset of filterModelsByQuery's display
+    // name + model id, so every pure-filter match still shows, and
+    // provider-name searches and the ` (retired · in use)` suffix stay
+    // findable.
+    const query = !this.searchEnabled ? '' : this.searchInput.getValue().trim();
+    if (!query) return [...this.pickerModels];
+    const normalized = query.toLocaleLowerCase();
+    return this.pickerModels.filter((model) => filterMatchesModel(model, normalized));
   }
 
   private renderHint(): string {
+    const searchHint = this.searchEnabled ? ' · type to search' : '';
     if (this.list.getSelectedItem()?.value === CONNECT_CODEX_ITEM_VALUE) {
-      return '↑↓ select · type to search · enter connect Codex · esc cancel';
+      return `↑↓ select${searchHint} · enter connect Codex · esc cancel`;
     }
     if (this.list.getSelectedItem()?.value === ADD_PROVIDER_ITEM_VALUE) {
-      return '↑↓ select · type to search · enter add provider · esc cancel';
+      return `↑↓ select${searchHint} · enter add provider · esc cancel`;
     }
     const model = this.focusedModel();
     const switchable = model?.thinkingConfig?.mode === 'switchable';
@@ -448,11 +485,11 @@ export class TuiModelPicker implements Component, Focusable {
           : ' · ctrl+s favorite'
         : '';
     if (supportsTuiEffort(model)) {
-      return `↑↓ select · type to search · ←/→ effort · enter apply${contextHint}${favoriteHint} · esc cancel`;
+      return `↑↓ select${searchHint} · ←/→ effort · enter apply${contextHint}${favoriteHint} · esc cancel`;
     }
     return switchable
-      ? `↑↓ select · type to search · ←/→ thinking · enter apply${contextHint}${favoriteHint} · esc cancel`
-      : `↑↓ select · type to search · enter apply${contextHint}${favoriteHint} · esc cancel`;
+      ? `↑↓ select${searchHint} · ←/→ thinking · enter apply${contextHint}${favoriteHint} · esc cancel`
+      : `↑↓ select${searchHint} · enter apply${contextHint}${favoriteHint} · esc cancel`;
   }
 
 
@@ -478,7 +515,7 @@ export class TuiModelPicker implements Component, Focusable {
   }
 
   private renderModelControl(): string[] {
-    const hasModelControls = this.models.some(
+    const hasModelControls = this.pickerModels.some(
       (model) =>
         contextWindowOptions(model).length > 1 ||
         supportsTuiEffort(model) ||
@@ -551,6 +588,10 @@ function favoriteRowValue(key: ModelKey): string {
 
 function rowModelKey(value: string): ModelKey {
   return value.startsWith(FAVORITE_ROW_PREFIX) ? value.slice(FAVORITE_ROW_PREFIX.length) : value;
+}
+
+function filterMatchesModel(model: TuiPickerModel, normalizedQuery: string): boolean {
+  return searchableModelText(model).includes(normalizedQuery);
 }
 
 function searchableModelText(model: TuiModel): string {

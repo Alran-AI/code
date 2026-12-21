@@ -64,9 +64,22 @@ export class UsageVisualization implements Component {
       metric('Output', formatCompact(this.data.outputTokens)),
       metric('Total', formatCompact(this.data.totalTokens)),
     ];
-    if (width >= INLINE_METRICS_MIN_WIDTH) return [heading, metrics.join('     ')];
-    if (width >= 26) return [heading, metrics.slice(0, 2).join('   '), metrics[2] ?? ''];
-    return [heading, ...metrics];
+    const detailMetrics = [
+      ...(this.data.turns === undefined ? [] : [metric('Turns', formatCompact(this.data.turns))]),
+      ...(this.data.costUsd === undefined ? [] : [metric('Cost', formatUsd(this.data.costUsd))]),
+    ];
+    if (width >= INLINE_METRICS_MIN_WIDTH) {
+      return [heading, metrics.join('     '), ...(detailMetrics.length ? [detailMetrics.join('     ')] : [])];
+    }
+    if (width >= 26) {
+      return [
+        heading,
+        metrics.slice(0, 2).join('   '),
+        metrics[2] ?? '',
+        ...(detailMetrics.length ? detailMetrics : []),
+      ];
+    }
+    return [heading, ...metrics, ...detailMetrics];
   }
 }
 
@@ -113,11 +126,17 @@ function renderContextSummary(
   const usedPercent = Math.round(utilization * 100);
   const capacity = `${usedPercent}% used · ${100 - usedPercent}% free`;
   const tokens = `${formatCompact(context.usedTokens)} / ${formatCompact(context.windowTokens)}`;
-  const detail = `${capacity} · ${tokens}`;
+  const trigger = context.compactionTriggerAtTokens;
+  const compacting = typeof trigger === 'number' && trigger > 0 && trigger < context.windowTokens;
+  const detail = compacting
+    ? `${capacity} · auto-compact at ${formatCompact(trigger)} · ${tokens}`
+    : `${capacity} · ${tokens}`;
   if (capacityBarWidth(barWidth) + 3 + visibleWidth(detail) <= width) {
     return [heading, `${bar}   ${chalk.hex(colors.text)(detail)}`];
   }
-  return [heading, bar, chalk.hex(colors.text)(capacity), chalk.hex(colors.dim)(tokens)];
+  return compacting
+    ? [heading, bar, chalk.hex(colors.text)(capacity), chalk.hex(colors.text)(`auto-compact at ${formatCompact(trigger)}`), chalk.hex(colors.dim)(tokens)]
+    : [heading, bar, chalk.hex(colors.text)(capacity), chalk.hex(colors.dim)(tokens)];
 }
 
 function renderAccountSummary(
@@ -149,6 +168,15 @@ function renderAccountRow(item: TranscriptUsageAccountRow, width: number): strin
   return visibleWidth(lead) + 2 + visibleWidth(detail) <= width
     ? [composeEdges(lead, detail, width)]
     : [composeEdges(label, detail, width), bar];
+}
+
+function formatUsd(value: number): string {
+  return new Intl.NumberFormat('en-US', {
+    style: 'currency',
+    currency: 'USD',
+    minimumFractionDigits: 2,
+    maximumFractionDigits: 6,
+  }).format(value);
 }
 
 function metric(label: string, value: string): string {

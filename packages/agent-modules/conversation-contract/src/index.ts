@@ -7,6 +7,7 @@ export type ConversationSource =
   | "thread-goal"
   | "questionnaire"
   | "communication"
+  | "link"
   | "code_review"
   | "greeting"
   | "channel:wechat"

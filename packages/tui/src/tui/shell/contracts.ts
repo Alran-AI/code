@@ -61,10 +61,23 @@ export interface TuiShellState {
    * run deliberately blanked the item.
    */
   customStatusText?: string;
+  /**
+   * Pre-formatted run hints for the footer (keybinding + verb, e.g.
+   * `enter steer`). Absent while the run offers nothing worth hinting at.
+   * The status line renders at most two of them; when space runs out the
+   * second hint shrinks away and the first is the last segment to drop.
+   */
+  runHints?: readonly string[];
 }
 
 /** Minimal context usage projection the status line needs. */
 export interface TuiShellContextUsage {
   readonly usedTokens: number;
   readonly contextWindowTokens?: number;
+  /**
+   * Token count where automatic compaction starts (the Runtime's own trigger
+   * formula). When present the context gauge counts down to this instead of
+   * the full window, matching when compaction actually fires.
+   */
+  readonly compactionTriggerAtTokens?: number;
 }

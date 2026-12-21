@@ -1,5 +1,11 @@
 import { describe, expect, it } from "vitest";
-import { ALRAN_MODELS } from "../src/alran-model-catalog.js";
+import {
+  ALRAN_MODELS,
+  isRetiredAlranModel,
+  retiredAlranModelIds,
+  type AlranModelConfig,
+} from "../src/alran-model-catalog.js";
+import { isRetiredModelConfig, listPickerModelIds } from "../src/model-availability.js";
 import {
   ALRAN_MODEL_TO_GATEWAY_ID,
   isByokOttiliModel,
@@ -41,6 +47,56 @@ describe("ALRAN_MODELS catalog", () => {
     expect(ALRAN_MODELS["Alran-Werk"]!.thinking?.effortOptions).toContain("minimal");
     // Werk can also be told not to think at all — as a variant, not as an effort level.
     expect(ALRAN_MODELS["Alran-Werk"]!.variants?.["none-thinking"]).toBeDefined();
+  });
+});
+
+describe("retired model flag", () => {
+  const catalog: Record<string, AlranModelConfig> = {
+    current: { name: "Current" },
+    old: { name: "Old", retired: true },
+    alsoOld: { name: "Also old", retired: true },
+    deprecatedOnly: { name: "Deprecated only", status: "deprecated" },
+  };
+
+  it("reports retired ids from the flag", () => {
+    expect(retiredAlranModelIds(catalog)).toEqual(["old", "alsoOld"]);
+    expect(isRetiredAlranModel(catalog, "old")).toBe(true);
+    expect(isRetiredAlranModel(catalog, "current")).toBe(false);
+    expect(isRetiredAlranModel(catalog, "missing")).toBe(false);
+  });
+
+  it("treats only an explicit retired flag as retired", () => {
+    expect(isRetiredModelConfig({ retired: true })).toBe(true);
+    expect(isRetiredModelConfig({ status: "deprecated" })).toBe(false);
+    expect(isRetiredModelConfig({})).toBe(false);
+    expect(isRetiredModelConfig(undefined)).toBe(false);
+  });
+
+  it("hides retired models except the active one", () => {
+    const config = { provider: { alran: { models: catalog } } };
+    expect(listPickerModelIds(config, "alran", "current", "en-local" as never)).toEqual([
+      "current",
+      "deprecatedOnly",
+    ]);
+    expect(listPickerModelIds(config, "alran", "old", "en-local" as never)).toEqual([
+      "current",
+      "old",
+      "deprecatedOnly",
+    ]);
+    expect(listPickerModelIds(config, "alran", undefined, "en-local" as never)).toEqual([
+      "current",
+      "deprecatedOnly",
+    ]);
+  });
+
+  it("keeps an empty catalog empty", () => {
+    expect(listPickerModelIds({ provider: { alran: { models: {} } } }, "alran", "old", "en-local" as never)).toEqual([]);
+    expect(listPickerModelIds({}, "alran", "old", "en-local" as never)).toEqual([
+      "Alran-Werk",
+      "anthropic/claude-sonnet-5.5",
+      "anthropic/claude-opus-5.5",
+    ]);
+    expect(retiredAlranModelIds({})).toEqual([]);
   });
 });
 

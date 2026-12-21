@@ -1,4 +1,8 @@
-import { isLegacyManagedAlranProvider } from "@alran/config";
+import { isLegacyManagedAlranProvider, type RateLimitMode } from "@alran/config";
+import {
+  isValidCompactionTriggerSetting,
+  resolveCompactionTokenBudget,
+} from "@alran/context-manager";
 import {
   normalizeTuiPermissionMode,
   type TuiPermissionMode,
@@ -44,6 +48,13 @@ export class TuiProductAccess {
     private readonly context: TuiRuntimeAccessContext,
     private readonly defaultAgentName: string,
     private readonly workspaceDir?: string,
+    private readonly options?: {
+      /**
+       * Reads the user `contextManagement.compactionTriggerAt` like the
+       * Runtime's compactor does; undefined means the built-in trigger only.
+       */
+      readonly readCompactionTriggerAt?: () => number | undefined;
+    },
   ) {}
 
   async getAccountStatus(
@@ -110,6 +121,20 @@ export class TuiProductAccess {
   /** Undefined when this Runtime cannot persist the switch. */
   async setPtcEnabled(enabled: boolean): Promise<boolean | undefined> {
     return this.context.service('config.ptc.write').setPtcEnabled(enabled);
+  }
+
+  /** Undefined when this Runtime cannot read the rate-limit behavior. */
+  async getRateLimitMode(): Promise<string | undefined> {
+    return this.context.service('config.rate-limit.read').getRateLimitMode();
+  }
+
+  /** Undefined when this Runtime cannot persist the rate-limit behavior. */
+  async setRateLimitMode(mode: string, retryIntervalMs?: number): Promise<string | undefined> {
+    // The CLI/TUI boundary only carries strings; the mode and interval are validated by the config writer.
+    return this.context.service('config.rate-limit.write').setRateLimitMode(
+      mode as RateLimitMode,
+      retryIntervalMs,
+    );
   }
 
   async listModels(sessionId?: string): Promise<TuiModel[]> {
@@ -356,11 +381,27 @@ export class TuiProductAccess {
         selected.modelId !== session.model?.modelId)
         ? selected
         : (session.model ?? selected);
-    return projectTuiContextSnapshot({
+    const snapshot = projectTuiContextSnapshot({
       messages: messagesResponse.messages ?? [],
       active: session.status?.statusType === 1,
       model,
     });
+    const triggerAtTokens = resolveTuiCompactionTriggerAtTokens(
+      snapshot.model?.contextWindow,
+      // The trigger formula takes the model's configured output budget. The
+      // Session model view omits it, so read it from the selected catalog row —
+      // the same row the Runtime resolves the request's output limit from.
+      selected?.maxOutputTokens,
+      this.options?.readCompactionTriggerAt?.(),
+    );
+    if (triggerAtTokens === undefined) return snapshot;
+    return {
+      ...snapshot,
+      compaction: {
+        ...(snapshot.compaction ?? { state: "never" }),
+        triggerAtTokens,
+      },
+    };
   }
 
   async getActiveRun(sessionId: string): Promise<TuiActiveRunSnapshot> {
@@ -491,4 +532,32 @@ function projectTuiModelCatalogEntry(input: unknown): TuiModel {
           : {}),
     },
   };
+}
+
+/**
+ * Resolves where automatic compaction starts for the current model, using the
+ * Runtime's own trigger formula (`resolveCompactionTokenBudget`), so the status
+ * line counts down to the same point the compactor fires at rather than to the
+ * full window. Returns undefined when the window is unknown — the gauge then
+ * has no trigger to count down to and stays silent.
+ */
+export function resolveTuiCompactionTriggerAtTokens(
+  contextWindow: number | undefined,
+  configuredMaxOutputTokens: number | undefined,
+  configuredTriggerAt: number | undefined,
+): number | undefined {
+  if (contextWindow === undefined || !Number.isFinite(contextWindow) || contextWindow <= 0) {
+    return undefined;
+  }
+  // The runtime warns once and ignores an invalid setting; match that here.
+  const triggerAt =
+    configuredTriggerAt !== undefined && isValidCompactionTriggerSetting(configuredTriggerAt)
+      ? configuredTriggerAt
+      : undefined;
+  const { automaticTriggerAt } = resolveCompactionTokenBudget({
+    contextWindow,
+    configuredMaxOutputTokens: configuredMaxOutputTokens ?? 0,
+    compactionTriggerAt: triggerAt,
+  });
+  return automaticTriggerAt;
 }

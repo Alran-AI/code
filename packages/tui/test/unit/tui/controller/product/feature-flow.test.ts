@@ -1252,6 +1252,43 @@ describe("TuiFeatureFlow", () => {
     expect(stripAnsi(panel.render(100).join("\n"))).toBe(localOutput);
   });
 
+  it("names files skipped for oversized frontmatter in account status", async () => {
+    const harness = createHarness();
+    harness.runtime.listSkills.mockResolvedValue({
+      skills: [],
+      hasMore: false,
+      diagnostics: [
+        {
+          code: "frontmatter_too_large",
+          level: "warning",
+          path: "/workspace/skills/big/SKILL.md",
+          bytes: 70000,
+          limit: 65536,
+          message: "oversized",
+        },
+      ],
+    } as never);
+
+    await harness.flow.showAccountStatus();
+
+    const panel = harness.shown[0] as { render(width: number): string[] };
+    const output = stripAnsi(panel.render(120).join("\n"));
+    expect(output).toContain("Skipped (frontmatter over 64 KB):");
+    expect(output).toContain(
+      "/workspace/skills/big/SKILL.md — frontmatter is 70000 bytes (limit 65536)",
+    );
+  });
+
+  it("keeps account status identical when no oversized frontmatter was skipped", async () => {
+    const harness = createHarness();
+
+    await harness.flow.showAccountStatus();
+    const panel = harness.shown[0] as { render(width: number): string[] };
+    const before = stripAnsi(panel.render(120).join("\n"));
+
+    expect(before).not.toContain("Skipped (frontmatter over 64 KB):");
+  });
+
   it("shows signed-in account usage before a Session exists", async () => {
     const harness = createHarness();
     harness.clearSession();

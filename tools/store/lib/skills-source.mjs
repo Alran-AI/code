@@ -7,6 +7,9 @@ import { join, relative, sep } from "node:path";
 const SEGMENT = /^[A-Za-z0-9._-]+$/u;
 const WINDOWS_RESERVED = /^(?:CON|PRN|AUX|NUL|COM[1-9]|LPT[1-9])(?:\..*)?$/iu;
 const SKILL_NAME = /^[a-z0-9]+(?:-[a-z0-9]+)*$/u;
+// A Skill is unpacked into a folder named after it, so its name is a path segment of the package
+// it comes from. The client holds a Skill name to the same 128 bytes the package format allows.
+const SKILL_NAME_BYTES = 128;
 const SEMVER = /^(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)(?:-[0-9A-Za-z.-]+)?(?:\+[0-9A-Za-z.-]+)?$/u;
 // Build leftovers that are never part of a Skill.
 const JUNK_DIRECTORIES = new Set(["__pycache__", ".git", "node_modules", ".pytest_cache", ".mypy_cache"]);
@@ -60,7 +63,7 @@ function titleCase(name) {
     .join(" ");
 }
 
-function listSkillFiles(directory, root, problems) {
+function listSkillFiles(directory, root, problems, keep, prefix) {
   const files = [];
   for (const entry of readdirSync(directory, { withFileTypes: true })) {
     const full = join(directory, entry.name);
@@ -71,7 +74,7 @@ function listSkillFiles(directory, root, problems) {
     }
     if (info.isDirectory()) {
       if (JUNK_DIRECTORIES.has(entry.name)) continue;
-      files.push(...listSkillFiles(full, root, problems));
+      files.push(...listSkillFiles(full, root, problems, keep, prefix));
       continue;
     }
     if (!info.isFile()) {
@@ -80,6 +83,10 @@ function listSkillFiles(directory, root, problems) {
     }
     if (JUNK_FILES.test(entry.name)) continue;
     const path = relative(root, full).split(sep).join("/");
+    // A file that git ignores (the local setting of a tool, a note of a developer) is not part of
+    // the source: a build that publishes it would differ from the build of the same source on a
+    // clean checkout.
+    if (keep && !keep.has(prefix ? `${prefix}/${path}` : path)) continue;
     const segments = path.split("/");
     if (segments.length > 14) problems.push(`${path} is nested too deeply`);
     for (const segment of segments) {
@@ -104,6 +111,7 @@ export function readSkills(sourceRoot, options = {}) {
   const titles = options.titles ?? {};
   const groups = options.groups ?? {};
   const versions = options.versions ?? {};
+  const keep = options.keep;
   const problems = [];
   const candidates = [];
   const catalogPath = join(sourceRoot, "catalog.json");
@@ -129,6 +137,9 @@ export function readSkills(sourceRoot, options = {}) {
     const directory = join(sourceRoot, candidate.path);
     const found = [];
     if (!SKILL_NAME.test(candidate.name)) found.push(`"${candidate.name}" is not a Skill name`);
+    else if (Buffer.byteLength(candidate.name) > SKILL_NAME_BYTES) {
+      found.push(`"${candidate.name}" is longer than ${SKILL_NAME_BYTES} bytes`);
+    }
     if (!existsSync(join(directory, "SKILL.md"))) found.push("has no SKILL.md");
     let front;
     if (found.length === 0) {
@@ -144,7 +155,7 @@ export function readSkills(sourceRoot, options = {}) {
       }
       if (!front.get("description")) found.push("SKILL.md has no description");
     }
-    const files = found.length === 0 ? listSkillFiles(directory, directory, found) : [];
+    const files = found.length === 0 ? listSkillFiles(directory, directory, found, keep, candidate.path) : [];
     if (found.length > 0) {
       problems.push(...found.map((problem) => `${candidate.name}: ${problem}`));
       continue;
@@ -156,9 +167,13 @@ export function readSkills(sourceRoot, options = {}) {
       problems.push(`${candidate.name}: version "${version}" is not SemVer`);
       continue;
     }
+    // The title a source gives a Skill it names after its display name, beside the name the config
+    // or the catalogue holds.
+    const named = titles[candidate.name] ?? candidate.title ?? front.get("title");
+    const title = named && named !== titleCase(candidate.name) ? named : titleCase(candidate.name);
     skills.push({
       name: candidate.name,
-      title: titles[candidate.name] ?? (candidate.title && candidate.title !== titleCase(candidate.name) ? candidate.title : titleCase(candidate.name)),
+      title,
       description: front.get("description").replace(/\s+/gu, " ").trim(),
       version,
       group: groups[candidate.package] ?? titleCase(candidate.package),

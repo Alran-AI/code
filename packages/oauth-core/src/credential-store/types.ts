@@ -21,6 +21,13 @@ export interface StoredCredential {
   scopes: string[];
   audience: typeof ALRAN_OAUTH_AUDIENCE;
   expiresAtMs: number;
+  /**
+   * When this access token was issued (same clock as `expiresAtMs`), so the
+   * original `expires_in` lifetime is `expiresAtMs - issuedAtMs`. Token
+   * grants always record it; credentials persisted before half-life refresh
+   * have no `issuedAtMs` and keep the legacy expiry-only behaviour.
+   */
+  issuedAtMs?: number;
   generation: number;
   subject?: string;
   accountId?: string;
@@ -79,6 +86,8 @@ export function parseStoredCredential(value: unknown): StoredCredential {
     candidate.audience === ALRAN_OAUTH_AUDIENCE &&
     typeof candidate.expiresAtMs === 'number' &&
     Number.isFinite(candidate.expiresAtMs) &&
+    (candidate.issuedAtMs === undefined ||
+      (typeof candidate.issuedAtMs === 'number' && Number.isFinite(candidate.issuedAtMs))) &&
     Number.isSafeInteger(candidate.generation) &&
     (candidate.generation as number) >= 0 &&
     isOptionalString(candidate.subject) &&

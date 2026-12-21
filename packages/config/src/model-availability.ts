@@ -31,6 +31,13 @@ export type ModelCallRoute =
 /** Where the selected model came from; decides the failure handling. */
 export type ModelSelectionSource = 'explicit_request' | 'session_override' | 'config_default';
 
+/** Whether a model config is flagged retired (picker-hidden unless in use). */
+export function isRetiredModelConfig(
+  model: { readonly retired?: unknown } | undefined | null,
+): boolean {
+  return model?.retired === true;
+}
+
 export type ModelAvailabilityErrorCode =
   | 'MODEL_NOT_AVAILABLE_FOR_ROUTE'
   | 'DEFAULT_MODEL_NOT_AVAILABLE_FOR_ROUTE';
@@ -41,7 +48,9 @@ export interface ModelAvailabilityProviderView {
     readonly baseURL?: unknown;
     readonly [key: string]: unknown;
   };
-  readonly models?: Readonly<Record<string, { readonly enabled?: unknown }>>;
+  readonly models?: Readonly<
+    Record<string, { readonly enabled?: unknown; readonly retired?: unknown }>
+  >;
   readonly model_order?: unknown;
 }
 
@@ -136,6 +145,38 @@ export function listRouteModelIds(
     case 'configured_provider':
       return configuredModelIds(config.provider?.[providerId]);
   }
+}
+
+/**
+ * Model ids shown in the `/model` picker: the route list minus retired
+ * models, except the active model (`activeModelId`), which stays visible so
+ * it can be re-selected. Availability (`resolveModelAvailability`) is
+ * unchanged — a retired-but-active model remains selectable.
+ */
+export function listPickerModelIds(
+  config: ModelAvailabilityConfigView,
+  providerId: string,
+  activeModelId: string | undefined,
+  preset: PresetKey,
+): readonly string[] {
+  const active = activeModelId?.trim();
+  return listRouteModelIds(config, providerId, preset).filter(
+    (modelId) => modelId === active || !isRetiredModelConfig(modelConfigForPicker(config, providerId, modelId)),
+  );
+}
+
+function modelConfigForPicker(
+  config: ModelAvailabilityConfigView,
+  providerId: string,
+  modelId: string,
+): { readonly retired?: unknown } | undefined {
+  const providers = config.provider;
+  const models =
+    providers?.[providerId]?.models ??
+    (providerId === MANAGED_ALRAN_PROVIDER_ID || providerId === ALRAN_API_PROVIDER_ID
+      ? providers?.[MANAGED_ALRAN_PROVIDER_ID]?.models ?? ALRAN_MODELS
+      : undefined);
+  return models?.[modelId];
 }
 
 /** The single availability answer shared by list, save and Turn execution. */

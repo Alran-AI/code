@@ -75,7 +75,7 @@ describe('TuiStatusLine default items', () => {
     const standard = render(BASE_STATE);
     expect(stripAnsi(standard)).toMatchInlineSnapshot(`
       "
-      ~/repo │ ◇ Ship status line │ ⎇ feat/status-line │ Auto │ ✦ m2 · Thinking On"
+      Auto │ ~/repo │ ◇ Ship status line │ ⎇ feat/status-line │ ✦ m2 · Thinking On"
     `);
     expect(render({ ...BASE_STATE, lightweightMode: false })).toBe(standard);
 
@@ -289,6 +289,63 @@ describe('context-remaining item', () => {
     const narrow = render(state, 16);
     expect(narrow).not.toContain('Context 75% left');
     expect(narrow).toContain('75%');
+  });
+
+  it('counts down to the compaction trigger when the Runtime resolved one', () => {
+    const line = render({
+      ...BASE_STATE,
+      statusLineItems: items,
+      contextUsage: {
+        usedTokens: 60_000,
+        contextWindowTokens: 100_000,
+        compactionTriggerAtTokens: 80_000,
+      },
+      contextWindowTokens: 100_000,
+    });
+    expect(line).toContain('Context 25% left until auto-compact');
+  });
+
+  it('keeps the full-window percentage when no trigger is known', () => {
+    const line = render({
+      ...BASE_STATE,
+      statusLineItems: items,
+      contextUsage: { usedTokens: 60_000, contextWindowTokens: 100_000 },
+      contextWindowTokens: 100_000,
+    });
+    expect(line).toContain('Context 40% left');
+    expect(line).not.toContain('until auto-compact');
+  });
+
+  it('ignores a trigger outside the resolved window', () => {
+    const line = render({
+      ...BASE_STATE,
+      statusLineItems: items,
+      contextUsage: {
+        usedTokens: 60_000,
+        contextWindowTokens: 100_000,
+        compactionTriggerAtTokens: 120_000,
+      },
+      contextWindowTokens: 100_000,
+    });
+    expect(line).toContain('Context 40% left');
+    expect(line).not.toContain('until auto-compact');
+  });
+
+  it('drops the qualifier when shrinking to the compact label', () => {
+    const state: TuiShellState = {
+      ...BASE_STATE,
+      statusLineItems: ['current-dir', 'context-remaining'],
+      contextUsage: {
+        usedTokens: 60_000,
+        contextWindowTokens: 100_000,
+        compactionTriggerAtTokens: 80_000,
+      },
+    };
+    expect(render(state)).toContain('until auto-compact');
+
+    const narrow = render(state, 30);
+    expect(narrow).not.toContain('until auto-compact');
+    expect(narrow).toContain('25%');
   });
 });
 
@@ -608,9 +665,9 @@ describe('context meter item', () => {
 
   it('stays out of the default status line', () => {
     expect(TUI_STATUS_LINE_DEFAULT_ITEMS).toEqual([
-      'current-dir', 'session-title', 'git-branch', 'review-link', 'plan-mode',
-      'approval-mode', 'model-with-reasoning', 'context-window', 'subagent',
-      'token-quota', 'context-remaining',
+      'approval-mode', 'run-hints', 'current-dir', 'session-title', 'git-branch',
+      'review-link', 'plan-mode', 'model-with-reasoning', 'context-window',
+      'subagent', 'token-quota', 'context-remaining',
     ]);
     const state = {
       ...BASE_STATE,

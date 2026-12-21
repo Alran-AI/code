@@ -69,7 +69,9 @@ export function parseTuiExternalEditorCommand(command: string): ParsedTuiExterna
       }
       if (character === '\\' && quote === '"') {
         const next = command[index + 1];
-        if (next === '"' || next === '\\') {
+        // POSIX: inside double quotes a backslash escapes only $, `, ", \ and
+        // newline; before any other character it stays literal.
+        if (next === '"' || next === '\\' || next === '$' || next === '`') {
           current += next;
           index += 1;
           tokenStarted = true;
@@ -96,7 +98,11 @@ export function parseTuiExternalEditorCommand(command: string): ParsedTuiExterna
     }
     if (character === '\\') {
       const next = command[index + 1];
-      if (next && (/\s/u.test(next) || next === "'" || next === '"' || next === '\\')) {
+      // POSIX: outside quotes a backslash escapes the next character literally
+      // (`/opt/my\ editor/bin/ed`, `\/opt\/editor`). A backslash before an
+      // alphanumeric stays literal so unquoted Windows paths such as
+      // `C:\Tools\editor.exe` keep their separators.
+      if (next && !/[A-Za-z0-9]/u.test(next)) {
         current += next;
         index += 1;
         tokenStarted = true;
@@ -109,9 +115,27 @@ export function parseTuiExternalEditorCommand(command: string): ParsedTuiExterna
 
   if (quote) throw new Error('External editor command has an unmatched quote.');
   if (tokenStarted) tokens.push(current);
-  const [executable, ...args] = tokens;
-  if (!executable) throw new Error('External editor command is empty.');
-  return { executable, args };
+  const [rawExecutable, ...args] = tokens;
+  if (!rawExecutable) throw new Error('External editor command is empty.');
+  return { executable: unwrapQuotedExecutable(rawExecutable), args };
+}
+
+// `EDITOR='"/path/with space/editor"'` (a shell-exportable value) tokenizes
+// to a single executable token still wrapped in one layer of quotes: the
+// inner `"` characters are literal inside the outer single quotes per POSIX.
+// Unwrap exactly one matching layer so the spawn target is the bare path;
+// a wrapping pair requires at least one character inside.
+function unwrapQuotedExecutable(executable: string): string {
+  const first = executable[0];
+  const last = executable[executable.length - 1];
+  if (
+    executable.length > 2 &&
+    (first === "'" || first === '"') &&
+    last === first
+  ) {
+    return executable.slice(1, -1);
+  }
+  return executable;
 }
 
 export async function editTuiDraftInExternalEditor(

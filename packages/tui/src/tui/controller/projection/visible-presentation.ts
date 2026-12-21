@@ -169,14 +169,22 @@ function resolveVisibleActivity(input: ResolveTuiVisiblePresentationInput): TuiA
   }
   if (input.activePermission || input.activeQuestionnaire) return { phase: 'idle', runId };
   if (input.snapshot.status === 'starting') {
-    return runId
-      ? { phase: 'loading', runId, ...controls }
-      : { phase: 'loading', loadingTarget: 'session' };
+    if (runId) {
+      const thinking = input.transcript.hasActiveThinking(runId);
+      return {
+        phase: 'loading',
+        runId,
+        ...(thinking ? { thinking: true } : {}),
+        ...controls,
+      };
+    }
+    return { phase: 'loading', loadingTarget: 'session' };
   }
   if (runId) {
+    const thinking = input.transcript.hasActiveThinking(runId);
     return input.transcript.hasConcreteTurnActivity(runId)
-      ? { phase: 'running', runId, ...controls }
-      : { phase: 'loading', runId, ...controls };
+      ? { phase: 'running', runId, ...(thinking ? { thinking: true } : {}), ...controls }
+      : { phase: 'loading', runId, ...(thinking ? { thinking: true } : {}), ...controls };
   }
   return { phase: 'idle' };
 }
@@ -353,7 +361,15 @@ function resolveStableShell(input: ResolveTuiVisiblePresentationInput): TuiShell
     ...resolveAccountShellState(input.snapshot.account, input.selectedModel, input.selectedEffort),
     sessionCount: input.snapshot.sessions.length,
     sessionCacheReadRatio: sessionCacheMetrics?.cacheReadRatio,
-    contextUsage: input.snapshot.contextSnapshot?.contextUsage,
+    contextUsage:
+      input.snapshot.contextSnapshot?.contextUsage &&
+      input.snapshot.contextSnapshot.compaction?.triggerAtTokens !== undefined
+        ? {
+            ...input.snapshot.contextSnapshot.contextUsage,
+            compactionTriggerAtTokens:
+              input.snapshot.contextSnapshot.compaction.triggerAtTokens,
+          }
+        : input.snapshot.contextSnapshot?.contextUsage,
     contextWindowTokens:
       input.snapshot.contextSnapshot?.model?.contextWindow ??
       (session ? undefined : input.selectedModel?.contextLimit),

@@ -1,4 +1,4 @@
-import { describe, expect, it, vi } from "vitest";
+import { afterAll, describe, expect, it, vi } from "vitest";
 import { mkdtemp, readFile, rm, writeFile, mkdir } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -7,6 +7,8 @@ import {
   type TerminalCapabilities,
 } from "../../src/tui/platform/terminal-capabilities.js";
 import {
+  getCapabilities,
+  setCapabilities,
   stripTerminalSequences,
   TuiAltScreen,
   VStack,
@@ -52,6 +54,18 @@ import { TuiFailure } from "../../src/failure.js";
 import { LIGHTWEIGHT_SESSION_PURPOSE } from "@alran/protocol/local";
 import { TuiClipboardImageError } from "../../src/host/clipboard-image.js";
 import { readConversationStopConfig } from "@alran/config";
+
+// The real launcher runs in the startup cases below, and its Link host is a
+// process-level side effect: it writes the link registry and binds a socket
+// under the test's temp dataDir, which can land after teardown starts
+// (ENOTEMPTY rmdir under CI load). Link is covered by its own suites; keep it
+// off here so these TUI behavior tests stay hermetic.
+const previousLinkOff = process.env.ALRAN_LINK_OFF;
+process.env.ALRAN_LINK_OFF = "1";
+afterAll(() => {
+  if (previousLinkOff === undefined) delete process.env.ALRAN_LINK_OFF;
+  else process.env.ALRAN_LINK_OFF = previousLinkOff;
+});
 
 // Keep every case off the developer's real config: the cases below were written
 // for Esc also stopping delegated agents and background bash, so that stays the
@@ -1576,7 +1590,7 @@ describe("createTuiApp", () => {
       sessions: [],
     });
     expect(app.tui.render(80).join("\n")).toContain(
-      "Error · Couldn't load sessions:",
+      "failed · Couldn't load sessions:",
     );
     await app.stop();
   });
@@ -3259,11 +3273,10 @@ describe("createTuiApp", () => {
     await vi.waitFor(() => {
       const rendered = app.tui.render(80).join("\n");
       expect(rendered).toContain("Reading (src/cart/price.ts)");
-      expect(rendered).toContain("Running");
+      expect(rendered).toContain("▎ running");
       expect(rendered).not.toContain("Running · 0s");
       expect(rendered).not.toContain("Running · Read");
       expect(rendered).not.toContain("Alran · Running");
-      expect(rendered).toContain("Ctrl+O details");
       expect(rendered).toContain("Esc stop");
       expect(rendered).not.toContain("Enter run next");
       expect(rendered).not.toContain("Message · Enter send");
@@ -3300,9 +3313,10 @@ describe("createTuiApp", () => {
         yield { type: "done", turnId: "turn-custom-queue" };
       },
     );
+    const terminal = new FakeTerminal();
     const app = createTuiApp({
       runtime,
-      terminal: new FakeTerminal(),
+      terminal,
       version: "0.1.0",
       workspaceDir: "/workspace",
       keybindings: keybindings.registry,
@@ -3310,11 +3324,15 @@ describe("createTuiApp", () => {
     await app.ready;
     keybindings.manager.setUserBindings({ "run.queue-draft": "ctrl+enter" });
     const submission = app.submit("Inspect the repository");
+    for (const character of "Check the edge cases") app.editor.handleInput(character);
 
     try {
       await vi.waitFor(() => {
         const rendered = stripAnsi(app.tui.render(100).join("\n"));
-        expect(rendered).toContain("Running");
+        // Round 5: an active thinking cell replaces the running/loading
+        // phase label in the activity line; the footer carries the run hints.
+        expect(rendered).toContain("thinking");
+        expect(rendered).toContain("Enter steer");
         expect(rendered).toContain("Ctrl+Enter queue");
         expect(rendered).not.toContain("Alt+Enter queue");
         expect(
@@ -3330,7 +3348,7 @@ describe("createTuiApp", () => {
     }
   });
 
-  it("shows running Thinking in chat and opens the full Transcript with /transcript", async () => {
+  it("shows running Thinking in the activity line and the transcript panel", async () => {
     const terminal = new FakeTerminal();
     const runtime = createRuntime();
     let finishThinking: (() => void) | undefined;
@@ -3375,18 +3393,17 @@ describe("createTuiApp", () => {
         expect(thinking?.content).toBe("Inspecting the repository");
         expect(thinking?.expanded).toBeUndefined();
         const rendered = app.tui.render(80).join("\n");
-        expect(rendered).toContain("Running");
-        expect(rendered).not.toContain("Running · 0s");
-        expect(rendered).toContain(`${formatTuiShortcut("alt+enter")} queue`);
-        expect(rendered).toContain("Enter steer");
+        // Round 5: the activity line carries the "thinking" state word; the
+        // chat transcript renders no thinking line in any display mode. The
+        // footer carries the run hint for the empty composer.
+        expect(rendered).toContain("thinking");
         expect(rendered).not.toContain(`${formatTuiShortcut("ctrl+x")} steer`);
-        expect(rendered).toContain("Ctrl+O details");
         expect(rendered).toContain("Esc stop");
-        expect(rendered).toContain("Thinking…");
+        expect(rendered).not.toContain("queue");
+        expect(rendered).not.toContain("Thinking…");
         expect(rendered).not.toContain("Alran ·");
-        expect(rendered).not.toContain("Thinking · Inspecting the repository");
         expandedThinkingRows = countThinkingBodyRows(rendered);
-        expect(expandedThinkingRows).toBeGreaterThan(0);
+        expect(expandedThinkingRows).toBe(0);
       });
 
       await app.submit("/transcript");
@@ -3397,10 +3414,17 @@ describe("createTuiApp", () => {
           id: "transcript",
         });
         expect(rendered).toContain("Transcript");
-        expect(rendered).not.toContain("Inspecting the repository");
-        expect(countThinkingBodyRows(rendered)).toBeLessThan(
-          expandedThinkingRows,
-        );
+        // The running thinking cell is listed in the panel; its body stays
+        // folded until the detail is expanded.
+        expect(rendered).toContain("Thinking");
+        expect(countThinkingBodyRows(rendered)).toBe(0);
+      });
+
+      // Ctrl+O expands every cell detail: the reasoning becomes inspectable.
+      terminal.input?.("\x0f");
+      await vi.waitFor(() => {
+        const rendered = renderTerminalViewport(app, terminal);
+        expect(countThinkingBodyRows(rendered)).toBeGreaterThan(0);
       });
 
       terminal.input?.("\x14");
@@ -3640,7 +3664,7 @@ describe("createTuiApp", () => {
     await app.stop();
   });
 
-  it("keeps settled Thinking hidden until Ctrl+O requests transcript details", async () => {
+  it("keeps settled Thinking out of the chat transcript in every display mode", async () => {
     const terminal = new FakeTerminal();
     const app = createTuiApp({
       runtime: createRuntime(),
@@ -3660,12 +3684,14 @@ describe("createTuiApp", () => {
       updatedAtMs: 3_201,
     });
 
+    // Round 5: internal reasoning never renders in the chat transcript.
     const compact = app.tui.render(80).join("\n");
-    expect(compact).toContain("Thought for 3.2s");
+    expect(compact).not.toContain("Thought for 3.2s");
     expect(compact).not.toContain("Private settled reasoning");
 
+    // Ctrl+O (detailed) must not surface it either.
     terminal.input?.("\x0f");
-    expect(app.tui.render(80).join("\n")).toContain(
+    expect(app.tui.render(80).join("\n")).not.toContain(
       "Private settled reasoning",
     );
 
@@ -3673,6 +3699,15 @@ describe("createTuiApp", () => {
     expect(app.tui.render(80).join("\n")).not.toContain(
       "Private settled reasoning",
     );
+
+    // The store keeps the settled cell (durability); it stays inspectable
+    // via the /transcript inspector.
+    const cell = app.transcript.snapshot().find(
+      (c) => c.id === "thinking-detail-toggle",
+    );
+    expect(cell?.kind).toBe("thinking");
+    expect(cell?.content).toBe("Private settled reasoning");
+    expect(cell?.durationMs).toBe(3_200);
 
     await app.stop();
   });
@@ -3748,7 +3783,12 @@ describe("createTuiApp", () => {
     expect(app.interaction.isActive()).toBe(true);
     expect(terminal.mouseTracking).toBe(false);
 
+    // Batch 7 (/help search): typing now filters commands by the typed
+    // query instead of closing the panel; Enter ends the search and a
+    // second Enter closes Help.
     terminal.input?.("m");
+    terminal.input?.("\r");
+    expect(app.interaction.isActive()).toBe(true);
     terminal.input?.("\r");
 
     expect(app.tui.hasOverlay()).toBe(false);
@@ -3905,7 +3945,7 @@ describe("createTuiApp", () => {
 
     try {
       await vi.waitFor(() =>
-        expect(app.tui.render(80).join("\n")).toContain("Running"),
+        expect(app.tui.render(80).join("\n")).toContain("▎ running"),
       );
       steerAvailable = true;
 
@@ -4027,7 +4067,7 @@ describe("createTuiApp", () => {
     const submission = app.submit("Inspect the failure");
     try {
       await vi.waitFor(() =>
-        expect(app.tui.render(80).join("\n")).toContain("Running"),
+        expect(app.tui.render(80).join("\n")).toContain("▎ running"),
       );
       terminal.input?.("Use the preview branch directly");
       terminal.input?.("\x1b\r");
@@ -4159,7 +4199,8 @@ describe("createTuiApp", () => {
     });
     const prompts = [
       "/commands",
-      "/diff",
+      // "/diff" is a registered local command since the /diff overview and
+      // must no longer appear in the literal-forwarding list.
       "/tool",
       "/tools",
       "/resumex",
@@ -4666,7 +4707,7 @@ describe("createTuiApp", () => {
       expect.any(AbortSignal),
     );
     expect(app.tui.render(100).join("\n")).toContain(
-      "/workspace │ PLAN │ Auto",
+      "Auto │ /workspace │ PLAN",
     );
 
     await app.submit("/plan off");
@@ -4737,7 +4778,7 @@ describe("createTuiApp", () => {
 
     expect(runtime.getSession).toHaveBeenCalledWith("session-1");
     expect(app.tui.render(100).join("\n")).toContain(
-      "/workspace │ PLAN │ Auto",
+      "Auto │ /workspace │ PLAN",
     );
     expect(app.tui.render(100).join("\n")).not.toContain("PLAN next");
     await app.stop();
@@ -4976,9 +5017,7 @@ describe("createTuiApp", () => {
     await app.submit("/plan on");
     const planTurn = app.submit("Draft a plan");
     await vi.waitFor(() =>
-      expect(app.tui.render(100).join("\n")).toContain(
-        "/workspace │ PLAN │ Auto",
-      ),
+      expect(app.tui.render(100).join("\n")).toContain("▎ running"),
     );
     await app.submit("/plan off");
 
@@ -5052,7 +5091,7 @@ describe("createTuiApp", () => {
 
     expect(app.interaction.isActive()).toBe(true);
     expect(app.tui.render(100).join("\n")).toContain(
-      "/workspace │ PLAN │ Auto",
+      "Auto │ /workspace │ PLAN",
     );
     expect(app.tui.render(100).join("\n")).not.toContain("DEFAULT next");
 
@@ -5060,7 +5099,7 @@ describe("createTuiApp", () => {
 
     expect(app.interaction.isActive()).toBe(true);
     expect(app.tui.render(100).join("\n")).toContain(
-      "/workspace │ PLAN │ Auto",
+      "Auto │ /workspace │ PLAN",
     );
     expect(app.tui.render(100).join("\n")).not.toContain("DEFAULT next");
     expect(runtime.sendMessage).toHaveBeenCalledTimes(1);
@@ -5080,7 +5119,7 @@ describe("createTuiApp", () => {
     );
     await vi.waitFor(() => expect(app.interaction.isActive()).toBe(false));
     expect(app.tui.render(100).join("\n")).toContain(
-      "/workspace │ PLAN │ Auto",
+      "Auto │ /workspace │ PLAN",
     );
     await app.stop();
   });
@@ -6224,6 +6263,10 @@ describe("createTuiApp", () => {
     expect(app.interaction.isActive()).toBe(true);
 
     for (const character of "docs") terminal.input?.(character);
+    // /help search (Batch 7): typed characters filter the command list;
+    // Enter ends the search, a second Enter closes Help.
+    terminal.input?.("\r");
+    expect(app.interaction.isActive()).toBe(true);
     terminal.input?.("\r");
     expect(app.tui.hasOverlay()).toBe(false);
     expect(app.interaction.isActive()).toBe(false);
@@ -6557,7 +6600,7 @@ describe("createTuiApp", () => {
     await app.submit("Create a session");
     const pending = app.submit("/compact keep decisions");
     await vi.waitFor(() =>
-      expect(app.tui.render(80).join("\n")).toContain("Compacting context"),
+      expect(app.tui.render(80).join("\n")).toContain("compacting · context"),
     );
     expect(app.tui.render(80).join("\n")).not.toContain("Esc to interrupt");
 
@@ -6567,7 +6610,7 @@ describe("createTuiApp", () => {
       compactionId: "compact-1",
     });
     await pending;
-    expect(app.tui.render(80).join("\n")).not.toContain("Compacting context");
+    expect(app.tui.render(80).join("\n")).not.toContain("compacting");
   });
 
   it("treats Runtime NOTHING_TO_COMPACT as a recoverable Session state", async () => {
@@ -9362,9 +9405,9 @@ describe("createTuiApp", () => {
     app.start();
 
     const summary = app.tui.render(100).join("\n");
-    expect(summary).toContain("Tasks · 1 agent active · /tasks details");
-    expect(summary).not.toContain("verifier");
+    expect(summary).toContain("running verifier");
     expect(summary).not.toContain("/agents");
+    expect(summary).not.toContain("Tasks · 1 agent active");
     expect(
       app.transcript.snapshot().some((cell) => cell.kind === "agent-team"),
     ).toBe(false);
@@ -11992,7 +12035,7 @@ describe("createTuiApp", () => {
         activeTurnId: expect.any(String),
       });
     });
-    expect(app.tui.render(80).join("\n")).toContain("Loading");
+    expect(app.tui.render(80).join("\n")).toContain("loading");
     expect(app.tui.render(80).join("\n")).not.toContain("Loading · 0s");
     expect(app.tui.render(80).join("\n")).not.toContain("Alran ·");
     terminal.input?.("\x1b");
@@ -12230,6 +12273,11 @@ describe("createTuiApp", () => {
   ])(
     "keeps the interrupted footer lifecycle correct after double Escape and %s",
     async (action) => {
+      // Frame capture counts frames at the synchronized-output boundary, which
+      // xterm.js (VS Code) hosts omit; pin the classic byte layout regardless of
+      // the host.
+      const originalCapabilities = getCapabilities();
+      setCapabilities({ ...originalCapabilities, synchronizedOutput: true });
       const terminal = new FakeTerminal();
       const screen = new VirtualTerminalScreen(terminal.columns, terminal.rows);
       const frames: string[] = [];
@@ -12420,11 +12468,17 @@ describe("createTuiApp", () => {
         finishEdit?.();
         await app.stop();
         screen.dispose();
+        setCapabilities(originalCapabilities);
       }
     },
   );
 
   it("clears the interrupted duration before the next message input returns", async () => {
+    // Frame capture counts frames at the synchronized-output boundary, which
+    // xterm.js (VS Code) hosts omit; pin the classic byte layout regardless of
+    // the host.
+    const originalCapabilities = getCapabilities();
+    setCapabilities({ ...originalCapabilities, synchronizedOutput: true });
     const terminal = new FakeTerminal();
     terminal.rows = 10;
     const screen = new VirtualTerminalScreen(terminal.columns, terminal.rows);
@@ -12512,6 +12566,7 @@ describe("createTuiApp", () => {
       finishResend?.();
       await app.stop();
       screen.dispose();
+      setCapabilities(originalCapabilities);
     }
   });
 
@@ -13695,7 +13750,7 @@ describe("createTuiApp", () => {
     await app.ready;
     const resuming = app.submit("/resume session-running");
     await vi.waitFor(() =>
-      expect(app.tui.render(80).join("\n")).toContain("Loading"),
+      expect(app.tui.render(80).join("\n")).toContain("loading"),
     );
     expect(app.tui.render(80).join("\n")).not.toContain("Loading · 0s");
 
@@ -13998,7 +14053,7 @@ describe("createTuiApp", () => {
     app.start();
     await app.ready;
     await app.submit("/resume session-recovered");
-    expect(app.tui.render(80).join("\n")).toContain("Loading");
+    expect(app.tui.render(80).join("\n")).toContain("loading");
     expect(app.tui.render(80).join("\n")).not.toContain("Loading · 0s");
     await vi.waitFor(() =>
       expect(runtime.watchSessionTurn).toHaveBeenCalledWith(
@@ -14342,7 +14397,7 @@ describe("createTuiApp", () => {
       },
     });
     await vi.waitFor(() =>
-      expect(app.tui.render(80).join("\n")).toContain("Loading"),
+      expect(app.tui.render(80).join("\n")).toContain("loading"),
     );
     expect(app.tui.render(80).join("\n")).not.toContain("Loading · 0s");
     expect(runtime.watchSessionTurn).toHaveBeenCalledWith(
@@ -14694,7 +14749,7 @@ describe("createTuiApp", () => {
           },
         });
         await vi.waitFor(() =>
-          expect(app.tui.render(80).join("\n")).toContain("Loading"),
+          expect(app.tui.render(80).join("\n")).toContain("loading"),
         );
         expect(app.tui.render(80).join("\n")).not.toContain("Loading · 0s");
 
@@ -15338,7 +15393,7 @@ describe("interactive CLI model startup", () => {
       } finally {
         await app?.stop();
         await running;
-        await rm(dataDir, { recursive: true, force: true });
+        await rm(dataDir, { recursive: true, force: true, maxRetries: 5, retryDelay: 50 });
       }
     },
   );
@@ -15462,6 +15517,11 @@ describe("regular-mode native history during a live run", () => {
     Array.from({ length: count }, (_, index) => `${prefix} ${index}`).join("\n\n");
   const nonBlank = (lines: readonly string[]) =>
     lines.map((line) => stripTerminalSequences(line).trimEnd()).filter((line) => line.trim().length > 0);
+  /** Held-rows notices currently visible, i.e. rows still parked as "live". */
+  const heldRows = (run: { terminal: HistoryTerminal }) =>
+    nonBlank(run.terminal.getScrollBuffer())
+      .filter((line) => line.includes("more lines above"))
+      .map((line) => line.trim());
 
   async function startScriptedRun(columns: number, rows: number) {
     const terminal = new HistoryTerminal(columns, rows);
@@ -15549,10 +15609,12 @@ describe("regular-mode native history during a live run", () => {
           ),
         }),
       );
-      // The running first tool keeps later rows out of history; the screen shows the latest rows.
+      // Grouped activity stream: all 20 parallel tools collapse into one
+      // row, so nothing overflows the viewport yet; the running group keeps
+      // updating in place as tools finish.
       const viewport = nonBlank(run.terminal.getViewport());
-      expect(viewport.some((line) => /↑ \d+ more lines above · still updating/u.test(line))).toBe(true);
-      expect(nonBlank(run.terminal.getScrollBuffer()).filter((line) => line.includes("still updating"))).toHaveLength(1);
+      expect(viewport.some((line) => /Running 20 commands/u.test(line))).toBe(true);
+      expect(nonBlank(run.terminal.getScrollBuffer()).filter((line) => line.includes("still updating"))).toHaveLength(0);
       await run.push(
         delta("m1", {
           toolCalls: ids.map((id) => toolCall(id, "completed", `ok ${id}\nline 2\nline 3`)),
@@ -15723,6 +15785,41 @@ describe("regular-mode native history during a live run", () => {
       await run.push(delta("m1", { content: `\n\n${paragraphs("MORE", 20)}` }));
       await run.finish();
       expect(run.terminal.output).not.toContain(SCROLLBACK_ERASE);
+      run.expectHistoryMatchesDocument();
+    } finally {
+      await run.app.stop();
+    }
+  });
+
+  it("keeps streaming after a turn waits for the user instead of pinning history", async () => {
+    const run = await startScriptedRun(80, 16);
+    try {
+      await run.submit("ask me something");
+      run.terminal.output = "";
+      await run.push(delta("m1", { content: paragraphs("BLOCKED", 14) }));
+      // A questionnaire ends the turn as awaiting-user-continuation, which marks
+      // the turn's own cells blocked. Those rows are final; only the inline
+      // question card stays live.
+      await run.push({
+        type: "generic",
+        eventType: "runtime.action-required",
+        data: { kind: "questionnaire" },
+      } as TuiStreamEvent);
+      await run.finish();
+      expect(heldRows(run)).toEqual([]);
+      run.expectHistoryMatchesDocument();
+
+      // The user answers and the session keeps streaming: no row may stay parked
+      // under the notice, and the notice must not grow with later turns.
+      await run.submit("answer");
+      await run.push(delta("m2", { content: "Answered." }));
+      await run.finish(delta("m2b", { content: "Done." }));
+      expect(heldRows(run)).toEqual([]);
+
+      await run.submit("third");
+      await run.push(delta("m3", { content: paragraphs("THIRD", 12) }));
+      await run.finish();
+      expect(heldRows(run)).toEqual([]);
       run.expectHistoryMatchesDocument();
     } finally {
       await run.app.stop();

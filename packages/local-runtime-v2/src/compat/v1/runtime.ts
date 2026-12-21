@@ -867,6 +867,22 @@ function createPeripheralApplication(
         });
         return host.apiHost.configGetter().promptSuggestion?.enabled === true;
       },
+      getRateLimitMode: async () =>
+        host.apiHost.configGetter().rateLimit?.mode,
+      setRateLimitMode: async ({ mode, retryIntervalMs }) => {
+        const current = host.apiHost.configGetter().rateLimit;
+        await host.apiHost.updateConfig({
+          field: "rateLimit",
+          set: {
+            ...current,
+            mode,
+            ...(retryIntervalMs !== undefined
+              ? { retryIntervalMs, maxRetries: 0, maxElapsedMs: 0 }
+              : {}),
+          },
+        });
+        return host.apiHost.configGetter().rateLimit?.mode;
+      },
     },
     backgroundTasks: {
       list: async ({

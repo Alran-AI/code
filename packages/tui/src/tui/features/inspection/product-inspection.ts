@@ -565,12 +565,21 @@ function resolveTuiUsagePresentation(
       ? contextUsage.contextWindowTokens
       : options.context?.model?.contextWindow
     : undefined;
+  const compactionTriggerAtTokens = options.context?.compaction?.triggerAtTokens;
   const context =
     contextUsage && positiveFinite(contextWindow)
       ? {
           usedTokens: contextUsage.usedTokens,
           windowTokens: contextWindow,
           utilization: contextUsage.usedTokens / contextWindow,
+          // Mirror the status line's countdown basis so /usage and the
+          // status line never contradict each other.
+          ...(typeof compactionTriggerAtTokens === 'number' &&
+          Number.isFinite(compactionTriggerAtTokens) &&
+          compactionTriggerAtTokens > 0 &&
+          compactionTriggerAtTokens <= contextWindow
+            ? { compactionTriggerAtTokens }
+            : {}),
         }
       : null;
   const model = options.model
@@ -584,6 +593,8 @@ function resolveTuiUsagePresentation(
     inputTokens: summary?.inputTokens ?? 0,
     outputTokens: summary?.outputTokens ?? 0,
     totalTokens: summary?.totalTokens ?? (summary ? sumTokenUsage(summary) : 0),
+    ...(summary?.turns !== undefined ? { turns: summary.turns } : {}),
+    ...(summary?.costUsd !== undefined ? { costUsd: summary.costUsd } : {}),
     ...(cacheMetrics ? { cacheMetrics } : {}),
     context,
     ...(accountRows.length > 0 ? { accountRows } : {}),
@@ -679,7 +690,11 @@ export function createTuiContextInspection(
     basis:
       usage.totalCountSource === 'PROVIDER_USAGE_ANCHORED' ? 'provider-usage' : 'runtime-estimate',
     compaction: response.compaction?.state ?? 'never',
-    compactionThresholdTokens: null,
+    compactionThresholdTokens:
+      typeof response.compaction?.triggerAtTokens === 'number' &&
+      Number.isFinite(response.compaction.triggerAtTokens)
+        ? response.compaction.triggerAtTokens
+        : null,
     components: usage.components,
   };
   return {

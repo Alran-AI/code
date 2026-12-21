@@ -11,6 +11,8 @@ import {
   SelectList,
   Text,
   TuiMainScreen,
+  getCapabilities,
+  setCapabilities,
   type Component,
   type TUI,
   visibleWidth,
@@ -1534,6 +1536,10 @@ describe('regular-mode retained document', () => {
   // xterm.js (VS Code) draws ZWJ emoji as separate glyphs, wider than visibleWidth() measures.
   // A full-width padded Editor row must not soft-wrap and push every later frame down a row.
   it('keeps the Editor row in place when the terminal draws a ZWJ emoji wider than measured', async () => {
+    // The frame-end assertion below expects the classic synchronized wrapper,
+    // which xterm.js (VS Code) hosts omit; pin it regardless of the host.
+    const originalCapabilities = getCapabilities();
+    setCapabilities({ ...originalCapabilities, synchronizedOutput: true });
     const terminal = new RecordingVirtualTerminal(40, 12);
     const tui = new TuiMainScreen(terminal);
     const header = new MutableLines();
@@ -1560,6 +1566,7 @@ describe('regular-mode retained document', () => {
       expect(terminal.takeWrites().endsWith('\x1b[?7h\x1b[?2026l')).toBe(true);
     } finally {
       tui.stop();
+      setCapabilities(originalCapabilities);
     }
   });
 });

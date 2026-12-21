@@ -11,6 +11,7 @@ started to answer, nothing is retried: a second request would repeat (and bill) 
 | `timeout` | The provider did not answer in time |
 | `rate_limited` / `tpm_rate_limited` | HTTP 429, or a token-per-minute limit |
 | `overloaded` | The provider says it is busy (HTTP 529, "overloaded") |
+| `server_error` | A transient HTTP 5xx response from the provider or gateway |
 
 ## What is never retried
 
@@ -36,10 +37,30 @@ retry:
   initialDelayMs: 2000   # first wait (default 1000, 100 to 60000)
   maxDelayMs: 20000      # longest single wait (default 30000)
   maxElapsedMs: 60000    # stop when the waits would take longer than this (default 120000)
-  retryOn: [network, timeout, rate_limited, overloaded]   # default: all of them
+  retryOn: [network, timeout, rate_limited, overloaded, server_error]   # default: all of them
 ```
 
 Every key is optional. A wrong value does not stop Alran Code: it is corrected, and the correction is reported when the
 configuration is read. A change in the file applies to the next request, without a restart.
+
+The `rateLimit:` block controls both HTTP 429 throttling and transient HTTP 5xx server failures. Its modes are
+`default`, `none`, `once`, and `infinite`; `--rate-limit <mode>` overrides the setting for one process, and
+`/ratelimit` opens the picker. `/ratelimit 500ms` enables unlimited retries at a fixed 500 ms interval;
+`/ratelimit infinite 2s` sets a two-second interval. A bare interval means milliseconds. The interval must be
+between 100 ms and one hour. `infinite` retries without a count or elapsed-time limit unless those caps are
+configured explicitly. When a provider sends a longer `Retry-After`, Alran honors it up to `maxDelayMs`.
+
+You can also configure it in `config.yaml`:
+
+```yaml
+rateLimit:
+  mode: infinite
+  maxRetries: 0
+  maxElapsedMs: 0
+  retryIntervalMs: 500
+```
+
+Without `retryIntervalMs`, `infinite` retains exponential backoff with jitter. Authentication, exhausted credits,
+usage limits, refusals, and deterministic invalid/oversized requests remain non-retryable.
 
 While a retry is waiting, the activity line says "Retrying model request".

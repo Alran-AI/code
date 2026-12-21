@@ -35,6 +35,9 @@ import {
   parsePermissionConfig,
   type PermissionConfig,
 } from "./permission-config.js";
+import { parseAutoApproveConfig } from "./auto-approve-config.js";
+import { parseOutputStyle } from "./output-style-config.js";
+import type { AutoApproveConfig } from "@alran/auto-approve";
 
 import type { SkillEvolveConfig } from "./skill-evolve-config.js";
 import {
@@ -48,6 +51,7 @@ import {
   type AgentRuntimeConfig,
 } from "./agent-runtime-config.js";
 import { resolveDataDir } from "./data-dir.js";
+import { parseLockedEffortLevel, type LockedEffortLevel } from "./locked-effort.js";
 import type { ProviderAuthMode } from "./provider-auth-mode.js";
 import { parseAgentsConfig, type AgentsConfig } from "./agent-capabilities.js";
 import {
@@ -65,6 +69,11 @@ import {
   parseRetryConfig,
   type RetryConfig,
 } from "./retry-config.js";
+import {
+  RATE_LIMIT_CONFIG_DEFAULTS,
+  parseRateLimitConfig,
+  type RateLimitConfig,
+} from "./rate-limit-config.js";
 import {
   TOOL_RESULT_COMPACTION_DEFAULTS,
   parseToolResultCompactionConfig,
@@ -90,6 +99,11 @@ import {
   parseWebSearchConfig,
   type WebSearchConfig,
 } from "./web-search-config.js";
+import {
+  LINK_CONFIG_DEFAULTS,
+  parseLinkConfig,
+  type LinkConfig,
+} from "./link-config.js";
 
 export type { TuiConfig, TuiCustomStatusLineConfig } from "./tui-config.js";
 
@@ -1000,6 +1014,22 @@ export interface Config {
   /** Persisted variant for the default model, such as a reasoning effort. */
   defaultModelVariant?: string;
   defaultModelThinking?: { effort?: string };
+  /**
+   * Managed effort lock (upstream Claude Code `lockedEffortLevel`). When set
+   * (non-empty after trim) it overrides defaultModelThinking, per-model
+   * defaultEffort, and any runtime user selection — see resolveEffectiveEffort
+   * in locked-effort.ts. Parsed from the top level of config.yaml, the only
+   * settings layer this loader has; absent/invalid means no lock.
+   */
+  lockedEffortLevel?: LockedEffortLevel;
+  /** Non-fatal diagnostic when lockedEffortLevel is present but invalid (empty/non-string); the lock is then ignored. */
+  lockedEffortLevelWarnings: readonly string[];
+  /**
+   * Non-fatal diagnostics for unknown keys / invalid typed values in the
+   * settings object (see validateManagedSettings). Warnings never block
+   * startup; resolution proceeds exactly as before.
+   */
+  managedSettingsWarnings: readonly ManagedSettingsWarning[];
   defaultModelContextWindow?: number;
   /** Optional lightweight model for auxiliary tasks (title gen, etc.). Falls back to defaultModel. Format: "providerID/modelID" */
   defaultLightModel?: string;
@@ -1008,6 +1038,11 @@ export interface Config {
   /** Explicit Windows TUI hard-safety opt-out; defaults to false and is read at startup. */
   skipWindowsHardSafetyChecks: boolean;
   permission: PermissionConfig;
+  /**
+   * Auto-approve engine selection + knobs (Design v0.2). Default `legacy` —
+   * zero behavior change until `shadow`/`v2` is explicitly enabled.
+   */
+  autoApprove: AutoApproveConfig;
   /** Global SSE error event publishing controls. */
   sseErrorPush: SSEErrorPushConfig;
   /** Notification controls. */
@@ -1047,6 +1082,12 @@ export interface Config {
   attribution: AttributionConfig;
   /** Post-turn next-user-prompt suggestion — see `PromptSuggestionConfig`. */
   promptSuggestion: PromptSuggestionConfig;
+  /**
+   * User-chosen output style appended to the system prompt (`default`,
+   * `concise`, `explanatory`, or custom text ≤500 chars) — see
+   * `./output-style-config.ts`. `default` adds no prompt text.
+   */
+  outputStyle: string;
   /** CLI feature flags. */
   cli: CliConfig;
   /** Browser provider options; activation is owned by V2 Plugin/config policy. */
@@ -1098,6 +1139,10 @@ export interface Config {
   retry: RetryConfig;
   /** Non-fatal corrections made while parsing the retry policy. */
   retryWarnings: readonly string[];
+  /** Behavior after provider throttling (429) or transient server errors (5xx). */
+  rateLimit: RateLimitConfig;
+  /** Non-fatal corrections made while parsing the provider-error retry policy. */
+  rateLimitWarnings: readonly string[];
   /** Process sandbox product policy. Runtime-only fields are derived elsewhere. */
   sandbox: SandboxConfig;
   /** Non-fatal corrections made while parsing Goal policy. */
@@ -1106,6 +1151,10 @@ export interface Config {
   webSearch: WebSearchConfig;
   /** Non-fatal corrections made while parsing the web search block. */
   webSearchWarnings: readonly string[];
+  /** Inter-session messaging (`link:` in config.yaml). */
+  link: LinkConfig;
+  /** Non-fatal corrections made while parsing the Link block. */
+  linkWarnings: readonly string[];
 }
 
 // --- Modality & Status ---
@@ -1378,11 +1427,15 @@ function calcOffset(branchName: string): number {
   );
 }
 
+/** Ceiling for config git probes; a hung git must fall back to defaults, never hang startup. */
+export const CONFIG_GIT_TIMEOUT_MS = 3000;
+
 function runGit(args: string[], cwd?: string): string | null {
   try {
     const result = spawnSync("git", args, {
       encoding: "utf-8",
-      timeout: 3000,
+      timeout: CONFIG_GIT_TIMEOUT_MS,
+      killSignal: "SIGTERM",
       stdio: ["ignore", "pipe", "pipe"],
       ...(cwd ? { cwd } : {}),
     });
@@ -1661,11 +1714,15 @@ function shouldEnforceManagedProviderProtection(): boolean {
 }
 
 function syncManagedPresetBaseUrl(configPath: string): void {
-  if (!isManagedRuntime() || !fs.existsSync(configPath)) {
+  if (!isManagedRuntime() || !configPathExists(configPath)) {
     return;
   }
 
-  const raw = readConfigFile(configPath);
+  // Never rewrite a file we could not read successfully: a failed read must
+  // not become a chance to persist a (partially) defaulted document over it.
+  const read = readConfigFileResult(configPath);
+  if (!read.ok) return;
+  const raw = read.raw;
   const { provider } = raw;
   if (
     provider == null ||
@@ -1773,6 +1830,7 @@ const DEFAULTS: Omit<
   | "subAgentsDir"
   | "provider"
   | "permission"
+  | "autoApprove"
   | "promptConfig"
 > = {
   logLevel: "info",
@@ -1838,6 +1896,8 @@ const DEFAULTS: Omit<
   promptSuggestion: {
     // Unset: the effective default is resolved with the remote policy.
   },
+  // No prompt addition until the user picks a style. See `./output-style-config.ts`.
+  outputStyle: "default",
   cli: {
     spawn: {
       enabled: false,
@@ -1885,21 +1945,40 @@ const DEFAULTS: Omit<
   goal: structuredClone(GOAL_CONFIG_DEFAULTS),
   retry: structuredClone(RETRY_CONFIG_DEFAULTS) as RetryConfig,
   retryWarnings: [],
+  rateLimit: structuredClone(RATE_LIMIT_CONFIG_DEFAULTS) as RateLimitConfig,
+  rateLimitWarnings: [],
   sandbox: structuredClone(SANDBOX_CONFIG_DEFAULTS),
   goalWarnings: [],
   webSearch: { ...WEB_SEARCH_CONFIG_DEFAULTS },
   webSearchWarnings: [],
+  link: { ...LINK_CONFIG_DEFAULTS },
+  linkWarnings: [],
+  lockedEffortLevelWarnings: [],
+  managedSettingsWarnings: [],
 };
 
-function ensureConfigFile(): void {
+function configPathExists(configPath: string): boolean {
+  try {
+    fs.statSync(configPath);
+    return true;
+  } catch (error) {
+    if ((error as NodeJS.ErrnoException).code === "ENOENT") return false;
+    // Transient I/O errors must not look like "no file yet": callers gate
+    // default-writing on absence, so an unknown stat failure is treated as
+    // "present" and the read path fails soft without any write.
+    return true;
+  }
+}
+
+function ensureConfigFile(): boolean {
   const configPath = getConfigPath();
   const dir = path.dirname(configPath);
-  if (!fs.existsSync(dir)) {
+  if (!configPathExists(dir)) {
     fs.mkdirSync(dir, { recursive: true });
   }
-  if (fs.existsSync(configPath)) {
+  if (configPathExists(configPath)) {
     prepareConfigFileForRead(configPath);
-    return;
+    return true;
   }
 
   // In non-managed runtime (pnpm dev / npm package), the UI onboarding flow
@@ -1915,11 +1994,11 @@ function ensureConfigFile(): void {
   if (!isManagedRuntime()) {
     const defaultDataDir = resolveDataDir({ homeDir: os.homedir() });
     const defaultConfigPath = path.join(defaultDataDir, "config.yaml");
-    if (configPath !== defaultConfigPath && fs.existsSync(defaultConfigPath)) {
+    if (configPath !== defaultConfigPath && configPathExists(defaultConfigPath)) {
       restrictConfigFileSync(defaultConfigPath);
       writePrivateConfigFileSync(configPath, fs.readFileSync(defaultConfigPath), true);
     }
-    return;
+    return true;
   }
 
   const preset = DEFAULT_MODEL_PRESETS[getRuntimePresetKey()];
@@ -1931,9 +2010,16 @@ function ensureConfigFile(): void {
     skipWindowsHardSafetyChecks: DEFAULTS.skipWindowsHardSafetyChecks,
   });
   writePrivateConfigFileSync(configPath, content, true);
+  return true;
 }
 
-function readConfigFile(configPath = getConfigPath()): Record<string, unknown> {
+type ConfigReadResult =
+  | { readonly ok: true; readonly raw: Record<string, unknown> }
+  | { readonly ok: false; readonly reason: string };
+
+function readConfigFileResult(
+  configPath = getConfigPath(),
+): ConfigReadResult {
   try {
     const raw = fs.readFileSync(configPath, "utf-8");
     const parsed = yaml.load(raw);
@@ -1942,15 +2028,172 @@ function readConfigFile(configPath = getConfigPath()): Record<string, unknown> {
       typeof parsed === "object" &&
       !Array.isArray(parsed)
     ) {
-      return parsed as Record<string, unknown>;
+      return { ok: true, raw: parsed as Record<string, unknown> };
     }
-    return {};
-  } catch {
-    return {};
+    return { ok: true, raw: {} };
+  } catch (error) {
+    const code = (error as NodeJS.ErrnoException).code;
+    // Missing file is a first-run state (handled by ensureConfigFile), not a
+    // read failure. Anything else — EIO/timeout/EISDIR/parse errors — must
+    // fail soft WITHOUT writes so defaults are never persisted over a real
+    // but currently unreadable config. Never leak the error message or path
+    // contents into warnings: parse/I/O errors can embed file text (and
+    // potentially credentials).
+    if (code === "ENOENT") return { ok: true, raw: {} };
+    return {
+      ok: false,
+      reason:
+        "config file could not be read or parsed; using default settings for this run and leaving the file unchanged",
+    };
   }
 }
 
+function readConfigFile(configPath = getConfigPath()): Record<string, unknown> {
+  const result = readConfigFileResult(configPath);
+  return result.ok ? result.raw : {};
+}
+
 let _cached: Config | null = null;
+
+// ── Managed settings validation (upstream Claude Code parity) ────
+//
+// config.ts loads a single settings object (config.yaml); there is no
+// separate managed/org layer, so this validates that topmost settings
+// object. Unknown keys and invalid values for known typed keys used to be
+// silently ignored (a mistyped `permissionMode` just fell back to the
+// default). They now surface as non-fatal warnings alongside the existing
+// *Warnings diagnostics on Config. Warnings never throw and never block
+// startup; existing hard errors stay hard.
+
+export interface ManagedSettingsWarning {
+  readonly key: string;
+  readonly reason: string;
+}
+
+// Top-level keys resolveConfigFromRaw and its sub-parsers actually read
+// (raw.<key> across config.ts and the config parser modules). Anything else
+// would have been ignored without a trace.
+const KNOWN_SETTINGS_KEYS: ReadonlySet<string> = new Set([
+  "agentRuntime", "agents", "agentStop", "alran_api", "alranModelContextLimits",
+  "alranModelSource", "askUser", "asr", "attribution", "autoApprove", "autoUpdate",
+  "autoUpdateChannel", "beta", "browser", "cli", "contentReview", "contextManagement",
+  "conversation", "cuBackend", "custom_provider", "defaultLightModel", "defaultModel",
+  "defaultModelContextWindow", "defaultModelThinking", "defaultModelVariant", "devPort",
+  "goal", "link", "lockedEffortLevel", "logLevel", "logRetentionDays", "mcpToolSearch",
+  "memory", "nexus", "notifications", "opencode", "outputStyle", "permission", "permissionMode",
+  "promptConfig", "promptSuggestion", "provider", "rateLimit", "requestMedia", "retry",
+  "review", "runawayGuard", "sandbox", "sessionRotate", "sessionTitle", "skillEvolve",
+  "skills", "skipWindowsHardSafetyChecks", "sseErrorPush", "telemetry",
+  "toolResultCompaction", "tui", "webSearch", "worktreeRefreshBeforeCreate",
+]);
+
+// Accepted values mirror the loader: `permissionMode` falls back unless the
+// value is one of these (config.ts), `cuBackend`/`autoUpdateChannel` likewise
+// (cu-backend.ts, resolveConfigFromRaw). No `forceLoginMethod` key exists in
+// Alran settings, so it is covered by the unknown-key warning instead.
+const SETTINGS_ENUMS: Readonly<Record<string, readonly string[]>> = {
+  permissionMode: ["default", "bypassPermissions", "auto", "off"],
+  cuBackend: ["native", "mcp"],
+  autoUpdateChannel: ["latest", "stable"],
+  alranModelSource: ["token_plan", "alran_api_key"],
+};
+
+/**
+ * Pure validation of a settings object: one warning per unknown key and per
+ * invalid value for a known typed key. Never throws; non-object settings
+ * yield no warnings.
+ */
+export function validateManagedSettings(
+  settings: unknown,
+): { readonly warnings: readonly ManagedSettingsWarning[] } {
+  if (settings == null || typeof settings !== "object" || Array.isArray(settings)) {
+    return { warnings: [] };
+  }
+  const record = settings as Record<string, unknown>;
+  const warnings: ManagedSettingsWarning[] = [];
+  for (const key of Object.keys(record)) {
+    if (!KNOWN_SETTINGS_KEYS.has(key)) {
+      warnings.push({
+        key,
+        reason: `Unknown settings key "${key}"; it is ignored. Check for a mistyped key name.`,
+      });
+    }
+  }
+  const locked = parseLockedEffortLevel(record.lockedEffortLevel);
+  for (const reason of locked.warnings) {
+    warnings.push({ key: "lockedEffortLevel", reason });
+  }
+  for (const [key, accepted] of Object.entries(SETTINGS_ENUMS)) {
+    const value = record[key];
+    if (value !== undefined && !(typeof value === "string" && accepted.includes(value))) {
+      warnings.push({
+        key,
+        reason: `Invalid value for "${key}": expected one of ${accepted.join(", ")}; ignoring it.`,
+      });
+    }
+  }
+  if (record.logLevel !== undefined && typeof record.logLevel !== "string") {
+    warnings.push({
+      key: "logLevel",
+      reason: 'Invalid value for "logLevel": expected a string; ignoring it.',
+    });
+  }
+  for (const key of [
+    "outputStyle",
+    "defaultModel",
+    "defaultLightModel",
+    "defaultModelVariant",
+    "devPort",
+    "logRetentionDays",
+    "defaultModelContextWindow",
+  ] as const) {
+    const value = record[key];
+    if (value === undefined) continue;
+    const valid =
+      key === "devPort" || key === "logRetentionDays"
+        ? typeof value === "number"
+        : key === "defaultModelContextWindow"
+          ? Number.isSafeInteger(value)
+          : typeof value === "string";
+    if (!valid) {
+      warnings.push({
+        key,
+        reason: `Invalid value for "${key}": wrong type; ignoring it.`,
+      });
+    }
+  }
+  const skillEvolve = record.skillEvolve;
+  if (
+    skillEvolve != null &&
+    typeof skillEvolve === "object" &&
+    !Array.isArray(skillEvolve)
+  ) {
+    const lifecycle = (skillEvolve as Record<string, unknown>).lifecycle;
+    if (
+      lifecycle != null &&
+      typeof lifecycle === "object" &&
+      !Array.isArray(lifecycle)
+    ) {
+      const lc = lifecycle as Record<string, unknown>;
+      const stale = lc.staleThresholdDays;
+      const archive = lc.archiveThresholdDays;
+      const staleValid =
+        typeof stale === "number" && Number.isFinite(stale) && stale > 0;
+      const archiveValid =
+        typeof archive === "number" && Number.isFinite(archive) && archive > 0;
+      const effectiveStale = staleValid ? stale : 15;
+      const effectiveArchive = archiveValid ? archive : 30;
+      if (!(effectiveStale < effectiveArchive)) {
+        warnings.push({
+          key: "skillEvolve",
+          reason:
+            'Invalid values for "skillEvolve.lifecycle": staleThresholdDays must be less than archiveThresholdDays; using defaults.',
+        });
+      }
+    }
+  }
+  return { warnings };
+}
 
 function parseNotificationsConfig(
   raw: unknown,
@@ -2005,8 +2248,24 @@ export function getConfig(): Config {
   if (_cached) return _cached;
 
   ensureConfigFile();
-  const raw = readConfigFile();
-  _cached = resolveConfigFromRaw(raw, getDataDir());
+  // When the file exists but cannot be read/parsed, the read below returns
+  // defaults in memory only — no write has happened (ensureConfigFile only
+  // writes for a genuinely missing file) and none is performed here, so the
+  // real file is never replaced with defaults after a transient I/O error.
+  const read = readConfigFileResult();
+  const resolved = resolveConfigFromRaw(
+    read.ok ? read.raw : {},
+    getDataDir(),
+  );
+  _cached = read.ok
+    ? resolved
+    : {
+        ...resolved,
+        managedSettingsWarnings: [
+          { key: "config", reason: read.reason },
+          ...resolved.managedSettingsWarnings,
+        ],
+      };
   return _cached;
 }
 
@@ -2078,7 +2337,9 @@ export function resolveConfigFromRaw(
   }
   const goalParsed = parseGoalConfig(raw.goal);
   const retryParsed = parseRetryConfig(raw.retry);
+  const rateLimitParsed = parseRateLimitConfig(raw.rateLimit);
   const webSearchParsed = parseWebSearchConfig(raw.webSearch);
+  const linkParsed = parseLinkConfig(raw.link);
   const managedProvider = applyRequiredProviderOverrides(
     {
       provider:
@@ -2100,6 +2361,7 @@ export function resolveConfigFromRaw(
     raw.alranModelContextLimits,
   );
   const beta = parseBetaConfig(raw);
+  const lockedEffort = parseLockedEffortLevel(raw.lockedEffortLevel);
 
   return {
     logLevel:
@@ -2125,6 +2387,11 @@ export function resolveConfigFromRaw(
         "string"
         ? { effort: (raw.defaultModelThinking as { effort: string }).effort }
         : undefined,
+    // Managed lock: deliberately NOT cleared when the default model was
+    // replaced above — it is not model-bound user state.
+    lockedEffortLevel: lockedEffort.lockedEffortLevel,
+    lockedEffortLevelWarnings: lockedEffort.warnings,
+    managedSettingsWarnings: validateManagedSettings(raw).warnings,
     defaultModelContextWindow:
       !availableDefault.replaced &&
       Number.isSafeInteger(raw.defaultModelContextWindow) &&
@@ -2186,6 +2453,7 @@ export function resolveConfigFromRaw(
         ? (raw.permissionMode as PermissionMode)
         : DEFAULTS.permissionMode,
     permission: parsePermissionConfig(raw),
+    autoApprove: parseAutoApproveConfig(raw),
     sseErrorPush: {
       history:
         typeof sseErrorPush?.history === "boolean"
@@ -2220,6 +2488,7 @@ export function resolveConfigFromRaw(
     sessionTitle: parseSessionTitleConfig(raw),
     attribution: parseAttributionConfig(raw),
     promptSuggestion: parsePromptSuggestionConfig(raw),
+    outputStyle: parseOutputStyle(raw.outputStyle),
     cli: parseCliConfig(raw),
     browser: parseBrowserConfig(raw.browser),
     tui: parseTuiConfig(raw),
@@ -2248,9 +2517,13 @@ export function resolveConfigFromRaw(
     goalWarnings: goalParsed.warnings,
     retry: retryParsed.config,
     retryWarnings: retryParsed.warnings,
+    rateLimit: rateLimitParsed.config,
+    rateLimitWarnings: rateLimitParsed.warnings,
     sandbox: parseSandboxConfig(raw.sandbox),
     webSearch: webSearchParsed.config,
     webSearchWarnings: webSearchParsed.warnings,
+    link: linkParsed.config,
+    linkWarnings: linkParsed.warnings,
   };
 }
 
@@ -2509,11 +2782,16 @@ function parseSkillEvolveConfig(
       : {};
   const staleThresholdDays = parsePositiveDays(lc.staleThresholdDays, defaults.lifecycle.staleThresholdDays); // prettier-ignore
   const archiveThresholdDays = parsePositiveDays(lc.archiveThresholdDays, defaults.lifecycle.archiveThresholdDays); // prettier-ignore
-  if (!(staleThresholdDays < archiveThresholdDays)) {
-    throw new Error(
-      `Invalid skillEvolve.lifecycle config: staleThresholdDays (${staleThresholdDays}) must be strictly less than archiveThresholdDays (${archiveThresholdDays}).`,
-    );
-  }
+  // An invalid value must never crash startup (Claude Code 2.1.340 parity):
+  // fall back per key to the lifecycle defaults, which satisfy the invariant.
+  // validateManagedSettings surfaces this as a "skillEvolve" warning.
+  const lifecycleValid = staleThresholdDays < archiveThresholdDays;
+  const effectiveStale = lifecycleValid
+    ? staleThresholdDays
+    : defaults.lifecycle.staleThresholdDays;
+  const effectiveArchive = lifecycleValid
+    ? archiveThresholdDays
+    : defaults.lifecycle.archiveThresholdDays;
 
   return {
     enabled,
@@ -2540,7 +2818,10 @@ function parseSkillEvolveConfig(
       minMessageCount: proposalMinMessageCount,
       skipPassiveSessionEnd: proposalSkipPassiveSessionEnd,
     },
-    lifecycle: { staleThresholdDays, archiveThresholdDays },
+    lifecycle: {
+      staleThresholdDays: effectiveStale,
+      archiveThresholdDays: effectiveArchive,
+    },
   };
 }
 

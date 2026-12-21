@@ -226,7 +226,7 @@ describe("visible presentation selector", () => {
     ).toBe(0.8);
   });
 
-  it("shows one aggregate Loading line before the first concrete Turn activity", () => {
+  it("shows one aggregate Thinking line before the first concrete Turn activity", () => {
     const presentation = resolve({
       snapshot: { ...idleChat, status: "starting", activeTurnId: "turn-1" },
       currentLiveRunId: "turn-1",
@@ -242,9 +242,12 @@ describe("visible presentation selector", () => {
       ]),
     });
 
+    // An in-flight thinking cell already makes the model think: the line
+    // reports "Thinking" even before the first tool or assistant text lands.
     expect(presentation.activity).toEqual({
       phase: "loading",
       runId: "turn-1",
+      thinking: true,
       controls: ["guide", "details", "interrupt"],
       draftLabel: defaultQueueLabel,
     });

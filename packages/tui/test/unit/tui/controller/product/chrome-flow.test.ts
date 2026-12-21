@@ -57,6 +57,7 @@ describe("TuiChromeFlow agent status sequence", () => {
         ...createTuiCommandCatalog().commands.filter(isTuiCommandDiscoverable),
         ...skillCommands,
       ],
+      knownCommands: () => [...createTuiCommandCatalog().commands, ...skillCommands],
       selectedModel: () => undefined,
       permissionMode: () => undefined,
       welcome: shellSink,
@@ -81,6 +82,29 @@ describe("TuiChromeFlow agent status sequence", () => {
     });
 
     draft = "/context explain this repository";
+    flow.update(snapshot);
+    expect(composers.at(-1)?.inputIntent).toEqual({ kind: "prompt" });
+
+    draft = "/sesions";
+    flow.update(snapshot);
+    expect(composers.at(-1)?.inputIntent).toEqual({
+      kind: "unknown-command",
+      token: "/sesions",
+    });
+
+    draft = "/sesions extra words";
+    flow.update(snapshot);
+    expect(composers.at(-1)?.inputIntent).toEqual({
+      kind: "unknown-command",
+      token: "/sesions",
+    });
+
+    // Path-like and bare slash input stays a prompt, not an unknown command.
+    draft = "/workspace/src/main.ts";
+    flow.update(snapshot);
+    expect(composers.at(-1)?.inputIntent).toEqual({ kind: "prompt" });
+
+    draft = "/";
     flow.update(snapshot);
     expect(composers.at(-1)?.inputIntent).toEqual({ kind: "prompt" });
 

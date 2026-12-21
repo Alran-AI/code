@@ -235,6 +235,50 @@ describe('install-method detection', () => {
     ).toBe('npm-global');
   });
 
+  it('does not classify a parallel installer layout as npm-global', async () => {
+    // The install.sh installer places the package under its own runtime root
+    // (`<root>/lib/lib/node_modules/alran`). That path matches the npm-global
+    // heuristic, but it is not the npm global prefix — updating it must never
+    // go through the machine npm installation.
+    const { prefix } = npmGlobalLayout('1.4.1');
+    const installerRoot = path.join(
+      dataDir,
+      '.alran-code',
+      'lib',
+      'lib',
+      'node_modules',
+      'alran',
+    );
+    mkdirSync(installerRoot, { recursive: true });
+    writeFileSync(
+      path.join(installerRoot, 'package.json'),
+      JSON.stringify({ name: 'alran', version: '1.4.1' }),
+    );
+    expect(
+      await detectAlranInstallSource({
+        installRoot: path.join(dataDir, 'managed'),
+        platform: 'linux',
+        packageRoot: () => installerRoot,
+        npmGlobalPrefix: async () => prefix,
+      }),
+    ).toBe('unsupported');
+  });
+
+  it('classifies npm-global only through the effective npm prefix', async () => {
+    // Same npm package path shape, but under a prefix that is not the one npm
+    // reports: an outdated or copied prefix must not be treated as the live
+    // npm installation.
+    const { packageRoot, prefix } = npmGlobalLayout('1.4.1');
+    expect(
+      await detectAlranInstallSource({
+        installRoot: path.join(dataDir, 'managed'),
+        platform: 'linux',
+        packageRoot: () => packageRoot,
+        npmGlobalPrefix: async () => path.join(dataDir, 'other-prefix'),
+      }),
+    ).toBe('unsupported');
+  });
+
   it('detects yarn global and unsupported installs the same way', async () => {
     const yarnRoot = path.join(dataDir, '.config', 'yarn', 'global', 'node_modules', 'alran');
     mkdirSync(yarnRoot, { recursive: true });
@@ -451,6 +495,7 @@ describe('failure paths', () => {
         installCommand,
         runCommand,
         packageRoot: () => packageRoot,
+        npmGlobalPrefix: async () => prefix,
         fetchImpl: registryMetadata('1.1.1', []),
       }),
     );

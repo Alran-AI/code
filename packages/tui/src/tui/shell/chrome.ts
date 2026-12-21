@@ -218,6 +218,25 @@ function buildStatusSegment(
       return createStatusSegment([renderStatusMode(state), renderStatusMode(state, true)], {
         shrinkPriority: 60,
       });
+    case 'run-hints': {
+      const hints = (state.runHints ?? [])
+        .map((hint) => hint.trim())
+        .filter((hint) => hint.length > 0)
+        .slice(0, 2);
+      if (hints.length === 0) return undefined;
+      const muted = (text: string) => chalk.hex(colors.muted)(text);
+      const both =
+        hints.length > 1
+          ? `${muted(hints[0])}${chalk.hex(colors.dim)(' · ')}${muted(hints[1])}`
+          : muted(hints[0]);
+      // Shrink last (the second hint yields before any segment drops) and drop
+      // last of all (the first hint is the footer's most useful content, so it
+      // outlives model, quota and context segments).
+      return createStatusSegment([both, muted(hints[0])], {
+        shrinkPriority: 80,
+        dropPriority: 90,
+      });
+    }
     case 'model-with-reasoning':
       return createStatusSegment(
         [
@@ -447,18 +466,39 @@ function renderContextWindow(state: TuiShellState, compact = false): string {
 /**
  * Renders remaining context headroom as a percentage.
  *
- * The window falls back to the model's advertised context window when the
- * snapshot does not carry one, matching how `/context` reports the same budget.
- * Returns an empty string when no usage is known, so the segment is dropped
- * rather than showing a misleading 100%.
+ * The budget is the automatic-compaction trigger when the Runtime resolved one,
+ * matching when compaction actually fires; otherwise it falls back to the
+ * model's advertised context window. Returns an empty string when no usage is
+ * known, so the segment is dropped rather than showing a misleading 100%.
  */
 function contextRemainingPercent(state: TuiShellState): number | undefined {
   const usage = state.contextUsage;
   if (!usage || !Number.isFinite(usage.usedTokens)) return undefined;
+  const budget = contextBudgetTokens(state);
+  if (budget === undefined) return undefined;
+  const used = Math.max(0, Math.min(usage.usedTokens, budget));
+  return Math.round(((budget - used) / budget) * 100);
+}
+
+/**
+ * The context budget the gauge counts down to: the automatic-compaction
+ * trigger when the snapshot resolved one, else the full window. The trigger is
+ * only used when it sits inside the resolved window — an anchor from a larger
+ * window would overstate the headroom.
+ */
+function contextBudgetTokens(state: TuiShellState): number | undefined {
   const contextWindow = contextWindowTokens(state);
   if (contextWindow === undefined) return undefined;
-  const used = Math.max(0, Math.min(usage.usedTokens, contextWindow));
-  return Math.round(((contextWindow - used) / contextWindow) * 100);
+  const trigger = state.contextUsage?.compactionTriggerAtTokens;
+  if (
+    typeof trigger === 'number' &&
+    Number.isFinite(trigger) &&
+    trigger > 0 &&
+    trigger <= contextWindow
+  ) {
+    return trigger;
+  }
+  return contextWindow;
 }
 
 /** Both presentations share usage, fallback, thresholds and the minimal label. */
@@ -476,9 +516,10 @@ function renderContextRemaining(
     const filled = Math.round((remaining / 100) * cells);
     gauge = `▕${'█'.repeat(filled)}${'░'.repeat(cells - filled)}▏ `;
   }
+  const compacting = contextBudgetTokens(state) !== contextWindowTokens(state);
   const label =
     density === 'full'
-      ? `Context ${gauge}${remaining}% left`
+      ? `Context ${gauge}${remaining}% left${compacting ? ' until auto-compact' : ''}`
       : `Ctx ${gauge}${remaining}%`;
   return chalk.hex(color)(label);
 }

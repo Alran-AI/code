@@ -29,7 +29,8 @@ export interface UsageSummary {
   readonly cacheReadTokens: number;
   readonly cacheWriteTokens: number;
   readonly totalTokens: number;
-  readonly costUsd: number;
+  /** Absent when none of the recorded usage rows included a cost. */
+  readonly costUsd?: number;
   readonly turns: number;
 }
 export interface UsageGroupSummary {

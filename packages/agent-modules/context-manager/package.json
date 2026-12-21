@@ -11,10 +11,11 @@
     }
   },
   "dependencies": {
+    "@alran/agent-core": "workspace:^",
+    "@alran/shared": "workspace:^",
     "@earendil-works/pi-agent-core": "workspace:*",
     "@earendil-works/pi-ai": "workspace:*",
     "@earendil-works/pi-coding-agent": "workspace:*",
-    "@alran/agent-core": "workspace:^",
     "gpt-tokenizer": "^3.4.0"
   },
   "devDependencies": {

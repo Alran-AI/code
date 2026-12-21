@@ -2,7 +2,7 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import { AlranInteractiveRenderer } from "../../src/tui/renderer/interactive-renderer.js";
 import { TuiComposer } from "../../src/tui/shell/composer.js";
 import { Editor } from "../../src/tui/widgets/editor/editor.js";
-import { type Component } from "../../src/tui/engine/public.js";
+import { getCapabilities, setCapabilities, type Component } from "../../src/tui/engine/public.js";
 import { VirtualTerminal } from "../pi-084-upstream/virtual-terminal.js";
 
 const platformDescriptor = Object.getOwnPropertyDescriptor(
@@ -148,6 +148,10 @@ describe("IME cursor through the product renderer", () => {
   it.each([false, true])(
     "settles the cursor before each regular-mode frame is presented (visible=%s)",
     async (visible) => {
+      // This test replays frames at the synchronized-output boundary, which xterm.js
+      // (VS Code) hosts omit; pin the classic byte layout regardless of the host.
+      const originalCapabilities = getCapabilities();
+      setCapabilities({ ...originalCapabilities, synchronizedOutput: true });
       const { terminal, renderer, editor, trailing } = setup(
         "regular",
         visible,
@@ -199,6 +203,7 @@ describe("IME cursor through the product renderer", () => {
         expect(await assertFrame({ x: 3, y: 2 })).toBeGreaterThan(0);
       } finally {
         renderer.dispose();
+        setCapabilities(originalCapabilities);
       }
     },
   );

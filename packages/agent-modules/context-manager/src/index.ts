@@ -44,6 +44,22 @@ export type {
   ContextTriggerEvaluatedEvent,
 } from './types.js';
 export {
+  acquireImageDecode,
+  configureImageDecoding,
+  IMAGE_DECODE_DEFER_REASONS,
+  IMAGE_DECODE_SKIP_REASONS,
+  imageDecodeLimits,
+  imageDecodeStats,
+  isImageDecodeDeferral,
+  recordImageDecodeSkipped,
+  type ImageDecodeDeferReason,
+  type ImageDecodeDeferral,
+  type ImageDecodeLease,
+  type ImageDecodeLimits,
+  type ImageDecodeSkipReason,
+  type ImageDecodeStats,
+} from './image-decode-gate.js';
+export {
   archivedImageText,
   boundRequestMedia,
   checkpointImageText,

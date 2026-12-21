@@ -35,3 +35,22 @@ describe('TuiTranscriptPanel expanded user text', () => {
     expect(rendered).toContain('│ and 2 * 3');
   });
 });
+
+describe('TuiTranscriptPanel attention marking', () => {
+  it('marks warning/error/local-notice block headings with ∷ and leaves assistant blocks unmarked', () => {
+    const store = new TranscriptStore([
+      createTranscriptCell({ id: 'pw', turnId: 't', kind: 'warning', status: 'succeeded', content: 'panel warning', createdAtMs: 1 }),
+      createTranscriptCell({ id: 'pe', turnId: 't', kind: 'error', status: 'failed', content: 'panel error', createdAtMs: 2 }),
+      createTranscriptCell({ id: 'pn', turnId: 't', kind: 'final-summary', status: 'succeeded', content: 'panel notice', ephemeral: true, createdAtMs: 3 }),
+      createTranscriptCell({ id: 'pa', turnId: 't', kind: 'assistant', status: 'succeeded', content: 'panel assistant', createdAtMs: 4 }),
+    ]);
+    const panel = new TuiTranscriptPanel({ source: store, onCancel: vi.fn(), requestRender: vi.fn() });
+    const lines = text(panel).split('\n');
+    const heading = (needle: string) => lines.find((l) => l.includes(needle));
+        expect(heading('Warning')?.replace(/^\s*│\s*/u,'').trimStart().startsWith('∷')).toBe(true);
+    expect(heading('Error')?.replace(/^\s*│\s*/u,'').trimStart().startsWith('∷')).toBe(true);
+    expect(heading('Summary')?.replace(/^\s*│\s*/u,'').trimStart().startsWith('∷')).toBe(true);
+    expect(heading('Response')?.includes('∷')).toBe(false);
+    expect(lines.filter((l) => l.includes('∷')).length).toBeGreaterThanOrEqual(3);
+  });
+});

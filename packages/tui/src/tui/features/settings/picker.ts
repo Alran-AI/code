@@ -37,20 +37,55 @@ export interface TuiSettingsSwitch {
   describeFailure(action: 'read' | 'write'): string;
 }
 
+/** What a choice shows after a read or write. */
+export interface TuiSettingsChoiceState {
+  readonly value: string;
+  /** Extra line under the row, for example where a change applies. */
+  readonly note?: string;
+}
+
+/**
+ * A fixed-list preference shown in /settings — for example the rate-limit
+ * behavior. Its value lives in the Runtime, so reads and writes are async;
+ * confirming a focused row moves to the next value. Resolving undefined
+ * means this host has none.
+ */
+export interface TuiSettingsChoice {
+  readonly id: string;
+  readonly label: string;
+  readonly description: string;
+  /** Short tag after the label, such as `Beta`. */
+  readonly tag?: string;
+  readonly values: readonly { readonly value: string; readonly label: string }[];
+  read(): Promise<TuiSettingsChoiceState | undefined>;
+  write(value: string): Promise<TuiSettingsChoiceState | undefined>;
+  /** One-line failure text for a rejected read or write. */
+  describeFailure(action: 'read' | 'write'): string;
+}
+
 type SwitchView =
   | { readonly kind: 'loading' }
   | { readonly kind: 'ready'; readonly state: TuiSettingsSwitchState }
   | { readonly kind: 'saving'; readonly state: TuiSettingsSwitchState }
   | { readonly kind: 'failed'; readonly message: string; readonly state?: TuiSettingsSwitchState };
 
+type ChoiceView =
+  | { readonly kind: 'loading' }
+  | { readonly kind: 'ready'; readonly state: TuiSettingsChoiceState }
+  | { readonly kind: 'saving'; readonly state: TuiSettingsChoiceState }
+  | { readonly kind: 'failed'; readonly message: string; readonly state?: TuiSettingsChoiceState };
+
 type SettingsRow =
   | { readonly kind: 'mode'; readonly mode: TuiMode }
-  | { readonly kind: 'switch'; readonly item: TuiSettingsSwitch };
+  | { readonly kind: 'switch'; readonly item: TuiSettingsSwitch }
+  | { readonly kind: 'choice'; readonly item: TuiSettingsChoice };
 
 export class TuiSettingsPicker implements Component {
   private selectedIndex: number;
   private readonly switches: readonly TuiSettingsSwitch[];
+  private readonly choices: readonly TuiSettingsChoice[];
   private readonly views = new Map<string, SwitchView>();
+  private readonly choiceViews = new Map<string, ChoiceView>();
   private readonly hidden = new Set<string>();
   private readonly onChanged: () => void;
   private readonly onClosedFailure: ((message: string) => void) | undefined;
@@ -62,6 +97,7 @@ export class TuiSettingsPicker implements Component {
     private readonly onClose: () => void,
     options: {
       readonly switches?: readonly TuiSettingsSwitch[];
+      readonly choices?: readonly TuiSettingsChoice[];
       /** Called when an async read or write changed what the picker shows. */
       readonly onChanged?: () => void;
       /** Reports a write that failed after the picker closed, where no row can show it. */
@@ -70,11 +106,16 @@ export class TuiSettingsPicker implements Component {
   ) {
     this.selectedIndex = TUI_MODES.indexOf(currentMode);
     this.switches = options.switches ?? [];
+    this.choices = options.choices ?? [];
     this.onChanged = options.onChanged ?? (() => undefined);
     this.onClosedFailure = options.onClosedFailure;
     for (const item of this.switches) {
       this.views.set(item.id, { kind: 'loading' });
       void this.load(item);
+    }
+    for (const item of this.choices) {
+      this.choiceViews.set(item.id, { kind: 'loading' });
+      void this.loadChoice(item);
     }
   }
 
@@ -95,6 +136,10 @@ export class TuiSettingsPicker implements Component {
         void this.toggle(row.item);
         return;
       }
+      if (row?.kind === 'choice') {
+        void this.cycle(row.item);
+        return;
+      }
       if (data === ' ') return;
       this.applyMode(row?.mode);
       return;
@@ -111,14 +156,21 @@ export class TuiSettingsPicker implements Component {
     const compact = contentWidth < 56;
     const currentMode = formatTuiMode(this.currentMode);
     const rows = this.rows();
-    const switchRows = rows.flatMap((row, index) =>
-      row.kind === 'switch'
-        ? renderSwitch(row.item, this.views.get(row.item.id) ?? { kind: 'loading' }, {
-            focused: index === this.selectedIndex,
-            width: contentWidth,
-          })
-        : [],
-    );
+    const preferenceRows = rows.flatMap((row, index) => {
+      if (row.kind === 'switch') {
+        return renderSwitch(row.item, this.views.get(row.item.id) ?? { kind: 'loading' }, {
+          focused: index === this.selectedIndex,
+          width: contentWidth,
+        });
+      }
+      if (row.kind === 'choice') {
+        return renderChoice(row.item, this.choiceViews.get(row.item.id) ?? { kind: 'loading' }, {
+          focused: index === this.selectedIndex,
+          width: contentWidth,
+        });
+      }
+      return [];
+    });
     return renderQuestionnaireFrame(
       {
         title: safeWidth < 42 ? `Settings · ${currentMode}` : 'Settings',
@@ -140,11 +192,11 @@ export class TuiSettingsPicker implements Component {
                 })
               : [],
           ),
-          ...(switchRows.length > 0
-            ? ['', chalk.hex(colors.muted)('Preferences'), ...switchRows]
+          ...(preferenceRows.length > 0
+            ? ['', chalk.hex(colors.muted)('Preferences'), ...preferenceRows]
             : []),
         ],
-        footer: footerText(safeWidth, switchRows.length > 0),
+        footer: footerText(safeWidth, preferenceRows.length > 0),
       },
       safeWidth,
       'signal',
@@ -157,6 +209,9 @@ export class TuiSettingsPicker implements Component {
       ...this.switches
         .filter((item) => !this.hidden.has(item.id))
         .map((item) => ({ kind: 'switch' as const, item })),
+      ...this.choices
+        .filter((item) => !this.hidden.has(item.id))
+        .map((item) => ({ kind: 'choice' as const, item })),
     ];
   }
 
@@ -224,6 +279,55 @@ export class TuiSettingsPicker implements Component {
     this.notify();
   }
 
+  private async loadChoice(item: TuiSettingsChoice): Promise<void> {
+    let view: ChoiceView | undefined;
+    try {
+      const state = await item.read();
+      view = state ? { kind: 'ready', state } : undefined;
+    } catch {
+      view = { kind: 'failed', message: item.describeFailure('read') };
+    }
+    if (!view) {
+      this.hide(item.id);
+    } else {
+      this.choiceViews.set(item.id, view);
+    }
+    this.notify();
+  }
+
+  private async cycle(item: TuiSettingsChoice): Promise<void> {
+    const view = this.choiceViews.get(item.id);
+    // A choice whose value is unknown or being saved cannot be moved safely.
+    if (!view || view.kind === 'loading' || view.kind === 'saving' || !view.state) {
+      if (view?.kind === 'failed' && !view.state) {
+        this.choiceViews.set(item.id, { kind: 'loading' });
+        this.notify();
+        await this.loadChoice(item);
+      }
+      return;
+    }
+    const previous = view.state;
+    const index = item.values.findIndex((candidate) => candidate.value === previous.value);
+    const nextValue = item.values[(index + 1) % item.values.length]?.value;
+    if (nextValue === undefined) return;
+    this.choiceViews.set(item.id, { kind: 'saving', state: previous });
+    this.notify();
+    let next: ChoiceView | undefined;
+    try {
+      const state = await item.write(nextValue);
+      next = state ? { kind: 'ready', state } : undefined;
+    } catch {
+      next = { kind: 'failed', message: item.describeFailure('write'), state: previous };
+      if (this.closed) this.onClosedFailure?.(`${item.label}: ${next.message}`);
+    }
+    if (!next) {
+      this.hide(item.id);
+    } else {
+      this.choiceViews.set(item.id, next);
+    }
+    this.notify();
+  }
+
   private hide(id: string): void {
     const selected = rowKey(this.rows()[this.selectedIndex]);
     this.hidden.add(id);
@@ -241,7 +345,48 @@ export class TuiSettingsPicker implements Component {
 
 function rowKey(row: SettingsRow | undefined): string | undefined {
   if (!row) return undefined;
-  return row.kind === 'mode' ? `mode:${row.mode}` : `switch:${row.item.id}`;
+  if (row.kind === 'mode') return `mode:${row.mode}`;
+  if (row.kind === 'switch') return `switch:${row.item.id}`;
+  return `choice:${row.item.id}`;
+}
+
+function renderChoice(
+  item: TuiSettingsChoice,
+  view: ChoiceView,
+  options: { readonly focused: boolean; readonly width: number },
+): string[] {
+  const prefix = options.focused ? chalk.bold.hex(colors.signal)('›') : ' ';
+  const labelText = item.tag ? `${item.label} (${item.tag})` : item.label;
+  const label = (options.focused ? chalk.bold.hex(colors.signal) : chalk.hex(colors.text))(
+    labelText,
+  );
+  const state = 'state' in view ? view.state : undefined;
+  const valueLabel = (value: string | undefined) =>
+    item.values.find((candidate) => candidate.value === value)?.label ?? value ?? '';
+  const value =
+    view.kind === 'loading'
+      ? chalk.hex(colors.muted)('…')
+      : view.kind === 'saving'
+        ? chalk.hex(colors.muted)('saving…')
+        : state
+          ? chalk.hex(colors.signal)(valueLabel(state.value))
+          : chalk.hex(colors.error)('unavailable');
+  const lines = [fitWithRightMeta(`${prefix} ${label}`, value, options.width)];
+  const indent = '    ';
+  if (view.kind === 'failed') {
+    lines.push(
+      truncateToWidth(`${indent}${chalk.hex(colors.error)(view.message)}`, options.width, '…'),
+    );
+  }
+  // The description explains the focused row; a note (where a change applies) always shows.
+  const detail = [
+    ...(options.focused ? [item.description] : []),
+    ...(state?.note ? [state.note] : []),
+  ];
+  for (const text of detail) {
+    lines.push(truncateToWidth(`${indent}${chalk.hex(colors.muted)(text)}`, options.width, '…'));
+  }
+  return lines;
 }
 
 function footerText(width: number, hasSwitches: boolean): string {

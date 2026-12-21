@@ -110,10 +110,50 @@ describe('ModelConnectionTester requests', () => {
     expect(headers.get('authorization')).toBe(`Bearer ${API_KEY}`);
     const body = JSON.parse(String(init.body)) as Record<string, unknown>;
     expect(body.max_tokens).toBe(16_384);
-    expect(body.stream).toBe(false);
+    expect(body.stream).toBe(true);
     expect(body).not.toHaveProperty('thinking');
     expect(body).not.toHaveProperty('reasoning_effort');
     expect(body).not.toHaveProperty('reasoning');
+  });
+
+  it('validates OpenAI-compatible providers from the first SSE content chunk', async () => {
+    let cancelled = false;
+    const stream = new ReadableStream<Uint8Array>({
+      start(controller) {
+        controller.enqueue(
+          new TextEncoder().encode(
+            'data: {"id":"chatcmpl_test","choices":[{"index":0,"delta":{"content":" "},"finish_reason":null}]}\n\n',
+          ),
+        );
+      },
+      cancel() {
+        cancelled = true;
+      },
+    });
+    const fetchImpl = vi.fn(
+      async () =>
+        new Response(stream, {
+          status: 200,
+          headers: { 'content-type': 'text/event-stream' },
+        }),
+    );
+    const tester = new ModelConnectionTester({
+      fetchImpl: fetchImpl as unknown as typeof fetch,
+      skipVisionProbe: true,
+    });
+
+    await expect(
+      tester.test('openai-sse-first-chunk', {
+        api: 'openai-completions',
+        baseUrl: 'http://127.0.0.1:9379/v1',
+        apiKey: API_KEY,
+        modelId: 'qwen4-35b-a3b',
+      }),
+    ).resolves.toEqual({ ok: true });
+
+    const init = (fetchImpl.mock.calls[0] as unknown as [unknown, RequestInit])[1];
+    expect(JSON.parse(String(init.body))).toMatchObject({ stream: true });
+    expect(cancelled).toBe(true);
   });
 
   it('attributes OpenRouter completion tests to Alran Code', async () => {
@@ -180,7 +220,7 @@ describe('ModelConnectionTester requests', () => {
       {
         model: 'm',
         max_tokens: 16_384,
-        stream: false,
+        stream: true,
         messages: [{ role: 'user', content: 'ping' }],
         reasoning_effort: 'light',
       },
@@ -198,7 +238,10 @@ describe('ModelConnectionTester requests', () => {
     ],
   ] as const)('keeps a custom effort in the exact %s payload', async (api, response, expected) => {
     const fetchImpl = vi.fn(async () => response());
-    const tester = new ModelConnectionTester({ fetchImpl: fetchImpl as unknown as typeof fetch });
+    const tester = new ModelConnectionTester({
+      fetchImpl: fetchImpl as unknown as typeof fetch,
+      skipVisionProbe: true,
+    });
 
     await expect(
       tester.test(`light-${api}`, {
@@ -225,7 +268,10 @@ describe('ModelConnectionTester requests', () => {
     'sends Alran M3 %s Think Effort %s with the protocol-specific field',
     async (api, effort, response, expectedPatch) => {
       const fetchImpl = vi.fn(async () => response());
-      const tester = new ModelConnectionTester({ fetchImpl: fetchImpl as unknown as typeof fetch });
+      const tester = new ModelConnectionTester({
+        fetchImpl: fetchImpl as unknown as typeof fetch,
+        skipVisionProbe: true,
+      });
 
       await expect(
         tester.test(`alran-m3-${api}-${effort}`, {
@@ -250,7 +296,10 @@ describe('ModelConnectionTester output budget', () => {
     ['openai-responses', openAiResponsesOkResponse],
   ] as const)('sends the configured output limit to %s', async (api, response) => {
     const fetchImpl = vi.fn(async () => response());
-    const tester = new ModelConnectionTester({ fetchImpl: fetchImpl as unknown as typeof fetch });
+    const tester = new ModelConnectionTester({
+      fetchImpl: fetchImpl as unknown as typeof fetch,
+      skipVisionProbe: true,
+    });
 
     await expect(
       tester.test(`configured-output-limit-${api}`, {
@@ -667,6 +716,7 @@ describe('ModelConnectionTester invalid responses and concurrency', () => {
     const response = {
       ok: true,
       status: 200,
+      headers: new Headers(),
       json: vi.fn(async () => {
         throw Object.assign(new Error('The operation was aborted'), { name: 'AbortError' });
       }),
@@ -723,7 +773,10 @@ describe('ModelConnectionTester invalid responses and concurrency', () => {
           resolveFetch = resolve;
         }),
     );
-    const tester = new ModelConnectionTester({ fetchImpl: fetchImpl as unknown as typeof fetch });
+    const tester = new ModelConnectionTester({
+      fetchImpl: fetchImpl as unknown as typeof fetch,
+      skipVisionProbe: true,
+    });
     const target = {
       api: 'openai-completions' as const,
       baseUrl: 'https://api.example.com',
@@ -748,7 +801,10 @@ describe('ModelConnectionTester invalid responses and concurrency', () => {
 
   it('does not deduplicate across different keys', async () => {
     const fetchImpl = vi.fn(async () => openAiOkResponse());
-    const tester = new ModelConnectionTester({ fetchImpl: fetchImpl as unknown as typeof fetch });
+    const tester = new ModelConnectionTester({
+      fetchImpl: fetchImpl as unknown as typeof fetch,
+      skipVisionProbe: true,
+    });
     const target = {
       api: 'openai-completions' as const,
       baseUrl: 'https://api.example.com',
@@ -767,7 +823,7 @@ describe('OpenCode Go connection identity', () => {
     ['anthropic-messages', messagesOkResponse],
   ] as const)('adds independent probe identities for %s', async (api, response) => {
     const fetchImpl = vi.fn<typeof fetch>(async () => response());
-    const tester = new ModelConnectionTester({ fetchImpl });
+    const tester = new ModelConnectionTester({ fetchImpl, skipVisionProbe: true });
     const target = {
       api,
       apiKey: API_KEY,
@@ -886,5 +942,108 @@ describe('Google connection tests through Pi', () => {
     } finally {
       vi.unstubAllGlobals();
     }
+  });
+});
+
+describe('ModelConnectionTester vision probe', () => {
+  const visionTarget = {
+    api: 'openai-completions' as const,
+    baseUrl: 'https://inference.example/v1',
+    apiKey: API_KEY,
+    modelId: 'Qwen/Qwen3.8-27B',
+  };
+
+  const probeResponse = (body: unknown, status: number): Response =>
+    new Response(JSON.stringify(body), { status });
+
+  /** Routes by request body: the ping sends a string message, the probe an image part. */
+  function fetchWithProbe(probe: Response): ReturnType<typeof vi.fn> {
+    return vi.fn(async (_url: string, init?: RequestInit) => {
+      const body = JSON.parse(String(init?.body)) as {
+        messages: Array<{ content: unknown }>;
+      };
+      const isProbe = Array.isArray(body.messages[0]?.content);
+      return isProbe ? probe : openAiOkResponse();
+    });
+  }
+
+  it('probes vision after a successful openai-completions ping and reports supported', async () => {
+    const fetchImpl = fetchWithProbe(
+      probeResponse({ choices: [{ message: { role: 'assistant', content: 'red' } }] }, 200),
+    );
+    const tester = new ModelConnectionTester({ fetchImpl: fetchImpl as unknown as typeof fetch });
+
+    const result = await tester.test('vision-1', visionTarget);
+
+    expect(result).toMatchObject({ ok: true, vision: 'supported' });
+    expect(fetchImpl).toHaveBeenCalledTimes(2);
+  });
+
+  it('reports unsupported when the probe is rejected for image input', async () => {
+    const fetchImpl = fetchWithProbe(
+      probeResponse(
+        { error: { message: 'The model does not support image input' } },
+        400,
+      ),
+    );
+    const tester = new ModelConnectionTester({ fetchImpl: fetchImpl as unknown as typeof fetch });
+
+    const result = await tester.test('vision-2', visionTarget);
+
+    expect(result).toMatchObject({ ok: true, vision: 'unsupported' });
+  });
+
+  it('reports unknown (and never fails) when the probe errors', async () => {
+    const fetchImpl = vi.fn(async (_url: string, init?: RequestInit) => {
+      const body = JSON.parse(String(init?.body)) as {
+        messages: Array<{ content: unknown }>;
+      };
+      if (Array.isArray(body.messages[0]?.content)) throw new TypeError('probe down');
+      return openAiOkResponse();
+    });
+    const tester = new ModelConnectionTester({ fetchImpl: fetchImpl as unknown as typeof fetch });
+
+    const result = await tester.test('vision-3', visionTarget);
+
+    expect(result).toMatchObject({ ok: true, vision: 'unknown' });
+  });
+
+  it('skips the probe when skipVisionProbe is set', async () => {
+    const fetchImpl = vi.fn(async () => openAiOkResponse());
+    const tester = new ModelConnectionTester({
+      fetchImpl: fetchImpl as unknown as typeof fetch,
+      skipVisionProbe: true,
+    });
+
+    const result = await tester.test('vision-4', visionTarget);
+
+    expect(result).toEqual({ ok: true });
+    expect(fetchImpl).toHaveBeenCalledTimes(1);
+  });
+
+  it('does not probe non openai-completions APIs', async () => {
+    const fetchImpl = vi.fn(async () => messagesOkResponse());
+    const tester = new ModelConnectionTester({ fetchImpl: fetchImpl as unknown as typeof fetch });
+
+    const result = await tester.test('vision-5', {
+      api: 'anthropic-messages',
+      baseUrl: 'https://api.example.com/v1',
+      apiKey: API_KEY,
+      modelId: 'claude-x',
+    });
+
+    expect(result).toEqual({ ok: true });
+    expect(fetchImpl).toHaveBeenCalledTimes(1);
+  });
+
+  it('does not probe when the ping fails', async () => {
+    const fetchImpl = vi.fn(async () => new Response('nope', { status: 500 }));
+    const tester = new ModelConnectionTester({ fetchImpl: fetchImpl as unknown as typeof fetch });
+
+    const result = await tester.test('vision-6', visionTarget);
+
+    expect(result.ok).toBe(false);
+    expect(result.vision).toBeUndefined();
+    expect(fetchImpl).toHaveBeenCalledTimes(1);
   });
 });

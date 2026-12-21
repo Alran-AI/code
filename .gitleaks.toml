@@ -62,6 +62,13 @@ regexTarget = "match"
 regexes = ['''^[A-Za-z_$][A-Za-z0-9_$]*\.generateKey = [A-Za-z_$][A-Za-z0-9_$]*\.pbe\.generatePkcs12Key;?$''']
 
 [[rules.allowlists]]
+description = "Secret-looking fixture in the historical ledger redaction regression test"
+condition = "AND"
+paths = ['''(^|/)packages/ultra/test/unit/ledger\.test\.ts$''']
+regexTarget = "line"
+regexes = ['''^\s*note: 'failed with ALRAN_API_KEY=[A-Za-z0-9_-]{20}',\s*$''']
+
+[[rules.allowlists]]
 description = "Exact synthetic privacy regression marker, including historical commits"
 condition = "AND"
 paths = ['''(^|/)packages/local-runtime/test/unit/error-reporting-privacy\.test\.ts$''']
@@ -74,6 +81,13 @@ condition = "AND"
 paths = ['''(^|/)packages/local-runtime/assets/skills/lark-tools/cli-skills/lark-im/references/lark-im-reactions\.md$''']
 regexTarget = "match"
 regexes = ['''^page_token": "YhljsPiGfUgnVAg9urvRFd-BvSqRLxxxx"$''']
+
+[[rules.allowlists]]
+description = "Fake 12-char hex token in the Link redaction unit test, including the historical commit that introduced the file"
+condition = "AND"
+paths = ['''(^|/)packages/link/test/unit/redact\.test\.ts$''']
+regexTarget = "match"
+regexes = ['''^token: abcdef123456'$''']
 
 # Fake Stripe-style tokens in the CI Fixer tests (61e0c19), used to check that
 # secrets are masked before a prompt or a log line. They are 12 characters of
@@ -89,3 +103,32 @@ paths = [
   '''(^|/)packages/ci-fix/test/unit/logs\.test\.ts$''',
 ]
 regexes = ['''^sk_live_[a-z0-9]{12}$''']
+
+# Synthetic GitHub-PAT-shaped fixture in the Link redaction unit test, kept
+# secret-looking on purpose because the test verifies secret redaction. The
+# 40-character form only exists in the historical commit that introduced the
+# file; the current tree carries a shortened 32-character form that no rule
+# matches. The allowlist regex is a character class (not the literal fixture)
+# so this config file itself stays free of secret-looking strings.
+[[rules]]
+id = "github-pat"
+
+[[rules.allowlists]]
+description = "Fake ghp_ test fixture in the Link redaction unit test"
+condition = "AND"
+paths = ['''(^|/)packages/link/test/unit/redact\.test\.ts$''']
+regexTarget = "match"
+regexes = ['''^ghp_[a-z]{26}[0-9]{10}$''']
+
+# AWS documentation example access key ID (AKIAIOSFODNN7EXAMPLE, from the
+# official AWS docs) used as a redaction fixture in the Link unit test. Not a
+# credential; the test verifies that secret-shaped strings get redacted.
+[[rules]]
+id = "aws-access-token"
+
+[[rules.allowlists]]
+description = "AWS docs example key in the Link redaction unit test"
+condition = "AND"
+paths = ['''(^|/)packages/link/test/unit/redact\.test\.ts$''']
+regexTarget = "match"
+regexes = ['''^AKIAIOSFODNN7EXAMPLE$''']

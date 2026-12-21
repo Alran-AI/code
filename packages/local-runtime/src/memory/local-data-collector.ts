@@ -3,11 +3,13 @@ import { join } from "node:path";
 
 import type { ResolvedAgentCapabilities } from "@alran/config";
 import { getRuntimeRegion } from "@alran/config";
+import { LinkRegistry, snapshotPeers } from "@alran/link";
 import {
   AgentFrameworkType,
   AgentRole,
   Role,
   SessionType,
+  type LinkPeerInfo,
   type MessageRequest,
   type SessionInfo,
   type SystemReminderInput,
@@ -214,6 +216,13 @@ export class LocalDataCollector {
         : "worker";
     const sessionType = session.sessionType === SessionType.Root ? 1 : 0;
     const userConfiguredName = this.input.userConfiguredName?.()?.trim();
+    // Link peers for spontaneous peer-to-peer coordination: only root
+    // sessions that registered themselves in the Link registry get the
+    // block; everything else stays undefined and the provider is silent.
+    const linkPeers =
+      session.sessionType === SessionType.Root
+        ? await collectLinkPeers(dataDir, session.sessionId)
+        : undefined;
     return {
       env: {
         environmentInSystemPrompt: session.environmentInSystemPrompt,
@@ -258,6 +267,7 @@ export class LocalDataCollector {
       isGitWorkspace: isGitCheckout(workspaceDir),
       isInsideWorktree: isInsideWorktree(workspaceDir),
       creationSource: toCreationSource(detail?.creationSource),
+      ...(linkPeers ? { linkPeers } : {}),
       ...(memoryRecallEnabled && canonicalSnapshot?.summary.trim()
         ? { memorySummaryUpdate: canonicalSnapshot.summary.trim() }
         : {}),
@@ -475,4 +485,29 @@ function isInsideWorktree(workspaceDir: string): boolean {
     existsSync(join(workspaceDir, ".git")) &&
     !existsSync(join(workspaceDir, ".git", "HEAD"))
   );
+}
+
+/**
+ * Live Link peers of this session, read straight from the Link registry.
+ * A session is Link-enabled iff it has its own registry entry (an interactive
+ * or exec session started with Link on); sessions without an entry —
+ * ALRAN_LINK_OFF, link disabled by config, or subagent branches — silently
+ * get nothing. Best effort: any failure means "no peers" and never breaks
+ * the turn.
+ */
+async function collectLinkPeers(
+  dataDir: string,
+  sessionId: string,
+): Promise<LinkPeerInfo[] | undefined> {
+  try {
+    const registry = new LinkRegistry(join(dataDir, "v2", "link"));
+    const self = registry.readEntry(sessionId);
+    if (!self || registry.isStale(self)) return undefined;
+    const peers = snapshotPeers(registry.list(), sessionId, (e) =>
+      registry.isStale(e),
+    );
+    return peers.length > 0 ? peers : undefined;
+  } catch {
+    return undefined;
+  }
 }

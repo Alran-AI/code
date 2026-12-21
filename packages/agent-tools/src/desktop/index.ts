@@ -7,6 +7,7 @@ import { LocalBashTool, LocalEditTool, LocalReadTool, LocalWriteTool } from './l
 import type { LocalHostTrashRuntime } from './host-trash-executor.js';
 import { LocalGlobTool } from './local-glob.js';
 import { LocalGrepTool } from './local-grep.js';
+import { LocalLinkListTool, LocalLinkSendTool } from './link-tools.js';
 import { LocalSkillTool } from './local-skill.js';
 import { LocalAlranTool } from './local-alran.js';
 import { LocalMemoryTool } from './local-memory.js';
@@ -147,6 +148,8 @@ export function buildLocalToolRegistry(deps: LocalToolRegistryDeps): Map<string,
     toRuntimeTool(new LocalGrepTool(deps.workspaceRoot)),
     toRuntimeTool(new LocalGlobTool(deps.workspaceRoot)),
     toRuntimeTool(new LocalTodoWriteTool(deps.todoEventSink)),
+    toRuntimeTool(new LocalLinkListTool()),
+    toRuntimeTool(new LocalLinkSendTool()),
   ];
   if (deps.skillReader) {
     tools.push(toRuntimeTool(new LocalSkillTool(deps.skillReader)));

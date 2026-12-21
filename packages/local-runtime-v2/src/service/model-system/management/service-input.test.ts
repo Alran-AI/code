@@ -121,6 +121,26 @@ describe('model provider input normalization', () => {
     });
   });
 
+  it('persists per-model USD per million token pricing and rejects invalid rates', () => {
+    const models = modelsFromInputs([
+      {
+        modelId: 'priced',
+        cost: { input: 0.4, output: 1.2, cache_read: 0.08 },
+      },
+    ]);
+    expect(models['priced']?.cost).toEqual({ input: 0.4, output: 1.2, cache_read: 0.08 });
+    const updated = mergeModelsFromInputs(models, [
+      { modelId: 'priced', cost: { input: 0.5, output: 1.4, cache_read: 0.1 } },
+    ]);
+    expect(updated['priced']?.cost).toEqual({ input: 0.5, output: 1.4, cache_read: 0.1 });
+    expect(() =>
+      modelsFromInputs([{ modelId: 'invalid', cost: { input: -1, output: 1 } }]),
+    ).toThrowError(expect.objectContaining({ code: 'VALIDATION_ERROR' }));
+    expect(() =>
+      modelsFromInputs([{ modelId: 'invalid', cost: { input: 1, output: Number.NaN } }]),
+    ).toThrowError(expect.objectContaining({ code: 'VALIDATION_ERROR' }));
+  });
+
   it('persists declared Kimi K3 effort options as thinking metadata', () => {
     expect(
       modelsFromInputs([

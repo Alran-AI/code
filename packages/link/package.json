@@ -1,0 +1,20 @@
+{
+  "name": "@alran/link",
+  "version": "0.1.0",
+  "description": "Inter-session messaging core for Alran Code: discovery registry, per-session Unix-socket transport, inbound policy, limits, loop guard and redacted local log.",
+  "type": "module",
+  "types": "./src/index.ts",
+  "exports": {
+    ".": {
+      "types": "./src/index.ts",
+      "import": "./dist/index.js"
+    }
+  },
+  "devDependencies": {
+    "@types/node": "^20",
+    "typescript": "^5",
+    "vitest": "^2"
+  },
+  "private": true,
+  "license": "MIT"
+}

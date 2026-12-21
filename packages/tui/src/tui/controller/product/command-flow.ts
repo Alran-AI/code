@@ -11,6 +11,7 @@ import type { TuiComposerDraft } from '../../features/composer/draft.js';
 import type { TuiWorkspaceRoots } from '../../features/composer/workspace-roots.js';
 import { TuiApiKeyInput } from '../../features/auth/api-key-input.js';
 import { firstRunWelcomeSeen, markFirstRunWelcomeSeen } from '../../features/auth/first-run.js';
+import { TuiOnboardingHelp } from '../../features/auth/onboarding-help.js';
 import { TuiWelcomePicker } from '../../features/auth/welcome-picker.js';
 import {
   TuiLoginMethodPicker,
@@ -19,9 +20,16 @@ import {
 import { TuiPermissionModePicker } from '../../features/interaction/permission-mode-picker.js';
 import {
   TuiSettingsPicker,
+  type TuiSettingsChoice,
   type TuiSettingsSwitch,
   type TuiSettingsSwitchState,
 } from '../../features/settings/picker.js';
+import {
+  TUI_RATE_LIMIT_MODE_LABELS,
+  TUI_RATE_LIMIT_MODES,
+  parseRateLimitCommand,
+  TuiRateLimitPicker,
+} from '../../features/settings/rate-limit-picker.js';
 import { TuiHotkeysPicker } from '../../features/settings/hotkeys-picker.js';
 import { submittedEditorContent, submittedEditorTransport, type Editor } from '../../widgets/editor/editor.js';
 import type { TuiInteractionSurface } from '../../shell/interaction-surface.js';
@@ -63,6 +71,7 @@ import {
   type TuiSubmissionSnapshot,
 } from '../../features/composer/submission.js';
 import { rebuildSessionMutationTransport } from '../../features/session-mutation/transport.js';
+import { loadReviewGuidance } from '../../../review/review-guidance.js';
 import { toTuiTranscriptAttachments } from '../../features/composer/attachments.js';
 import { resolveTuiRuntimeFailure } from '../runtime/runtime-error-presentation.js';
 import type {
@@ -75,6 +84,11 @@ import type { TuiAttachment, TuiTransportAttachment } from '../../../types/invoc
 import { sessionMutationText } from '../../features/session-mutation/copy.js';
 import { parseTuiBashInput } from '../../commands/bash-input.js';
 import type { TuiBashFlow } from './bash-flow.js';
+import {
+  applyOutputStyle,
+  outputStyleUsageHint,
+  TuiOutputStyleTooLongError,
+} from './output-style-flow.js';
 
 export interface TuiCommandFlowOptions {
   readonly bashFlow?: TuiBashFlow;
@@ -100,6 +114,7 @@ export interface TuiCommandFlowOptions {
   >;
   readonly updateFlow: TuiUpdateFlow;
   readonly goalFlow?: Pick<TuiGoalFlow, 'execute' | 'resumeBlocked'>;
+  readonly linkFlow?: { handle(args: string): Promise<void> };
   readonly planModeFlow?: TuiPlanModeFlow;
   readonly permissionModeFlow?: TuiPermissionModeFlow;
   /**
@@ -111,12 +126,25 @@ export interface TuiCommandFlowOptions {
     write(enabled: boolean): Promise<boolean | undefined>;
   };
   /**
+   * User-chosen output style appended to the system prompt; absent, or
+   * resolving undefined, when the Runtime cannot read or persist it.
+   */
+  readonly outputStyleSetting?: {
+    read(): Promise<string | undefined>;
+    write(style: string): Promise<string | undefined>;
+  };
+  /**
    * Programmatic Tool Calling switch (`beta.ptc`, shared with Desktop); absent,
    * or resolving undefined, when the Runtime cannot read or persist it.
    */
   readonly ptcSetting?: {
     read(): Promise<TuiPtcSetting | undefined>;
     write(enabled: boolean): Promise<TuiPtcSetting | undefined>;
+  };
+  /** Provider retry behavior; absent when this host cannot read or persist it. */
+  readonly rateLimitSetting?: {
+    read(): Promise<string | undefined>;
+    write(mode: string, retryIntervalMs?: number): Promise<string | undefined>;
   };
   readonly auth?: AlranAuthPort;
   readonly openExternalTarget?: TuiExternalTargetOpener;
@@ -204,10 +232,15 @@ export class TuiCommandFlow {
   readonly catalog: TuiCommandCatalog;
   private preparationTail: Promise<void> = Promise.resolve();
   private loginMethodPicker: TuiLoginMethodPicker | undefined;
+  private onboardingHelp: TuiOnboardingHelp | undefined;
+  /** Identifies the guided onboarding run in flight; settle callbacks of child flows check it before advancing. */
+  private onboardingRunId = 0;
+  private onboardingActiveRun: number | undefined;
   private welcomePicker: TuiWelcomePicker | undefined;
   private apiKeyInput: TuiApiKeyInput | undefined;
   private permissionModePicker: TuiPermissionModePicker | undefined;
   private settingsPicker: TuiSettingsPicker | undefined;
+  private rateLimitPicker: TuiRateLimitPicker | undefined;
   private hotkeysPicker: TuiHotkeysPicker | undefined;
   private submissionCounter = 0;
   private preparingMessages = 0;
@@ -1137,6 +1170,7 @@ export class TuiCommandFlow {
   private createHandlers(): Readonly<Record<string, TuiCommandHandler>> {
     return {
       help: async () => this.options.activeRunFlow.showHelp(),
+      welcome: async () => this.showOnboarding(),
       update: async () => this.options.updateFlow.show(),
       changelog: async () => this.options.featureFlow.showChangelog(),
       new: () => this.options.sessionFlow.startNew(),
@@ -1157,6 +1191,13 @@ export class TuiCommandFlow {
           return 'retained';
         }
         return this.options.goalFlow.execute(args);
+      },
+      link: async ({ args }) => {
+        if (!this.options.linkFlow) {
+          this.options.append('Link is unavailable in this host.', 'warning');
+          return;
+        }
+        await this.options.linkFlow.handle(args ?? '');
       },
       plan: async ({ args }) => {
         const action = args.trim().toLocaleLowerCase();
@@ -1185,6 +1226,7 @@ export class TuiCommandFlow {
       },
       review: async () => {
         const sessionId = this.options.controller.snapshot().session?.sessionId;
+        const guidance = await loadReviewGuidance(this.options.workspaceDir).catch(() => undefined);
         return this.submit(
           '/review',
           {
@@ -1200,7 +1242,9 @@ export class TuiCommandFlow {
           },
           {
             forceMessage: true,
-            transportContent: TUI_REVIEW_PROMPT,
+            transportContent: guidance?.block
+              ? `${TUI_REVIEW_PROMPT}\n\n${guidance.block}`
+              : TUI_REVIEW_PROMPT,
             reviewRequest: { scope: 'local_changes' },
           },
         );
@@ -1386,6 +1430,43 @@ export class TuiCommandFlow {
         );
         this.options.onChanged();
       },
+      'output-style': async ({ args }) => {
+        const setting = this.options.outputStyleSetting;
+        const reportUnavailable = () =>
+          this.options.append('Output style is unavailable in this host.', 'warning');
+        if (!setting) {
+          reportUnavailable();
+          return;
+        }
+        let hint: string;
+        try {
+          hint = (await applyOutputStyle(setting, args)).hint;
+        } catch (error) {
+          if (error instanceof TuiOutputStyleTooLongError) {
+            this.options.append(
+              `Output style unchanged: custom styles are limited to ${error.maxLength} characters. ${outputStyleUsageHint()}`,
+              'warning',
+            );
+            return 'retained';
+          }
+          if (error instanceof Error && error.message === 'unavailable') {
+            reportUnavailable();
+            return;
+          }
+          this.options.append(
+            formatTuiActionFailure(error, {
+              summary: args.trim()
+                ? "Couldn't save the output style."
+                : "Couldn't read the output style.",
+              nextStep: 'Check config.yaml syntax and permissions, then retry.',
+            }),
+            'error',
+          );
+          return 'retained';
+        }
+        this.options.setHint(hint);
+        this.options.onChanged();
+      },
       login: () => {
         this.showLoginMethodPicker();
       },
@@ -1414,6 +1495,7 @@ export class TuiCommandFlow {
         await this.options.ultraFlow?.show(args);
       },
       settings: () => this.showSettingsPicker(),
+      ratelimit: ({ args }) => this.handleRateLimitCommand(args),
       statusline: () => this.options.showStatusLine?.(),
       theme: () => this.options.showTheme?.(),
       mascot: () => this.options.showMascot?.(),
@@ -1487,6 +1569,7 @@ export class TuiCommandFlow {
       usage: async () => this.options.featureFlow.showSessionUsage(),
       export: async ({ args }) => this.options.featureFlow.exportCurrentTranscript(args),
       transcript: () => this.options.featureFlow.showTranscript(),
+      diff: () => this.options.featureFlow.showDiffOverview(),
       copy: async () => this.options.featureFlow.copyLastAssistantReply(),
       stop: async () => {
         const hadLiveTurn = this.hasLiveRun();
@@ -1680,17 +1763,61 @@ export class TuiCommandFlow {
   }
 
   /**
-   * The first start without an account or a provider: a short, optional welcome that offers the ways in.
-   * It opens once (the mark is written when it opens), never over another surface, and Esc leaves the
-   * composer as it was.
+   * The first start without an account or a provider: a short, optional onboarding.
+   * It opens once (the mark is written when it opens), never over another surface,
+   * and Esc at any step leaves the composer as it was. The guided chain is:
+   * help page → sign-in choice (Ottili login, API key, or own provider) → model
+   * picker. `/welcome` reopens the same chain on demand.
    */
   maybeShowFirstRunWelcome(account: TuiAccountStatus | undefined): void {
     const { dataDir } = this.options;
     if (!dataDir || !account || !this.options.auth) return;
     if (!tuiAccountNeedsLoginPrompt(account)) return;
-    if (this.welcomePicker || this.loginMethodPicker || this.apiKeyInput) return;
     if (firstRunWelcomeSeen(dataDir)) return;
     markFirstRunWelcomeSeen(dataDir);
+    this.showOnboarding();
+  }
+
+  /**
+   * Opens the guided onboarding: the short help page first, then the sign-in
+   * choices. Each step is owned by its existing flow (login, API-key input,
+   * provider onboarding, model picker); a run id ties their settle callbacks
+   * to this run, so Esc or a fresh start stops the chain cleanly.
+   */
+  showOnboarding(): void {
+    if (!this.options.auth) {
+      this.options.append('Onboarding is unavailable in this host (no sign-in).', 'warning');
+      return;
+    }
+    if (this.onboardingHelp || this.welcomePicker || this.loginMethodPicker || this.apiKeyInput) {
+      return;
+    }
+    const runId = ++this.onboardingRunId;
+    this.onboardingActiveRun = runId;
+    const account = this.options.controller.snapshot().account;
+    // Someone who is already signed in does not need the sign-in choices again:
+    // after the help page the chain goes straight to the model picker. An
+    // unknown account status keeps the full chain — skipping sign-in blind
+    // would strand a signed-out user at the model picker.
+    const signedIn = account !== undefined && !tuiAccountNeedsLoginPrompt(account);
+    const help = new TuiOnboardingHelp({
+      onContinue: () => {
+        if (this.onboardingHelp !== help || this.onboardingActiveRun !== runId) return;
+        this.options.surface.close(help);
+        this.onboardingHelp = undefined;
+        if (signedIn) this.advanceOnboardingToModel(runId);
+        else this.showWelcomePicker(runId);
+      },
+      onCancel: () => {
+        if (this.onboardingHelp !== help) return;
+        this.cancelOnboarding(runId);
+      },
+    });
+    this.onboardingHelp = help;
+    this.options.surface.show(help);
+  }
+
+  private showWelcomePicker(runId: number): void {
     const close = (picker: TuiWelcomePicker): void => {
       this.options.surface.close(picker);
       if (this.welcomePicker === picker) this.welcomePicker = undefined;
@@ -1701,12 +1828,60 @@ export class TuiCommandFlow {
         close(picker);
         if (choice === 'platform') void this.runAuthCommand('login', 'platform');
         else if (choice === 'api-key') this.showApiKeyInput();
-        else if (choice === 'provider') void this.options.featureFlow.showProviderManager();
+        else if (choice === 'provider') {
+          void this.options.featureFlow.showProviderOnboardingForOnboarding(() =>
+            this.finishOnboarding(
+              runId,
+              'Provider setup was cancelled — run /provider anytime to add one.',
+            ),
+          );
+        } else if (choice === 'skip') this.cancelOnboarding(runId);
       },
-      () => close(picker),
+      () => {
+        close(picker);
+        this.cancelOnboarding(runId);
+      },
     );
     this.welcomePicker = picker;
     this.options.surface.show(picker);
+  }
+
+  /** Advances the guided chain to the model picker once access is established. */
+  private advanceOnboardingToModel(runId: number): void {
+    if (this.onboardingActiveRun !== runId) return;
+    void this.options.featureFlow.showModelPicker('', (picked) =>
+      this.finishOnboarding(
+        runId,
+        picked
+          ? "You're set."
+          : 'Models weren\'t picked yet — run /model anytime to choose one.',
+      ),
+    );
+  }
+
+  private finishOnboarding(runId: number, residue: string): void {
+    if (this.onboardingActiveRun !== runId) return;
+    this.onboardingActiveRun = undefined;
+    // `residue` names the step the chain did not finish (if any), so the
+    // closing line points at exactly what is left to do — never a blanket
+    // "you're set" after a cancel.
+    this.options.append(
+      `${residue} Describe your task to begin — /model switches models, /provider manages providers, /help lists every command.`,
+    );
+    this.options.onChanged();
+  }
+
+  private cancelOnboarding(runId: number): void {
+    if (this.onboardingActiveRun !== runId) return;
+    this.onboardingActiveRun = undefined;
+    if (this.onboardingHelp) {
+      this.options.surface.close(this.onboardingHelp);
+      this.onboardingHelp = undefined;
+    }
+    if (this.welcomePicker) {
+      this.options.surface.close(this.welcomePicker);
+      this.welcomePicker = undefined;
+    }
   }
 
   /** The API-key path needs no browser round trip, so the key is typed in the TUI. */
@@ -1824,11 +1999,69 @@ export class TuiCommandFlow {
       },
       {
         switches: this.settingsSwitches(),
+        choices: this.settingsChoices(),
         onChanged: () => this.options.onChanged(),
         onClosedFailure: (message) => this.options.append(message, 'warning'),
       },
     );
     this.settingsPicker = picker;
+    this.options.surface.show(picker);
+  }
+
+  private async handleRateLimitCommand(args: string): Promise<void> {
+    const parsed = parseRateLimitCommand(args);
+    if (parsed.kind === 'picker') {
+      this.showRateLimitPicker();
+      return;
+    }
+    if (parsed.kind === 'error') {
+      this.options.append(parsed.message, 'warning');
+      return;
+    }
+    const setting = this.options.rateLimitSetting;
+    if (!setting) {
+      this.options.append('Provider retry options are not available in this host.', 'warning');
+      return;
+    }
+    try {
+      const { mode, retryIntervalMs } = parsed.settings;
+      const effective = await setting.write(mode, retryIntervalMs);
+      if (effective === undefined) throw new Error('provider retry setting unavailable');
+      this.options.setHint(
+        retryIntervalMs === undefined
+          ? `Provider errors: ${TUI_RATE_LIMIT_MODE_LABELS[mode]}`
+          : `Provider errors: retry forever every ${retryIntervalMs}ms`,
+      );
+      this.options.onChanged();
+    } catch {
+      this.options.append('Could not save provider retry settings. Check config.yaml, then retry.', 'warning');
+    }
+  }
+
+  private showRateLimitPicker(): void {
+    const setting = this.options.rateLimitSetting;
+    if (!setting) {
+      this.options.append('Provider retry options are not available in this host.', 'warning');
+      return;
+    }
+    if (this.rateLimitPicker) {
+      this.options.surface.close(this.rateLimitPicker);
+      this.rateLimitPicker = undefined;
+    }
+    const picker = new TuiRateLimitPicker({
+      read: () => setting.read(),
+      save: async (mode) => {
+        const effective = await setting.write(mode);
+        if (effective === undefined) throw new Error('provider retry setting unavailable');
+        this.options.setHint(`Provider errors: ${TUI_RATE_LIMIT_MODE_LABELS[mode]}`);
+      },
+      onClose: () => {
+        this.options.surface.close(picker);
+        if (this.rateLimitPicker === picker) this.rateLimitPicker = undefined;
+      },
+      requestRender: this.options.onChanged,
+    });
+    this.rateLimitPicker = picker;
     this.options.surface.show(picker);
   }
 
@@ -1863,6 +2096,33 @@ export class TuiCommandFlow {
       });
     }
     return switches;
+  }
+
+  /** Fixed-list preferences owned by the Runtime; a host without one leaves its row out. */
+  private settingsChoices(): TuiSettingsChoice[] {
+    const choices: TuiSettingsChoice[] = [];
+    const rateLimit = this.options.rateLimitSetting;
+    if (rateLimit) {
+      const project = (mode: string | undefined) =>
+        mode === undefined
+          ? undefined
+          : { value: mode, note: 'Applies to new model requests after HTTP 429 or 5xx responses.' };
+      choices.push({
+        id: 'rate-limit',
+        label: 'Provider errors (429 / 5xx)',
+        description:
+          'What happens after provider throttling or a server error. Use /ratelimit 500ms for unlimited retries at a fixed interval.',
+        values: TUI_RATE_LIMIT_MODES.map((mode) => ({
+          value: mode,
+          label: TUI_RATE_LIMIT_MODE_LABELS[mode],
+        })),
+        read: async () => project(await rateLimit.read()),
+        write: async (mode) => project(await rateLimit.write(mode)),
+        describeFailure: (action) =>
+          `Couldn't ${action === 'read' ? 'read' : 'save'} this setting. Check config.yaml, then retry.`,
+      });
+    }
+    return choices;
   }
 
   private showHotkeysPicker(): void {
@@ -1971,6 +2231,9 @@ export class TuiCommandFlow {
     }
     if (result.state === 'authenticated' || result.state === 'already-authenticated') {
       await this.notifyAuthContextChanged('authenticated');
+      // A sign-in during the guided onboarding continues to the model picker.
+      const runId = this.onboardingActiveRun;
+      if (runId !== undefined) this.advanceOnboardingToModel(runId);
     }
     try {
       await this.options.controller.requireLoginForAgentAction();

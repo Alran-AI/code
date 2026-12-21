@@ -15,6 +15,7 @@ import type { TuiProductFeatures } from '../tui/product-features.js';
 import type { TuiInlinePanelHost, TuiSurfaceHost, TuiSurface } from '../tui/shell/index.js';
 import type { TuiStateStore } from '../tui/state/index.js';
 import type { TranscriptStore } from '../tui/transcript/store.js';
+import type { TranscriptMainMode } from '../tui/transcript/presentation/state.js';
 import type { Editor } from '../tui/widgets/editor/editor.js';
 import type { TuiCustomStatusLineConfig } from '../host/custom-status-command.js';
 import type { EditTuiDraftInExternalEditor } from '../host/external-editor.js';
@@ -43,6 +44,9 @@ export interface CreateTuiAppOptions extends TuiUpdateOptions {
   /** Saved theme selection, e.g. `aurora` or `aurora/dark`. */
   theme?: string;
   persistTheme?: (theme: string) => void;
+  /** Main transcript display mode: calm grouped stream or verbose individual events. */
+  transcriptDetail?: TranscriptMainMode;
+  persistTranscriptDetail?: (mode: TranscriptMainMode) => void;
   runtimeLogDirectory?: string;
   resolveAttachment?: (
     reference: string,

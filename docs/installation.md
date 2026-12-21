@@ -74,6 +74,7 @@ without a browser at all, create an API key at <https://ai.ottili.one/api-keys> 
 | `OTTILI_PLATFORM_URL` | The Ottili Platform used for sign-in, companies and projects. | `https://platform.ottili.one` |
 | `ALRAN_LOGIN_FLOW` | `device` or `browser`: which sign-in `alran auth login` uses. | decided by the terminal |
 | `ALRAN_DATA_DIR` | Where configuration, sessions, caches and logs live. | `~/.alran` |
+| `ALRAN_CACHE_RETENTION` | Prompt-cache retention: `none`, `short` or `long`; `long` uses extended provider TTLs where supported. | `short` |
 | `ALRAN_NO_UPDATE_CHECK` | `1` switches off the weekly update hint. | — |
 
 To keep a test run's sessions apart, point

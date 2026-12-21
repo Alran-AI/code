@@ -19,6 +19,10 @@ export interface SkillDiagnostic {
   message: string;
   rootId?: string;
   locationUri?: string;
+  /** Additive fields for `frontmatter_too_large`: the file that was not loaded. */
+  path?: string;
+  bytes?: number;
+  limit?: number;
 }
 
 export interface SkillEntry {
@@ -121,4 +125,12 @@ export interface SkillRegistryWatcher {
 
 export interface SkillRegistryWatchOptions {
   onChange: (root: SkillSourceRoot) => void | Promise<void>;
+}
+
+/** Values filled into skill content placeholders by `substituteSkillArguments`. */
+export interface SkillArguments {
+  /** Positional arguments: `$1`..`$9` (1-based), `$ARGUMENTS` (all joined by a space). */
+  arguments?: readonly string[];
+  /** Named arguments: `$name` where name is `[A-Za-z_][A-Za-z0-9_-]*`. */
+  namedArguments?: Readonly<Record<string, string>>;
 }

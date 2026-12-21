@@ -28,7 +28,7 @@ describe('Goal verifier child tool guard', () => {
     expect(blocked?.reason).toContain('web_fetch');
     // The result tells the model what to do instead.
     expect(blocked?.reason).toMatch(/offline/iu);
-    expect(blocked?.reason).toMatch(/read|grep|bash/iu);
+    expect(blocked?.reason).toMatch(/read|grep|glob/iu);
     expect(guard.beforeLlm('run-1', 'worker')).toBeUndefined();
     expect(guard.release('run-1')?.issue).toBeUndefined();
   });
@@ -59,10 +59,22 @@ describe('Goal verifier child tool guard', () => {
   it('does not touch the tools the verifier is meant to use', () => {
     const guard = coordinator();
 
-    for (const name of ['read', 'grep', 'bash', 'glob']) {
+    for (const name of ['read', 'grep', 'glob']) {
       expect(guard.beforeTool('run-1', tool(name))).toBeUndefined();
     }
     expect(guard.release('run-1')?.issue).toBeUndefined();
+  });
+
+  it('blocks executable and mutating tools for Goal verifier children', () => {
+    for (const name of ['bash', 'task_query', 'task_output', 'task_stop']) {
+      const guard = coordinator();
+      const blocked = guard.beforeTool('run-1', tool(name));
+
+      expect(blocked?.block).toBe(true);
+      expect(blocked?.reason).toContain('GOAL_VERIFIER_CAPABILITY_VIOLATION');
+      expect(blocked?.reason).toContain(name);
+      expect(guard.release('run-1')?.issue).toBeUndefined();
+    }
   });
 
   it('still blocks everything for a run that is no longer active', () => {

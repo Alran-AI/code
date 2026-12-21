@@ -48,6 +48,7 @@ export const SIDE_MODE_COMMANDS = new Set([
   'usage',
   'export',
   'transcript',
+  'diff',
   'copy',
   'parent',
   'retry',
@@ -130,6 +131,13 @@ const COMMAND_SOURCES: readonly TuiCommandSource[] = [
   {
     ...TUI_COMMAND_DESCRIPTORS.help,
     category: 'Application',
+    readiness: 'immediate',
+  },
+  {
+    name: 'welcome',
+    description: 'Show the first-run onboarding: help page, sign-in, and model pick',
+    category: 'Application',
+    discoverability: 'search-only',
     readiness: 'immediate',
   },
   {
@@ -284,6 +292,15 @@ const COMMAND_SOURCES: readonly TuiCommandSource[] = [
     runAvailability: 'idle',
   },
   {
+    name: 'link',
+    description:
+      'Inter-session messaging: list peers, send a message, review held messages, set name or inbound policy',
+    category: 'Session',
+    discoverability: 'primary',
+    visibleWhen: (context) => context.hasSession,
+    argumentHint: '[list|send <session> <text>|held|approve <id>|deny <id>|name <name>|inbound <policy>|log]',
+  },
+  {
     name: 'archive',
     description: 'Archive the active session',
     category: 'Session',
@@ -380,6 +397,12 @@ const COMMAND_SOURCES: readonly TuiCommandSource[] = [
     category: 'Application',
   },
   {
+    name: 'ratelimit',
+    description: 'Choose retry behavior or set a fixed retry interval for provider throttling (429)',
+    category: 'Application',
+    argumentHint: '[default|none|once|infinite] [interval, e.g. 500ms]',
+  },
+  {
     name: 'suggestions',
     description: 'Turn next-message suggestions on or off',
     category: 'Application',
@@ -389,6 +412,19 @@ const COMMAND_SOURCES: readonly TuiCommandSource[] = [
     getArgumentCompletions: argumentCompleter([
       ['on', 'Suggest a next message after each turn'],
       ['off', 'Stop suggesting next messages'],
+    ]),
+  },
+  {
+    name: 'output-style',
+    description: 'Choose the answer style appended to the system prompt',
+    category: 'Application',
+    // Kept for scripts and habit; a preference, not a primary verb.
+    discoverability: 'search-only',
+    argumentHint: '[default | concise | explanatory | <style text>]',
+    getArgumentCompletions: argumentCompleter([
+      ['default', 'No style instruction added'],
+      ['concise', 'Brief and direct answers'],
+      ['explanatory', 'Teach as you go, explain trade-offs'],
     ]),
   },
   {
@@ -493,6 +529,14 @@ const COMMAND_SOURCES: readonly TuiCommandSource[] = [
     discoverability: 'contextual',
     visibleWhen: (context) => context.hasSession,
     unavailableReason: 'Start or resume a Session before opening the Transcript.',
+  },
+  {
+    name: 'diff',
+    description: 'Review every file change in this Session with live diffs',
+    category: 'Transcript',
+    discoverability: 'contextual',
+    visibleWhen: (context) => context.hasSession,
+    unavailableReason: 'Start or resume a Session before reviewing file changes.',
   },
   {
     name: 'copy',

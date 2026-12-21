@@ -132,6 +132,8 @@ export interface LocalConversationRuntimeConfig extends LocalRuntimeConfig {
   readonly goal?: Config['goal'];
   /** How a model request that failed before the first token is retried (`retry:` in config.yaml). */
   readonly retry?: Config['retry'];
+  /** What happens after a rate limit (429) (`rateLimit:` in config.yaml). */
+  readonly rateLimit?: Partial<Config['rateLimit']>;
   readonly memory?: Partial<Config['memory']>;
   /** Session title auto-generation flag — see @alran/config SessionTitleConfig. */
   readonly sessionTitle?: Config['sessionTitle'];
@@ -249,6 +251,8 @@ export interface LocalModelResolverOptions {
     provider: string,
   ) => Promise<string | undefined> | string | undefined;
   readonly defaultApi?: Api;
+  /** Prompt-cache TTL preference. Defaults to the cheaper short TTL where supported. */
+  readonly cacheRetention?: LLMModelConfig['cacheRetention'];
   readonly streamFn?: StreamFn;
   readonly fetchImpl?: LLMModelConfig['fetch'];
   readonly logger?: LocalModelResolverLogger;
@@ -359,6 +363,7 @@ export interface ModelProviderModelEntry {
   providerName: string;
   apiFormat?: string;
   modalities?: { input?: string[]; output?: string[] };
+  cost?: LocalModelConfig['cost'];
   status?: ModelCacheStatusView;
 }
 
@@ -414,10 +419,20 @@ export interface ModelConnectionTestTarget {
   outputLimit?: number;
 }
 
+/**
+ * Outcome of probing a model for vision (image input) support during a connection test.
+ * `unknown` means the probe could not determine the capability; config must stay unchanged.
+ */
+export type VisionProbeState = 'supported' | 'unsupported' | 'unknown';
+
 export interface ModelConnectionTestResult {
   ok: boolean;
   errorCode?: string;
   errorMessage?: string;
+  /** Vision input capability observed while testing the model, when probed. */
+  vision?: VisionProbeState;
+  /** Human-readable probe outcome (e.g. the provider's rejection message), when probed. */
+  visionDetail?: string;
 }
 
 export class LocalModelProviderError extends Error {
@@ -446,6 +461,7 @@ export interface UserModelInputView {
   limit?: { context?: number; output?: number };
   thinkingConfig?: { mode?: string; defaultValue?: string };
   effortOptions?: string[];
+  cost?: LocalModelConfig['cost'];
 }
 
 export interface ByokProviderPresetView {
@@ -460,6 +476,10 @@ export interface ByokProviderPresetView {
 export interface ModelProviderTestOutcome {
   ok: boolean;
   status: ModelCacheStatusView;
+  /** Vision input capability observed while testing the model, when probed. */
+  vision?: VisionProbeState;
+  /** Human-readable probe outcome (e.g. the provider's rejection message), when probed. */
+  visionDetail?: string;
 }
 
 export interface UserModelProviderCandidateView {

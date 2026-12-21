@@ -348,6 +348,30 @@ export function isViewportTUI(tui: TUI): tui is ViewportTUI {
 	return (tui as Partial<ViewportTUI>)[VIEWPORT_TUI] === true;
 }
 
+/**
+ * The differential renderer moves the cursor by logical rows, so one string
+ * may never occupy two physical rows. A line with an embedded CR or LF wraps
+ * in the terminal while the renderer still counts it as one row: every later
+ * frame then lands one row lower, old rows are never cleared, and blocks stack
+ * on top of each other. Split such lines into separate rows so the invariant
+ * holds structurally. The renderer's own control sequences never contain
+ * CR/LF, and image lines are opaque, so they must not be split.
+ */
+function splitPhysicalRows(lines: string[]): string[] {
+	if (!lines.some((line) => line.includes("\n") || line.includes("\r"))) return lines;
+	const result: string[] = [];
+	for (const line of lines) {
+		if (isImageLine(line) || (!line.includes("\n") && !line.includes("\r"))) {
+			result.push(line);
+			continue;
+		}
+		for (const part of line.split(/\r\n|\r|\n/)) {
+			result.push(part);
+		}
+	}
+	return result;
+}
+
 export abstract class TuiBase extends Container implements TUI {
 	abstract readonly mode: TuiMode;
 	public terminal: Terminal;
@@ -393,6 +417,17 @@ export abstract class TuiBase extends Container implements TUI {
 	}
 
 	protected abstract doRender(): void;
+
+	/**
+	 * Enforce the frame contract before the differential renderer sees the
+	 * lines: one string per physical row. Components should keep it, but a
+	 * single embedded CR/LF (multiline error text, a bash command, agent
+	 * activity) would otherwise desync the cursor tracking for every later
+	 * frame. Splitting degrades gracefully into extra rows instead.
+	 */
+	override render(width: number): string[] {
+		return splitPhysicalRows(super.render(width));
+	}
 
 	protected resetRenderState(): void {}
 

@@ -4,6 +4,7 @@ import { homedir } from 'node:os';
 import path from 'node:path';
 import { performance } from 'node:perf_hooks';
 import { ProcessTerminal, setKeybindings, type Terminal, type TuiMode } from './engine/public.js';
+import type { TranscriptMainMode } from './transcript/presentation/state.js';
 import { detectProcessTerminalCapabilities } from './platform/terminal-capabilities.js';
 import {
   installTuiProcessGuards,
@@ -24,6 +25,8 @@ import type { CreatedTuiRuntime, CreateTuiRuntimeDependencies } from '../runtime
 import { parseHeadlessModelOverride } from '../headless/model-selection.js';
 import type { TuiRuntime, TuiWorkspaceRoot } from '../runtime/port.js';
 import { createDeferredTuiRuntime } from '../runtime/deferred.js';
+import { TuiLinkHost } from '../runtime/link-host.js';
+import { getTuiLinkHost, setTuiLinkHost } from '../runtime/link-host-registry.js';
 import {
   captureTuiIncidentBestEffort,
   createTuiIncidentReporter,
@@ -68,8 +71,10 @@ import { markLoginRestartHandoff } from './login-restart-handoff.js';
 import {
   readTuiModeSetting,
   readTuiThemeSetting,
+  readTranscriptDetailSetting,
   writeTuiModeSetting,
   writeTuiThemeSetting,
+  writeTranscriptDetailSetting,
 } from '../host/tui-settings.js';
 import { schedulePendingAlranPrefixUpdate } from '../update/prefix-update.js';
 import {
@@ -95,13 +100,18 @@ export interface LaunchTuiOptions {
   terminal?: Terminal;
   tuiMode?: TuiMode;
   theme?: string;
+  transcriptDetail?: TranscriptMainMode;
   externalEditorCommand?: string;
   resumeDraftAfterLogin?: boolean;
   contextMode?: AlranContextMode;
   /** `--ptc`: Programmatic Tool Calling for new Sessions in this process only. */
   ptc?: boolean;
+  /** `--rate-limit <mode>`: provider throttling (429) and server errors (5xx) for this process. */
+  rateLimit?: string;
   lane?: string;
   systemPromptOverrides?: SystemPromptOverrides;
+  /** Link display name for this session (--link-name); overrides config. */
+  linkName?: string;
 }
 
 type LaunchApp = Pick<TuiApp, 'ready' | 'firstFrame' | 'start' | 'stop' | 'stopped' | 'submit'> & {
@@ -123,6 +133,7 @@ interface RuntimeLifecycleModule {
       version: string;
       surface: 'tui';
       ptcLaunchOverride?: boolean;
+      rateLimitLaunchOverride?: string;
       observability: TuiObservability;
       contextMode?: AlranContextMode;
       lane?: string;
@@ -158,6 +169,8 @@ export interface LaunchTuiDependencies {
   writeTuiMode?: typeof writeTuiModeSetting;
   readTuiTheme?: typeof readTuiThemeSetting;
   writeTuiTheme?: typeof writeTuiThemeSetting;
+  readTranscriptDetail?: typeof readTranscriptDetailSetting;
+  writeTranscriptDetail?: typeof writeTranscriptDetailSetting;
   createSharedAuthSession?: typeof createAlranSharedAuthSession;
   createAuthApplication?: typeof createDefaultAlranAuthApplication;
 }
@@ -207,6 +220,9 @@ export async function launchTui(
   const baseTerminal = options.terminal ?? new ProcessTerminal();
   const tuiMode = options.tuiMode ?? (dependencies.readTuiMode ?? readTuiModeSetting)(dataDir);
   const theme = options.theme ?? (dependencies.readTuiTheme ?? readTuiThemeSetting)(dataDir);
+  const transcriptDetail =
+    options.transcriptDetail ??
+    (dependencies.readTranscriptDetail ?? readTranscriptDetailSetting)(dataDir);
   const terminalCapabilities = detectProcessTerminalCapabilities();
   const authEnvironment = resolveAlranAuthEnvironment({ runtimeRegion: getRuntimeRegion() });
   const bedrockLane = resolveTuiManagedBackendLane(options.lane, authEnvironment.buildEnv);
@@ -376,6 +392,7 @@ export async function launchTui(
           version: options.version,
           surface: 'tui',
           ...(options.ptc ? { ptcLaunchOverride: true } : {}),
+          ...(options.rateLimit ? { rateLimitLaunchOverride: options.rateLimit } : {}),
           observability,
           ...(options.contextMode ? { contextMode: options.contextMode } : {}),
           ...(bedrockLane ? { lane: bedrockLane } : {}),
@@ -451,6 +468,9 @@ export async function launchTui(
         ...(theme ? { theme } : {}),
         persistTheme: (value) =>
           (dependencies.writeTuiTheme ?? writeTuiThemeSetting)(dataDir, value),
+        transcriptDetail,
+        persistTranscriptDetail: (mode) =>
+          (dependencies.writeTranscriptDetail ?? writeTranscriptDetailSetting)(dataDir, mode),
         persistStatusLineItems: (items) => writeTuiStatusLineSetting(dataDir, items),
         externalEditorCommand: options.externalEditorCommand,
         observability,
@@ -514,6 +534,35 @@ export async function launchTui(
         inspectUpdate: async () => (await updateApplication()).inspect(),
         applyUpdate: async (plan, progress) => (await updateApplication()).apply(plan, progress),
       });
+      // Link: register this process's session and listen for peer messages.
+      // The host binds to the active session from the app's state hook; this
+      // just prepares it once the runtime adapter is ready. `ALRAN_LINK_OFF=1`
+      // (e.g. for delegated worker processes) disables it entirely.
+      if (process.env.ALRAN_LINK_OFF !== '1') {
+        void initializingRuntime
+          .then((created) => {
+            const host = new TuiLinkHost({
+              dataDir,
+              runtime: created.adapter,
+              linkConfig: {
+                ...getConfig().link,
+                // --link-name always wins over the configured name.
+                name: options.linkName ?? getConfig().link.name,
+              },
+              cwd: workspaceDir,
+              // Report the session's real permission class so the inbound
+              // accept/hold table sees a bypass session as a bypass session.
+              permissionMode: getConfig().permissionMode,
+              permissionClass: getConfig().permissionMode === 'bypassPermissions' ? 'bypass' : 'asks',
+            });
+            setTuiLinkHost(host);
+            return host;
+          })
+          .catch((error) => {
+            setTuiLinkHost(null);
+            process.stderr.write(`[alran-code] Link disabled for this session: ${tuiErrorDiagnostic(error)}\n`);
+          });
+      }
       // Runtime failure also rejects hydration, which may never reach the await below.
       void app.ready.catch(() => undefined);
       if (app.editor) app.editor.disableSubmit = true;
@@ -634,6 +683,13 @@ export async function launchTui(
     incidentReporter.breadcrumb('cli.shutdown.started');
     stopStartupStatus(startupStatus);
     removeProcessGuards?.();
+    // Drop the Link registry entry and stop the per-session socket server.
+    try {
+      await getTuiLinkHost()?.unbindSession();
+    } catch {
+      // best effort
+    }
+    setTuiLinkHost(null);
     if (app) {
       try {
         await Promise.resolve(app.stop());

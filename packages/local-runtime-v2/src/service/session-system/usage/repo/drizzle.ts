@@ -130,7 +130,14 @@ function usageSummarySelection() {
     cacheReadTokens: sql<number>`coalesce(sum(${tokenUsage.cacheReadTokens}), 0)`.mapWith(Number),
     cacheWriteTokens: sql<number>`coalesce(sum(${tokenUsage.cacheWriteTokens}), 0)`.mapWith(Number),
     costUsd: sql<number>`coalesce(sum(${tokenUsage.costUsd}), 0)`.mapWith(Number),
-    turns: sql<number>`count(*)`.mapWith(Number),
+    costRows: sql<number>`count(${tokenUsage.costUsd})`.mapWith(Number),
+    turns: sql<number>`count(DISTINCT CASE
+      WHEN ${tokenUsage.turnId} IS NOT NULL AND ${tokenUsage.turnId} <> ''
+      THEN ${tokenUsage.sessionId} || ':' || ${tokenUsage.turnId}
+    END) + coalesce(sum(CASE
+      WHEN ${tokenUsage.turnId} IS NULL OR ${tokenUsage.turnId} = '' THEN 1
+      ELSE 0
+    END), 0)`.mapWith(Number),
   };
 }
 
@@ -142,13 +149,16 @@ function emptySummaryRow() {
     cacheReadTokens: 0,
     cacheWriteTokens: 0,
     costUsd: 0,
+    costRows: 0,
     turns: 0,
   };
 }
 
 function summaryFromRow(totals: ReturnType<typeof emptySummaryRow>): UsageSummary {
+  const { costRows, costUsd, ...summary } = totals;
   return {
-    ...totals,
+    ...summary,
+    ...(costRows > 0 ? { costUsd } : {}),
     totalTokens: totals.inputTokens + totals.outputTokens + totals.reasoningTokens,
   };
 }

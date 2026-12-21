@@ -10,6 +10,16 @@ export interface TerminalCapabilities {
 	images: ImageProtocol;
 	trueColor: boolean;
 	hyperlinks: boolean;
+	/**
+	 * Whether render frames may be wrapped in DEC 2026 synchronized-update
+	 * blocks. xterm.js-based terminals (the VS Code integrated terminal and its
+	 * forks) drop the paint of a frame whose block is closed and the next
+	 * frame's block opens before the animation frame fires, so a TUI that
+	 * redraws continuously displays at about 1 fps (xtermjs/xterm.js#6071,
+	 * still open). Native terminals implement the mode per the VT extension
+	 * spec without such a limit.
+	 */
+	synchronizedOutput: boolean;
 }
 
 export interface CellDimensions {
@@ -92,7 +102,7 @@ function environmentNamesHyperlinkTerminal(term: string): boolean {
 	);
 }
 
-function detectCapabilitiesFromEnvironment(tmuxForwardsHyperlink: () => boolean): TerminalCapabilities {
+function detectCapabilitiesFromEnvironment(tmuxForwardsHyperlink: () => boolean): Omit<TerminalCapabilities, "synchronizedOutput"> {
 	const termProgram = process.env.TERM_PROGRAM?.toLowerCase() || "";
 	const terminalEmulator = process.env.TERMINAL_EMULATOR?.toLowerCase() || "";
 	const term = process.env.TERM?.toLowerCase() || "";
@@ -190,11 +200,23 @@ export function detectCapabilities(tmuxForwardsHyperlink: () => boolean = probeT
 				? null
 				: undefined;
 	const trueColor = parseBooleanCapabilityOverride(readUiEnv("ALRAN_TRUE_COLOR"));
+	// xterm.js-based terminals (VS Code and its forks) render on xterm.js, whose
+	// DEC 2026 synchronized-update support drops the paint of every frame whose
+	// block is closed and the next frame's block opens before the animation frame
+	// fires; a TUI that redraws continuously then displays at about 1 fps
+	// (xtermjs/xterm.js#6071, still open as of xterm 6.1.0). Native terminals
+	// implement the mode per the VT extension spec without such a limit, so keep
+	// synchronized frames everywhere except xterm.js hosts. ALRAN_SYNCHRONIZED_OUTPUT
+	// forces either side, for QA and until xterm ships a fix.
+	const synchronizedOutput =
+		parseBooleanCapabilityOverride(readUiEnv("ALRAN_SYNCHRONIZED_OUTPUT")) ??
+		process.env.TERM_PROGRAM?.toLowerCase() !== "vscode";
 	return {
 		...detected,
 		...(images !== undefined ? { images } : {}),
 		...(trueColor !== undefined ? { trueColor } : {}),
 		...(hyperlinks !== undefined ? { hyperlinks } : {}),
+		synchronizedOutput,
 	};
 }
 
@@ -218,7 +240,8 @@ export function setCapabilityOverrides(overrides: Partial<TerminalCapabilities>)
 	if (
 		capabilityOverrides.images === overrides.images &&
 		capabilityOverrides.trueColor === overrides.trueColor &&
-		capabilityOverrides.hyperlinks === overrides.hyperlinks
+		capabilityOverrides.hyperlinks === overrides.hyperlinks &&
+		capabilityOverrides.synchronizedOutput === overrides.synchronizedOutput
 	) {
 		return;
 	}

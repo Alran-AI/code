@@ -21,12 +21,73 @@ const previewDisplayModes = {
 };
 
 describe('TranscriptView', () => {
+  // Kind->∷ mapping (Claude Code marks warnings/errors/notices): the
+  // transcript has no 'notice' kind — its notice channel is the
+  // 'final-summary' cell that append(content) default-creates (e.g. /ci
+  // appendNotice), so warning/error/final-summary are marked; assistant,
+  // user and other cells are not.
+  it.each([
+    ['warning', 'succeeded', 'Careful now'],
+    ['error', 'failed', 'It broke'],
+    ['final-summary', 'succeeded', 'Heads up'],
+  ] as const)('marks %s lines with the ∷ prefix', (kind, status, content) => {
+    const view = new TranscriptView(() => [
+      createTranscriptCell({ id: `mark-${kind}`, kind, status, content, ephemeral: true, createdAtMs: 1 }),
+    ]);
+    const lines = view.render(80).map(stripVTControlCharacters);
+    const marked = lines.filter((line) => line.includes(content));
+    expect(marked).toHaveLength(1);
+    expect(marked[0]).toMatch(/^\s*∷ /u);
+    expect(marked[0]?.match(/∷/gu)).toHaveLength(1);
+  });
+
+  it('leaves assistant text unmarked', () => {
+    const view = new TranscriptView(() => [
+      createTranscriptCell({
+        id: 'plain-answer', kind: 'assistant', status: 'succeeded',
+        content: 'All good here', ephemeral: true, createdAtMs: 1,
+      }),
+    ]);
+    const rendered = stripVTControlCharacters(view.render(80).join('\n'));
+    expect(rendered).toContain('All good here');
+    expect(rendered).not.toContain('∷');
+  });
+
+  it('does not double-prefix an already marked warning', () => {
+    const view = new TranscriptView(() => [
+      createTranscriptCell({
+        id: 'pre-marked', kind: 'warning', status: 'succeeded',
+        content: '∷ Already marked', ephemeral: true, createdAtMs: 1,
+      }),
+    ]);
+    const lines = view.render(80).map(stripVTControlCharacters).filter((l) => l.includes('Already marked'));
+    expect(lines).toHaveLength(1);
+    expect(lines[0]?.match(/∷/gu)).toHaveLength(1);
+    expect(lines[0]).toMatch(/∷ ! Warning/);
+  });
+
+  it('prefixes only the first line of a multiline error', () => {
+    const view = new TranscriptView(() => [
+      createTranscriptCell({
+        id: 'multi-error', kind: 'error', status: 'failed',
+        content: 'first failure\nsecond detail', ephemeral: true, createdAtMs: 1,
+      }),
+    ]);
+    const lines = view
+      .render(80)
+      .map(stripVTControlCharacters)
+      .filter((l) => /first failure|second detail/.test(l));
+    expect(lines.length).toBeGreaterThanOrEqual(2);
+    expect(lines[0]).toMatch(/∷/);
+    expect(lines.slice(1).join('\n')).not.toContain('∷');
+  });
+
   it('renders Hook warning titles and multiline text without terminal controls', () => {
     const view = new TranscriptView(() => [createTranscriptCell({
       id: 'hook', kind: 'warning', status: 'succeeded', createdAtMs: 1,
       title: 'Hook · Stop\x1b]2;FORGED\x07', content: '报告已生成\nSafe\x1b]52;c;PRIVATE\x07',
     }), createTranscriptCell({ id: 'old-warning', kind: 'warning', content: 'Existing warning', createdAtMs: 2 })]);
-    const rendered = view.render(30).join('\n');
+    const rendered = view.render(40).join('\n');
     expect(stripVTControlCharacters(rendered)).toContain('Hook · Stop');
     expect(stripVTControlCharacters(rendered)).toContain('报告已生成');
     expect(stripVTControlCharacters(rendered)).toContain('Safe');
@@ -36,7 +97,42 @@ describe('TranscriptView', () => {
     expect(rendered).not.toContain('\x07');
   });
 
-  it.each(['assistant', 'assistant-preamble', 'thinking'] as const)(
+  it('marks warning, error and local notice lines with ∷ but leaves assistant and user text untouched', () => {
+    const view = new TranscriptView(() => [
+      createTranscriptCell({ id: 'w', kind: 'warning', status: 'succeeded', createdAtMs: 1, content: 'Careful now' }),
+      createTranscriptCell({ id: 'e', kind: 'error', status: 'failed', createdAtMs: 2, content: 'provider unavailable' }),
+      createTranscriptCell({ id: 'n', kind: 'final-summary', status: 'succeeded', createdAtMs: 3, content: 'Local notice', ephemeral: true }),
+      createTranscriptCell({ id: 'a', kind: 'assistant', status: 'succeeded', createdAtMs: 4, content: 'Assistant reply' }),
+      createTranscriptCell({ id: 'u', kind: 'user', status: 'succeeded', createdAtMs: 5, content: 'User prompt' }),
+    ]);
+    const lines = view.render(60).map((line) => stripVTControlCharacters(line).trimEnd()).filter(Boolean);
+    const byText = (text: string) => lines.find((line) => line.includes(text));
+    expect(byText('Careful now')?.trimStart().startsWith('∷')).toBe(true);
+    expect(byText('provider unavailable')?.trimStart().startsWith('∷')).toBe(true);
+    expect(byText('Local notice')?.trimStart().startsWith('∷')).toBe(true);
+    expect(byText('Assistant reply')?.includes('∷')).toBe(false);
+    expect(byText('User prompt')?.includes('∷')).toBe(false);
+    expect(lines.join('\n').match(/∷/gu)).toHaveLength(3);
+  });
+
+  it('prefixes only the first line of a multiline warning and never double-prefixes', () => {
+    const view = new TranscriptView(() => [
+      createTranscriptCell({ id: 'w-multi', kind: 'warning', status: 'succeeded', createdAtMs: 1, content: 'first line\nsecond line' }),
+      createTranscriptCell({ id: 'w-marked', kind: 'warning', status: 'succeeded', createdAtMs: 2, title: '∷ Already marked', content: 'Body text' }),
+      createTranscriptCell({ id: 'n-marked', kind: 'final-summary', status: 'succeeded', createdAtMs: 3, content: '∷ notice already', ephemeral: true }),
+    ]);
+    const lines = view.render(60).map((line) => stripVTControlCharacters(line)).filter((line) => line.trim());
+    const first = lines.find((line) => line.includes('first line'));
+    const second = lines.find((line) => line.includes('second line'));
+    expect(first?.trimStart().startsWith('∷')).toBe(true);
+    expect(second?.includes('∷')).toBe(false);
+    expect(lines.join('\n')).not.toContain('∷ ∷');
+    expect(lines.join('\n').match(/∷/gu)).toHaveLength(3);
+  });
+
+  // `thinking` is intentionally excluded: internal reasoning is never rendered as
+  // an activity, so there is no rendering surface for its control strings to escape.
+  it.each(['assistant', 'assistant-preamble'] as const)(
     'removes control strings from %s content without changing stored model output',
     (kind) => {
       const control = '\x1b]52;c;U1lOVEhFVElD\x07';
@@ -414,7 +510,7 @@ describe('TranscriptView', () => {
       }),
     ]);
 
-    expect(view.render(60).join('\n')).toContain(`└ Completed in ${expected}`);
+    expect(view.render(60).join('\n')).toContain(`  Completed in ${expected}`);
   });
 
   it('distinguishes an interrupted Run from a completed response', () => {
@@ -429,16 +525,16 @@ describe('TranscriptView', () => {
       }),
     ]);
 
-    expect(view.render(60).join('\n')).toContain('└ Interrupted after 1s');
+    expect(view.render(60).join('\n')).toContain('  Interrupted after 1s');
   });
 
   it.each([
-    ['running', 'Compacting context', '•'],
-    ['succeeded', 'Context compacted', '•'],
-    ['failed', 'Context compaction failed', '×'],
+    ['running', 'Compacting context'],
+    ['succeeded', 'Context compacted'],
+    ['failed', 'Context compaction failed'],
   ] as const)(
     'renders Runtime-owned compaction %s as a title-only state row',
-    (status, title, marker) => {
+    (status, title) => {
       const view = new TranscriptView(() => [
         createTranscriptCell({
           id: 'compaction-1',
@@ -451,8 +547,7 @@ describe('TranscriptView', () => {
       ]);
 
       const rendered = view.render(60).join('\n');
-      expect(rendered).toContain(marker);
-      expect(rendered).toContain(title);
+      expect(rendered).toContain(`  ${title}`);
       expect(rendered).not.toContain('summary must stay hidden');
     },
   );
@@ -470,7 +565,7 @@ describe('TranscriptView', () => {
       }),
     ]);
 
-    expect(view.render(60).join('\n')).toContain('• Context compacted · 14.2k → 5.1k tokens');
+    expect(view.render(60).join('\n')).toContain('  Context compacted · 14.2k → 5.1k tokens');
   });
 
   it('reuses an unchanged transcript frame and invalidates it when a cell changes', () => {
@@ -688,13 +783,12 @@ describe('TranscriptView', () => {
   it('invalidates a streaming frame when content changes at the same Runtime timestamp', () => {
     let cells = [
       createTranscriptCell({
-        id: 'thinking-live',
-        kind: 'thinking',
+        id: 'assistant-live',
+        kind: 'assistant',
         status: 'running',
         content: 'First chunk',
         createdAtMs: 1,
         updatedAtMs: 10,
-        expanded: true,
       }),
     ];
     const view = new TranscriptView(() => cells);
@@ -900,19 +994,18 @@ describe('TranscriptView', () => {
         createdAtMs: 1,
       }),
       createTranscriptCell({
-        id: 'active-thinking-stream',
-        kind: 'thinking',
+        id: 'active-stream',
+        kind: 'assistant',
         status: 'running',
         content: 'Inspecting',
         createdAtMs: 2,
       }),
     ]);
     const view = new TranscriptView(store);
-    view.toggleDetailMode();
     view.render(60);
 
     store.upsert({
-      id: 'active-thinking-stream',
+      id: 'active-stream',
       content: 'Inspecting the renderer',
       updatedAtMs: 3,
     });
@@ -962,16 +1055,59 @@ describe('TranscriptView', () => {
     ]);
 
     const compact = stripVTControlCharacters(view.render(90).join('\n'));
-    expect(compact).toContain('Used WebSearch (AI news today 2026-08-07)');
-    expect(compact).toContain('Used WebFetch (https://example.com/article)');
+    // Both Web tools share one wave row in compact mode; their individual
+    // summaries only appear once the wave is expanded (detailed mode).
+    expect(compact).toContain('Called 1 tool · Ran 1 tool');
+    expect(compact).not.toContain('Used WebSearch');
     expect(compact).not.toContain('matrix.web_search');
     expect(compact).not.toContain('private search result');
     expect(compact).not.toContain('private fetched body');
 
     view.toggleDetailMode();
     const detailed = stripVTControlCharacters(view.render(90).join('\n'));
+    expect(detailed).toContain('Used WebSearch (AI news today 2026-08-07)');
+    expect(detailed).toContain('Used WebFetch (https://example.com/article)');
     expect(detailed).toContain('private search result');
     expect(detailed).toContain('private fetched body');
+  });
+
+  it('groups plain web searches into their own Web part in the wave header', () => {
+    const view = new TranscriptView(() => [
+      createTranscriptCell({
+        id: 'web-1',
+        kind: 'tool',
+        status: 'succeeded',
+        title: 'web_search',
+        content: '{"query":"best way to render markdown in terminals"}',
+        createdAtMs: 1,
+      }),
+      createTranscriptCell({
+        id: 'web-2',
+        kind: 'tool',
+        status: 'succeeded',
+        title: 'web_search',
+        content: '{"query":"terminal markdown rendering 2026"}',
+        createdAtMs: 2,
+      }),
+      createTranscriptCell({
+        id: 'shell-1',
+        kind: 'tool',
+        status: 'succeeded',
+        title: 'bash',
+        content: JSON.stringify({ command: 'ls' }),
+        createdAtMs: 3,
+      }),
+    ]);
+
+    const compact = stripVTControlCharacters(view.render(90).join('\n'));
+    expect(compact).toContain('Searched the Web 2 times · Ran 1 command');
+    expect(compact).not.toContain('Searched 2 searches');
+    expect(compact).not.toContain('best way to render markdown');
+
+    view.toggleDetailMode();
+    const detailed = stripVTControlCharacters(view.render(90).join('\n'));
+    expect(detailed).toContain('Used WebSearch (best way to render markdown in terminals)');
+    expect(detailed).toContain('Used WebSearch (terminal markdown rendering 2026)');
   });
 
   it('keeps non-Web MCP identities while hiding their output in compact mode', () => {
@@ -995,7 +1131,7 @@ describe('TranscriptView', () => {
     expect(stripVTControlCharacters(view.render(72).join('\n'))).toContain('issue-123');
   });
 
-  it('keeps failed Web Tool errors hidden until detailed mode is requested', () => {
+  it('renders a failed Web Tool as one red line with its cause', () => {
     const view = new TranscriptView(() => [
       createTranscriptCell({
         id: 'web-fetch-failed',
@@ -1008,9 +1144,8 @@ describe('TranscriptView', () => {
       }),
     ]);
 
-    const compact = stripVTControlCharacters(view.render(72).join('\n'));
-    expect(compact).toContain('WebFetch failed (https://example.com/missing)');
-    expect(compact).not.toContain('HTTP 404 response body');
+    const compact = stripVTControlCharacters(view.render(120).join('\n'));
+    expect(compact).toContain('✕ WebFetch failed (https://example.com/missing) · HTTP 404 response body');
 
     view.toggleDetailMode();
     expect(stripVTControlCharacters(view.render(72).join('\n'))).toContain(
@@ -1207,21 +1342,21 @@ describe('TranscriptView', () => {
       }),
     ]);
 
+    view.toggleDetailMode();
     const lines = view.render(50);
     const rendered = lines.join('\n');
 
     // The prompt is quoted source: its `**` markers stay literal. Assistant
     // content below still renders as Markdown, which is why `one` loses its
-    // backticks there but not here.
+    // backticks there but not here. Internal thinking renders nothing in the
+    // transcript, in any display mode (the activity line reports it instead).
     expect(rendered).toContain('› Please **inspect** this.');
     expect(rendered).not.toContain('YOU');
-    expect(rendered).toContain('├ • Thinking…');
-    expect(rendered).toContain('│   Reading the repository');
-    expect(rendered).toContain('└ • Reading (README.md)');
+    expect(rendered).not.toContain('Thinking');
+    expect(rendered).not.toContain('Reading the repository');
+    expect(rendered).toContain('  Reading (README.md)');
     expect(rendered).toContain('I found one result.');
     expect(rendered).toContain('× Error  provider unavailable');
-    const thinkingIndex = lines.findIndex((line) => line.includes('Reading the repository'));
-    expect(lines[thinkingIndex + 1]).toContain('Reading (README.md)');
   });
 
   it('renders user messages as a vertically padded full-width prompt band', () => {
@@ -1341,7 +1476,7 @@ describe('TranscriptView', () => {
     const lines = view.render(40);
     const rendered = lines.join('\n');
 
-    expect(rendered).toContain('└ • Ran  pnpm test · 4 output lines');
+    expect(rendered).toContain('  Ran  pnpm test · 4 output lines');
     expect(rendered).toContain('$ pnpm test');
     expect(rendered).toContain('114 tests passed');
     expect(rendered).toContain('1 line hidden');
@@ -1437,13 +1572,13 @@ describe('TranscriptView', () => {
 
     const compact = view.render(80).map(stripVTControlCharacters);
 
-    expect(compact).toEqual(["└ • Ran  git commit -q -F - <<'EOF'… · no output"]);
+    expect(compact).toEqual(["  Ran  git commit -q -F - <<'EOF'… · no output"]);
     expect(compact.join('\n')).not.toContain('fix(tui): keep execution rows aligned');
 
     view.toggleDetailMode();
     const detailed = view.render(80).map(stripVTControlCharacters);
 
-    expect(detailed[0]).toBe("└ • Ran  git commit -q -F - <<'EOF'… · no output");
+    expect(detailed[0]).toBe("  Ran  git commit -q -F - <<'EOF'… · no output");
     expect(detailed[1]).toBe("    $ git commit -q -F - <<'EOF'");
     expect(detailed[2]).toBe('      fix(tui): keep execution rows aligned');
   });
@@ -1463,7 +1598,7 @@ describe('TranscriptView', () => {
 
     const rendered = view.render(80).map(stripVTControlCharacters);
 
-    expect(rendered[0]).toBe('└ • Ran  git merge origin/preview_train · 2 output lines');
+    expect(rendered[0]).toBe('  Ran  git merge origin/preview_train · 2 output lines');
   });
 
   it('syntax-highlights executable commands on the collapsed shell row', () => {
@@ -1489,7 +1624,7 @@ describe('TranscriptView', () => {
       const rendered = view.render(140)[0] ?? '';
       const ansi = createTuiChalk({ colorLevel: 3 });
 
-      expect(stripVTControlCharacters(rendered)).toBe(`└ • Ran  ${command} · 2 output lines`);
+      expect(stripVTControlCharacters(rendered)).toBe(`  Ran  ${command} · 2 output lines`);
       expect(rendered).toContain(ansi.bold.hex(tuiColors.accent)('ls'));
       expect(rendered).toContain(ansi.bold.hex(tuiColors.accent)('echo'));
     } finally {
@@ -1522,7 +1657,7 @@ describe('TranscriptView', () => {
         const rendered = view.render(120);
         const ansi = createTuiChalk({ colorLevel: 3 });
         expect(stripVTControlCharacters(rendered[0]!)).toBe(
-          `└ • Ran  ${description} · 2 output lines`,
+          `  Ran  ${description} · 2 output lines`,
         );
         expect(rendered[0]).toContain(ansi.hex(tuiColors.text)(description));
         expect(rendered[0]).not.toContain(
@@ -1572,7 +1707,7 @@ describe('TranscriptView', () => {
 
     const compact = view.render(80).map(stripVTControlCharacters);
 
-    expect(compact[0]).toBe('└ × Search failed (compact",)');
+    expect(compact[0]).toBe('  ✕ Search failed (compact",) · No matches found');
     expect(compact[0]).not.toContain('\n');
   });
 
@@ -1592,10 +1727,10 @@ describe('TranscriptView', () => {
 
     const compact = view.render(100).map(stripVTControlCharacters);
 
-    expect(compact[0]).toBe('└ × Invalid search pattern ((?:fork: async|fork(input))');
+    expect(compact[0]).toBe('  ✕ Invalid search pattern ((?:fork: async|fork(input)) · Invalid search pattern: unclosed group.');
   });
 
-  it('shows live Thinking detail and fully collapses it on completion', () => {
+  it('keeps thinking out of the transcript in every display mode', () => {
     const running = createTranscriptCell({
       id: 'thinking-running',
       kind: 'thinking',
@@ -1612,41 +1747,46 @@ describe('TranscriptView', () => {
       updatedAtMs: 2_600,
     });
 
-    const live = new TranscriptView(() => [running]).render(60).join('\n');
-    const settled = new TranscriptView(() => [completed]).render(60).join('\n');
+    // Normal (compact) stream: no thinking activity line at all, no reasoning text.
+    const normalLive = new TranscriptView(() => [running]).render(60).join('\n');
+    const normalSettled = new TranscriptView(() => [completed]).render(60).join('\n');
+    expect(normalLive).not.toContain('Thinking');
+    expect(normalLive).not.toContain('Inspecting the repository');
+    expect(normalSettled).not.toContain('Thought');
+    expect(normalSettled).not.toContain('Inspecting the repository');
 
-    expect(live).toContain('Thinking…');
-    expect(live).toContain('Inspecting the repository');
-    expect(settled).toContain('Thought for 1.6s');
+    // Verbose (detailed) stream: still nothing — no status line, no text.
+    const verboseLive = new TranscriptView(() => [running]);
+    verboseLive.toggleDetailMode();
+    const live = verboseLive.render(60).join('\n');
+    expect(live).not.toContain('Thinking');
+    expect(live).not.toContain('Inspecting the repository');
+
+    const verboseSettled = new TranscriptView(() => [completed]);
+    verboseSettled.toggleDetailMode();
+    const settled = verboseSettled.render(60).join('\n');
+    expect(settled).not.toContain('Thought');
     expect(settled).not.toContain('Inspecting the repository');
   });
 
-  it('keeps live Thinking to a tail preview until the user expands it', () => {
-    const running = createTranscriptCell({
-      id: 'thinking-running-preview',
+  it('never reveals reasoning content, even when a thinking cell is expanded', () => {
+    const expanded = createTranscriptCell({
+      id: 'thinking-running-expanded',
       kind: 'thinking',
       status: 'running',
-      content: ['one', 'two', 'three', 'four', 'five'].join('\n'),
+      content: ['secret-reasoning', 'one', 'two', 'three'].join('\n'),
       createdAtMs: 1,
-    });
-    const expanded = createTranscriptCell({
-      ...running,
-      id: 'thinking-running-expanded',
       expanded: true,
     });
-
-    const preview = new TranscriptView(() => [running]).render(60).join('\n');
-    expect(preview).not.toContain('one');
-    expect(preview).not.toContain('two');
-    expect(preview).toContain('2 earlier lines');
-    expect(preview).toContain('three');
-    expect(preview).toContain('five');
-
-    const fullView = new TranscriptView(() => [expanded]);
-    fullView.toggleDetailMode();
-    const full = fullView.render(60).join('\n');
-    expect(full).toContain('one');
-    expect(full).toContain('five');
+    const view = new TranscriptView(() => [expanded]);
+    view.toggleDetailMode();
+    const full = view.render(60).join('\n');
+    expect(full).not.toContain('Thinking');
+    expect(full).not.toContain('Thought');
+    expect(full).not.toContain('secret-reasoning');
+    expect(full).not.toContain('one');
+    expect(full).not.toContain('two');
+    expect(full).not.toContain('three');
   });
 
   it('uses tool-specific bounded previews for live output and errors', () => {
@@ -1723,7 +1863,7 @@ describe('TranscriptView', () => {
     expect(view.render(60).join('\n')).toContain('streaming output');
   });
 
-  it('keeps completed Thinking collapsed while live Thinking remains visible', () => {
+  it('keeps thinking invisible in compact and detailed display modes', () => {
     const completed = createTranscriptCell({
       id: 'thinking-completed',
       kind: 'thinking',
@@ -1740,15 +1880,18 @@ describe('TranscriptView', () => {
     });
     const completedView = new TranscriptView(() => [completed]);
     const compact = completedView.render(40).join('\n');
-    expect(compact).toContain('Thought');
+    expect(compact).not.toContain('Thought');
     expect(compact).not.toContain('First decision');
     expect(compact).not.toContain('Final detail');
-    expect(new TranscriptView(() => [running]).render(40).join('\n')).toContain(
+    expect(new TranscriptView(() => [running]).render(40).join('\n')).not.toContain(
       'Inspecting the code',
     );
     completedView.toggleDetailMode();
-    expect(completedView.render(40).join('\n')).toContain('First decision');
-    expect(completedView.render(40).join('\n')).toContain('Final detail');
+    const detailed = completedView.render(40).join('\n');
+    expect(detailed).not.toContain('Thought');
+    expect(detailed).not.toContain('Thinking');
+    expect(detailed).not.toContain('First decision');
+    expect(detailed).not.toContain('Final detail');
   });
 
   it('extracts the useful target from structured tool arguments', () => {
@@ -1828,25 +1971,24 @@ describe('TranscriptView', () => {
 
     const compact = view.render(64).join('\n');
 
-    expect(compact).toContain('Reading 3 files');
-    expect(compact).toContain('1 failed');
+    // Reads and the running shell command share one wave row; the reads keep
+    // their own part with per-call progress (2 settled, 1 running; the failed
+    // call is not counted) and attempt counts.
+    expect(compact).toContain('Reading 2/3 files · 3 calls · Running 1 command');
     expect(compact).not.toContain('src/app.ts');
     expect(compact).not.toContain('src/runtime.ts');
-    expect(compact).not.toContain('src/missing.ts');
-    expect(compact).toContain('└ • Running');
-    expect(compact).toContain('pnpm test');
+    expect(compact).toContain('✕ Read failed (src/missing.ts)');
+    expect(compact).not.toContain('pnpm test');
 
     view.toggleDetailMode();
     const detailed = view.render(64).join('\n');
 
     expect(detailed).toContain('src/app.ts');
-    expect(detailed).toContain('src/runtime.ts');
-    expect(detailed).toContain('reading');
+    expect(detailed).toContain('Reading (src/runtime.ts)');
     expect(detailed).toContain('src/missing.ts');
     expect(detailed).toContain('failed');
     expect(detailed).toContain('$ pnpm test');
     expect(detailed.match(/src\/app\.ts/gu)).toHaveLength(2);
-    expect(compact).toContain('4 calls');
     expect(detailed.match(/\bRead {2}src\//gu)).toBeNull();
   });
 
@@ -1935,7 +2077,7 @@ describe('TranscriptView', () => {
 
     const compact = view.render(64).join('\n');
 
-    expect(compact).toContain('Explored 2 operations');
+    expect(compact).toContain('Searched 1 search · Listed 1 path');
     expect(compact).not.toContain('watchStream');
     expect(compact).not.toContain('**/*.ts');
     expect(compact).not.toContain('searching');
@@ -2008,13 +2150,13 @@ describe('TranscriptView', () => {
 
     expect(rendered).not.toContain('Approval needed');
     expect(rendered).not.toContain('Run the unit tests');
-    expect(rendered).toContain('✓ Allowed for this conversation · write_file');
+    expect(rendered).toContain('Allowed for this conversation · write_file');
     expect(rendered).not.toContain('Update the changelog');
     expect(rendered).not.toContain('decision panel');
-    expect(rendered).toContain('◆ Answers so far');
+    expect(rendered).toContain('Answers so far');
     expect(rendered).toContain('1 of 2 answered');
-    expect(rendered).toContain('● Sending answers…');
-    expect(rendered).toContain('✓ Answers sent');
+    expect(rendered).toContain('Sending answers…');
+    expect(rendered).toContain('Answers sent');
     expect(rendered).toContain('Release channel  Stable');
     expect(rendered).toContain('Collaboration  Mixed mode');
     expect(rendered).toContain('Alran is continuing');
@@ -2022,7 +2164,7 @@ describe('TranscriptView', () => {
     expect(rendered).not.toContain('/q1');
   });
 
-  it('uses a denied lifecycle marker for resolved permission receipts', () => {
+  it('renders denied permission receipts in red without a marker', () => {
     const view = new TranscriptView(() => [
       createTranscriptCell({
         id: 'permission-denied',
@@ -2035,7 +2177,7 @@ describe('TranscriptView', () => {
       }),
     ]);
 
-    expect(view.render(48).join('\n')).toContain('× Denied · bash');
+    expect(view.render(48).join('\n')).toContain('Denied · bash');
   });
 
   it('uses readable action labels and never exposes generic JSON as a tool summary', () => {
@@ -2075,12 +2217,20 @@ describe('TranscriptView', () => {
 
     const rendered = view.render(80).join('\n');
 
-    expect(rendered).toContain('Updated memory (user · append)');
-    expect(rendered).toContain('Wrote (src/app.ts)');
+    // Compact: one wave row per turn — readable category counts only, no raw
+    // JSON and no private payload.
+    expect(rendered).toContain('Ran 1 tool · Wrote 1 file · Starting 1 background task');
     expect(rendered).not.toContain('large private implementation payload');
     expect(rendered).not.toContain('{"target"');
     expect(rendered).not.toContain('Write_file');
-    expect(rendered).toContain('Delegating (verifier · Review recent CLI changes)');
+    expect(rendered).not.toContain('Updated memory (user · append)');
+
+    // Detailed: the wave expands to the readable per-tool action labels.
+    view.toggleDetailMode();
+    const detailed = view.render(80).join('\n');
+    expect(detailed).toContain('Updated memory (user · append)');
+    expect(detailed).toContain('Wrote (src/app.ts)');
+    expect(detailed).toContain('Delegating (verifier · Review recent CLI changes)');
   });
 
   it('uses blue for Ask User, gold for permission confirmation, and green after resolution', () => {
@@ -2194,13 +2344,15 @@ describe('TranscriptView', () => {
   });
 
   it('only appends to an established projection in append-only mode', () => {
+    // All steps are one turn's execution wave: the summary row stays live
+    // while the turn runs, and the settled prefix stays byte-stable.
     const tool = (index: number, status: 'running' | 'succeeded' = 'succeeded') =>
       createTranscriptCell({
         id: `tool-${index}`,
         turnId: 'turn-1',
         kind: 'tool',
         status,
-        title: 'bash',
+        title: 'deploy',
         content: `step ${index}`,
         createdAtMs: index + 2,
       });
@@ -2221,20 +2373,28 @@ describe('TranscriptView', () => {
 
     const first = plain();
     expect(first.join('\n')).toContain('11 earlier steps folded');
-    // The last finished tool step stays live until the next step fixes its connector.
+    expect(first.join('\n')).toContain('Ran 39 tools');
+    // The live wave row stays out of the settled prefix.
     expect(view.getStableRowCount()).toBeLessThan(first.length);
 
     cells.push(...Array.from({ length: 30 }, (_, index) => tool(50 + index)));
-    cells.push(tool(80, 'running'));
+    const live = tool(80, 'running');
+    cells.push(live);
     const grown = plain();
     const stable = view.getStableRowCount();
     expect(grown.join('\n')).toContain('11 earlier steps folded');
+    // The append-only projection keeps every row it already showed, so the
+    // wave now covers the initial 39 plus the 31 new steps; the settled
+    // prefix stays byte-identical and only the live wave row changes. The
+    // one running call of the 70 shows as per-call progress.
     expect(grown.slice(0, first.length - 1)).toEqual(first.slice(0, first.length - 1));
-    expect(grown.slice(stable).join('\n')).toContain('step 80');
-    expect(grown.slice(0, stable).join('\n')).toContain('step 79');
+    expect(grown.slice(stable).join('\n')).toContain('Running 69/70 tools');
+    expect(grown.slice(0, stable).join('\n')).toContain('11 earlier steps folded');
 
     appendOnly = false;
+    live.status = 'succeeded';
     expect(plain().join('\n')).toContain('42 earlier steps folded');
+    expect(plain().join('\n')).toContain('Ran 39 tools');
   });
 
   it('renders Todo progress as a compact read-only checklist', () => {
@@ -2345,8 +2505,8 @@ describe('TranscriptView PTC programs', () => {
     expect(rendered).toContain('… 2 earlier calls');
     expect(rendered).not.toContain('src/file-1.ts');
     expect(rendered).not.toContain('src/file-2.ts');
-    expect(rendered).toContain('× Read src/file-3.ts · ENOENT: missing file-3');
-    expect(rendered).toContain('✓ Read src/file-4.ts');
+    expect(rendered).toContain('✕ Read src/file-3.ts · ENOENT: missing file-3');
+    expect(rendered).toContain('Read src/file-4.ts');
     expect(rendered).toContain('… Reading src/file-5.ts');
     expect(rendered).not.toContain('Read (src/file-');
     expect(rendered).not.toContain('"code"');
@@ -2366,7 +2526,7 @@ describe('TranscriptView PTC programs', () => {
     const rendered = plain(view);
 
     expect(rendered).toContain('Ran code · Count TypeScript files · 3 calls · 1 failed · 2.5s');
-    expect(rendered).toContain('× Read src/file-2.ts · ENOENT: missing file-2');
+    expect(rendered).toContain('✕ Read src/file-2.ts · ENOENT: missing file-2');
     expect(rendered).not.toContain('src/file-1.ts');
     expect(rendered).not.toContain('src/file-3.ts');
     expect(rendered).toContain('line 3');
@@ -2441,7 +2601,7 @@ describe('TranscriptView PTC programs', () => {
 
     expect(rendered).not.toMatch(/Read(ing)? \d+ files/u);
     expect(rendered).toContain('Read (README.md)');
-    expect(rendered).toContain('✓ Read src/file-1.ts');
+    expect(rendered).toContain('Read src/file-1.ts');
     expect(rendered).toContain('… Reading src/file-2.ts');
     expect(rendered.indexOf('src/file-2.ts')).toBeLessThan(rendered.indexOf('README.md'));
   });
@@ -2476,11 +2636,11 @@ describe('TranscriptView PTC programs', () => {
     expect(liveRendered).toContain(
       'Code interrupted · Count TypeScript files · 2 calls · 1 interrupted',
     );
-    expect(liveRendered).toContain('⊘ Reading src/file-2.ts · interrupted');
+    expect(liveRendered).toContain('Reading src/file-2.ts · interrupted');
     expect(historyRendered).toContain(
       'Code failed · Count TypeScript files · 2 calls · 1 interrupted',
     );
-    expect(historyRendered).toContain('⊘ Reading src/file-2.ts · interrupted');
+    expect(historyRendered).toContain('Reading src/file-2.ts · interrupted');
     expect(historyRendered).not.toContain('… Reading src/file-2.ts');
   });
 
@@ -2517,7 +2677,7 @@ describe('TranscriptView PTC programs', () => {
     expect(plain(view)).toContain('… Reading src/file-1.ts');
     store.upsert({ id: 'tool:turn-1:child-1', status: 'succeeded' });
 
-    expect(plain(view)).toContain('✓ Read src/file-1.ts');
+    expect(plain(view)).toContain('Read src/file-1.ts');
   });
 
   it('keeps the program of visible children when a long turn is folded', () => {
@@ -2558,7 +2718,7 @@ describe('TranscriptView PTC programs', () => {
 
       expect(plain(full)).toContain('Ran code · Count TypeScript files · 8 calls · 1 failed');
       expect(rendered).toContain('Ran code · Count TypeScript files · 8 calls · 1 failed');
-      expect(rendered).toContain('× Read src/file-1.ts');
+      expect(rendered).toContain('✕ Read src/file-1.ts');
       expect(rendered).not.toContain('Read (src/file-');
     },
   );
@@ -2574,7 +2734,7 @@ describe('TranscriptView PTC programs', () => {
     const rendered = plain(view);
 
     expect(rendered).toContain('8 calls · 1 interrupted');
-    expect(rendered).toContain('⊘ Reading src/file-2.ts');
+    expect(rendered).toContain('Reading src/file-2.ts');
   });
 
   it('never trims scrollback between a program and a child that sits after other rows', () => {
@@ -2638,7 +2798,7 @@ describe('TranscriptView PTC programs', () => {
     }
 
     expect(frames.some((frame) => !frame.includes('go'))).toBe(true);
-    // An orphaned child would render as its own top-level row: `└ • Read (src/late.ts)`.
+    // An orphaned child would render as its own top-level row: `  Read (src/late.ts)`.
     for (const frame of frames) expect(frame).not.toMatch(/^[├└] \S+ Read \(?src\/late\.ts/mu);
   });
 
@@ -2650,5 +2810,270 @@ describe('TranscriptView PTC programs', () => {
     view.toggleDetailMode();
 
     expect(plain(view)).toMatch(/… \d+ earlier calls folded/u);
+  });
+});
+
+describe('calm transcript format', () => {
+  const waveCells = () => [
+    createTranscriptCell({
+      id: 'c1',
+      kind: 'tool',
+      status: 'succeeded',
+      title: 'read',
+      content: JSON.stringify({ path: 'src/a.ts' }),
+      createdAtMs: 1,
+      turnId: 't1',
+    }),
+    createTranscriptCell({
+      id: 'c2',
+      kind: 'tool',
+      status: 'failed',
+      title: 'read',
+      content: JSON.stringify({ path: 'src/b.ts' }),
+      detail: 'Error: ENOENT: no such file or directory, open /very/long/path/src/b.ts',
+      createdAtMs: 2,
+      turnId: 't1',
+    }),
+    createTranscriptCell({
+      id: 'c3',
+      kind: 'tool',
+      status: 'running',
+      title: 'bash',
+      content: 'npm test',
+      createdAtMs: 3,
+      turnId: 't1',
+    }),
+  ];
+
+  const render = (width: number) =>
+    stripVTControlCharacters(new TranscriptView(() => waveCells()).render(width).join('\n'));
+
+  it('shows a muted wave summary plus one red failed line at 80 and 140 columns', () => {
+    for (const width of [80, 140] as const) {
+      const lines = render(width).split('\n');
+      expect(lines[0]).toBe('  Read 1 file · Running 1 command');
+      expect(lines[1]?.startsWith('  ✕ Read failed (src/b.ts) · Error: ENOENT')).toBe(true);
+      expect(lines[2]).toBeUndefined();
+      expect(lines.join('\n')).not.toMatch(/└|├|│|✓/u);
+    }
+  });
+
+  it('keeps the failed line stable across resizes', () => {
+    const narrow = render(80).split('\n');
+    const wide = render(140).split('\n');
+    expect(narrow[0]).toBe(wide[0]);
+    expect(narrow[1]?.endsWith('…')).toBe(true);
+    expect(wide[1]).toBe(
+      '  ✕ Read failed (src/b.ts) · Error: ENOENT: no such file or directory, open /very/long/path/src/b.ts',
+    );
+  });
+
+  it('renders plain text when color is disabled (NO_COLOR)', () => {
+    const originalCapabilities = getCapabilities();
+    const originalTheme = getTuiThemeSnapshot();
+    const palette =
+      originalTheme.appearance === 'light' ? ALRAN_CODE_LIGHT_THEME : ALRAN_CODE_DARK_THEME;
+    // NO_COLOR resolves to color level 0 in the terminal capabilities.
+    setCapabilities({ ...originalCapabilities, colorLevel: 0 });
+    applyTuiRenderTheme(palette, 0);
+    try {
+      expect(new TranscriptView(() => waveCells()).render(80).join('\n')).not.toContain('[');
+    } finally {
+      setCapabilities(originalCapabilities);
+      applyTuiRenderTheme(palette, originalTheme.colorLevel);
+    }
+  });
+
+  it('shows settled-call progress in a running wave header and none once settled', () => {
+    // Two of three reads have finished while the third is still running:
+    // the header carries the settled count so the row visibly advances.
+    const runningWave = () => [
+      createTranscriptCell({
+        id: 'r1',
+        kind: 'tool',
+        status: 'succeeded',
+        title: 'read',
+        content: JSON.stringify({ path: 'src/a.ts' }),
+        createdAtMs: 1,
+        turnId: 't1',
+      }),
+      createTranscriptCell({
+        id: 'r2',
+        kind: 'tool',
+        status: 'succeeded',
+        title: 'read',
+        content: JSON.stringify({ path: 'src/b.ts' }),
+        createdAtMs: 2,
+        turnId: 't1',
+      }),
+      createTranscriptCell({
+        id: 'r3',
+        kind: 'tool',
+        status: 'running',
+        title: 'read',
+        content: JSON.stringify({ path: 'src/c.ts' }),
+        createdAtMs: 3,
+        turnId: 't1',
+      }),
+    ];
+    const running = stripVTControlCharacters(
+      new TranscriptView(runningWave).render(80).join('\n'),
+    );
+    expect(running).toContain('Reading 2/3 files');
+    expect(running).not.toContain('Reading 3 files');
+
+    // All calls settled: the header is the plain done summary, no progress.
+    const settled = stripVTControlCharacters(
+      new TranscriptView(() =>
+        runningWave().map((cell, index) =>
+          index === 2 ? { ...cell, status: 'succeeded' as const } : cell,
+        ),
+      )
+        .render(80)
+        .join('\n'),
+    );
+    expect(settled).toContain('Read 3 files');
+    expect(settled).not.toContain('/3');
+  });
+
+  it('bounds a compact edit diff to 8 lines with a fold marker', () => {
+    const diff = Array.from({ length: 20 }, (_, index) => `+ added line ${index + 1}`).join('\n');
+    const view = new TranscriptView(
+      () => [
+        createTranscriptCell({
+          id: 'edit-fold',
+          kind: 'tool',
+          status: 'succeeded',
+          title: 'edit',
+          content: '{"path":"src/long.ts"}',
+          structuredPreview: {
+            schemaVersion: 1,
+            state: 'applied',
+            blocks: [
+              {
+                kind: 'diff',
+                path: 'src/long.ts',
+                diff,
+                addedLines: 20,
+                removedLines: 0,
+                truncated: false,
+              },
+            ],
+          },
+          createdAtMs: 1,
+        }),
+      ],
+      { displayModes: previewDisplayModes },
+    );
+
+    const out = stripVTControlCharacters(view.render(100).join('\n'));
+    expect(out).toContain('Edited (src/long.ts)');
+    expect(out).toContain('+ added line 1');
+    expect(out).toContain('+ added line 8');
+    expect(out).not.toContain('+ added line 9');
+    expect(out).toContain('… +12 lines');
+    expect(out).not.toMatch(/┌|└|│/u);
+  });
+
+  it('folds long pasted prompts to one marker row and restores them in details', () => {
+    const longPrompt = Array.from({ length: 20 }, (_, index) => `line ${index + 1}`).join('\n');
+    const view = new TranscriptView(() => [
+      createTranscriptCell({
+        id: 'u1',
+        kind: 'user',
+        status: 'succeeded',
+        content: longPrompt,
+        createdAtMs: 1,
+      }),
+    ]);
+
+    const compact = stripVTControlCharacters(view.render(80).join('\n'));
+    expect(compact).toContain('▸ Pasted prompt · 20 lines');
+    expect(compact).not.toContain('line 20');
+
+    view.toggleDetailMode();
+    const detailed = stripVTControlCharacters(view.render(80).join('\n'));
+    expect(detailed).toContain('line 20');
+    expect(detailed).not.toContain('Pasted prompt');
+  });
+
+  // Regression: Claude Code "fixed a freeze when opening the transcript after
+  // tool output with very deeply nested JSON". The generic tool-evidence
+  // renderer pretty-prints JSON detail with JSON.stringify(…, 2); at depth
+  // 2_000 that builds an ~8 MB string with O(depth²) indentation (and past
+  // ~5_000 V8 throws RangeError). Rendering must instead collapse past the
+  // depth cap to a placeholder and return promptly.
+  function deepJson(depth: number, open: string, close: string): string {
+    let json = '1';
+    for (let level = 0; level < depth; level++) json = `${open}${json}${close}`;
+    return json;
+  }
+
+  function genericToolView(detail: string): TranscriptView {
+    return new TranscriptView(
+      () => [
+        createTranscriptCell({
+          id: 'deep-json-tool',
+          kind: 'tool',
+          status: 'succeeded',
+          title: 'deploy',
+          content: 'preview',
+          detail,
+          createdAtMs: 1,
+        }),
+      ],
+      { displayModes: { revision: 0, resolveMainDisplayMode: () => 'expanded' } },
+    );
+  }
+
+  it('collapses 2_000-deep object JSON tool detail instead of pretty-printing it', () => {
+    const rendered = stripVTControlCharacters(
+      genericToolView(deepJson(2_000, '{"a":', '}')).render(80).join('\n'),
+    );
+    expect(rendered).toContain('[deep]');
+    expect(rendered.length).toBeLessThan(100_000);
+  });
+
+  it('collapses 2_000-deep array JSON tool detail instead of pretty-printing it', () => {
+    const rendered = stripVTControlCharacters(
+      genericToolView(deepJson(2_000, '[', ']')).render(80).join('\n'),
+    );
+    expect(rendered).toContain('[deep]');
+    expect(rendered.length).toBeLessThan(100_000);
+  });
+
+  it('still pretty-prints 100-deep JSON with normal indentation', () => {
+    const rendered = stripVTControlCharacters(
+      genericToolView(deepJson(100, '{"a":', '}')).render(2_000).join('\n'),
+    );
+    expect(rendered).not.toContain('[deep]');
+    expect(rendered).toContain('"a": 1');
+    expect(rendered).toContain('"a": {');
+  });
+
+  it('leaves non-JSON tool detail untouched', () => {
+    const rendered = stripVTControlCharacters(
+      genericToolView('plain output line\nsecond line').render(80).join('\n'),
+    );
+    expect(rendered).toContain('plain output line');
+    expect(rendered).toContain('second line');
+    expect(rendered).not.toContain('[deep]');
+  });
+
+  it('keeps a 12-line prompt unfolded', () => {
+    const prompt = Array.from({ length: 12 }, (_, index) => `line ${index + 1}`).join('\n');
+    const view = new TranscriptView(() => [
+      createTranscriptCell({
+        id: 'u2',
+        kind: 'user',
+        status: 'succeeded',
+        content: prompt,
+        createdAtMs: 1,
+      }),
+    ]);
+
+    const compact = stripVTControlCharacters(view.render(80).join('\n'));
+    expect(compact).toContain('line 12');
+    expect(compact).not.toContain('Pasted prompt');
   });
 });

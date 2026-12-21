@@ -106,11 +106,15 @@ export interface TranscriptUsageVisualization {
   readonly inputTokens: number;
   readonly outputTokens: number;
   readonly totalTokens: number;
+  readonly turns?: number;
+  readonly costUsd?: number;
   readonly cacheMetrics?: TuiSessionCacheMetrics;
   readonly context: {
     readonly usedTokens: number;
     readonly windowTokens: number;
     readonly utilization: number;
+    /** Automatic-compaction trigger when the Runtime resolved one; the status line counts down to this. */
+    readonly compactionTriggerAtTokens?: number;
   } | null;
   readonly accountRows?: readonly TranscriptUsageAccountRow[];
 }

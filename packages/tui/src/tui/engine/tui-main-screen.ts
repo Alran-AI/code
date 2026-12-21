@@ -1,6 +1,6 @@
 import * as fs from "node:fs";
 import * as path from "node:path";
-import { deleteKittyImage, isImageLine } from "./terminal-image.js";
+import { deleteKittyImage, getCapabilities, isImageLine } from "./terminal-image.js";
 import { type Component, type TUI, TuiBase, type TuiStopOptions } from "./tui.js";
 import { stripTerminalSequences, visibleWidth } from "./utils.js";
 import { readUiEnv } from "./ui-env.js";
@@ -19,8 +19,15 @@ const OSC133_ZONE_PREFIX = /^(?:\x1b\]133;[ABC](?:\x07|\x1b\\))+/;
 // full-width padded line then soft-wraps and every later frame lands one row lower.
 // Disable autowrap only inside each frame, as the fullscreen renderer already does, so
 // the terminal is back in its default state between frames and after exit.
-const BEGIN_RENDER_FRAME = "\x1b[?2026h\x1b[?7l";
-const END_RENDER_FRAME = "\x1b[?7h\x1b[?2026l";
+// xterm.js-based terminals (VS Code and its forks) drop the paint of every frame
+// whose DEC 2026 block is closed and the next frame's block opens before the
+// animation frame fires, so a TUI that redraws continuously displays at about
+// 1 fps (xtermjs/xterm.js#6071, still open). Omit the synchronized wrappers
+// there; the autowrap toggle stays either way.
+const beginRenderFrame = (): string =>
+  `${getCapabilities().synchronizedOutput ? "\x1b[?2026h" : ""}\x1b[?7l`;
+const endRenderFrame = (): string =>
+  `\x1b[?7h${getCapabilities().synchronizedOutput ? "\x1b[?2026l" : ""}`;
 
 /**
  * Streams terminal output in bounded chunks so a large render never forms one
@@ -467,7 +474,7 @@ export class TuiMainScreen extends TuiBase implements TUI {
 				: 0;
 			this.fullRedrawCount += 1;
 			const output = new BoundedTerminalWriter((data) => this.terminal.write(data));
-			output.append(BEGIN_RENDER_FRAME); // Begin synchronized output
+			output.append(beginRenderFrame()); // Begin synchronized output
 			if (clear) {
 				output.append(this.deleteKittyImages(this.previousKittyImageIds));
 				if (viewportOnly) {
@@ -510,7 +517,7 @@ export class TuiMainScreen extends TuiBase implements TUI {
 			}
 			this.previousViewportTop = Math.max(start, newLines.length - height);
 			this.positionHardwareCursor(cursorPos, newLines.length, output);
-			output.append(END_RENDER_FRAME); // Present only after restoring the input cursor.
+			output.append(endRenderFrame()); // Present only after restoring the input cursor.
 			output.flush();
 			this.previousLines = newLines;
 			this.previousKittyImageIds = this.collectKittyImageIds(newLines);
@@ -662,7 +669,7 @@ export class TuiMainScreen extends TuiBase implements TUI {
 		if (firstChanged >= newLines.length) {
 			if (this.previousLines.length > newLines.length) {
 				const output = new BoundedTerminalWriter((data) => this.terminal.write(data));
-				output.append(BEGIN_RENDER_FRAME);
+				output.append(beginRenderFrame());
 				output.append(this.deleteChangedKittyImages(firstChanged, lastChanged));
 				// Move to end of new content (clamp to 0 for empty content)
 				const targetRow = Math.max(0, newLines.length - 1);
@@ -697,7 +704,7 @@ export class TuiMainScreen extends TuiBase implements TUI {
 				this.cursorRow = targetRow;
 				this.hardwareCursorRow = targetRow;
 				this.positionHardwareCursor(cursorPos, newLines.length, output);
-				output.append(END_RENDER_FRAME);
+				output.append(endRenderFrame());
 				output.flush();
 			}
 			this.previousLines = newLines;
@@ -728,7 +735,7 @@ export class TuiMainScreen extends TuiBase implements TUI {
 		// Render from first changed line to end
 		// Keep updates wrapped in synchronized output while writing bounded chunks.
 		const output = new BoundedTerminalWriter((data) => this.terminal.write(data));
-		output.append(BEGIN_RENDER_FRAME); // Begin synchronized output
+		output.append(beginRenderFrame()); // Begin synchronized output
 		output.append(this.deleteChangedKittyImages(firstChanged, lastChanged));
 		const prevViewportBottom = prevViewportTop + height - 1;
 		const moveTargetRow = appendStart ? firstChanged - 1 : firstChanged;
@@ -873,7 +880,7 @@ export class TuiMainScreen extends TuiBase implements TUI {
 
 		// Restore the IME anchor before presenting the frame, including cursor visibility.
 		this.positionHardwareCursor(cursorPos, newLines.length, output);
-		output.append(END_RENDER_FRAME);
+		output.append(endRenderFrame());
 		output.flush();
 
 		this.previousLines = newLines;

@@ -3,6 +3,7 @@ import type {
   PluginHookDecision,
   PluginHookEventInput,
   PluginHookRunResult,
+  PluginHookInterruptedBy,
   PluginHookLogger,
   PluginHookObserver,
   PluginHookSessionStartSource,
@@ -96,6 +97,8 @@ export interface PluginHookCoordinatorOptions {
 export class PluginHookCoordinator {
   private readonly sessions = new Map<string, SessionState>();
   private readonly endedSessions = new Set<string>();
+  /** Turn ids for which Interrupt already fired; guards exactly-once emission. */
+  private readonly interruptedTurns = new Set<string>();
   private readonly subagents = new Map<string, PluginSubagentRegistration>();
   private readonly idleEndControllers = new Map<string, AbortController>();
   private readonly idleEndTasks = new Map<string, Promise<void>>();
@@ -426,12 +429,12 @@ export class PluginHookCoordinator {
             agent_id: inherited.agentId,
             agent_type: inherited.agentType,
             agent_transcript_path: inherited.agentTranscriptPath ?? null,
-            last_assistant_message: input.lastAssistantMessage ?? null,
+            last_assistant_message: normalizedLastAssistantMessage(input.lastAssistantMessage),
           },
         }
       : eventInput('Stop', input, {
           stop_hook_active: input.stopHookActive ?? false,
-          last_assistant_message: input.lastAssistantMessage ?? null,
+          last_assistant_message: normalizedLastAssistantMessage(input.lastAssistantMessage),
         });
     const result = await this.runner.run(
       inherited?.handlers ?? input.handlers,
@@ -439,6 +442,54 @@ export class PluginHookCoordinator {
       input.signal,
     );
     return result;
+  }
+
+  /**
+   * Fires the observational Interrupt event for a turn that ended by
+   * interruption. Exactly once per (sessionId, turnId): repeat calls are
+   * no-ops. Never fires for a normal Stop. The result is intentionally
+   * discarded — Interrupt decisions cannot block or allow anything.
+   */
+  async interruptTurn(input: {
+    readonly handlers: readonly PluginHookCommandHandler[];
+    readonly sessionId: string;
+    readonly turnId: string;
+    readonly cwd: string;
+    readonly transcriptPath?: string | null;
+    readonly codexTranscriptPath?: string | null;
+    readonly model?: string;
+    readonly permissionMode?: string;
+    readonly effort?: PluginHookEventInput['effort'];
+    readonly promptId?: string;
+    readonly interruptedBy: PluginHookInterruptedBy;
+  }): Promise<PluginHookRunResult> {
+    const key = `${input.sessionId}\u0000${input.turnId}`;
+    if (this.interruptedTurns.has(key)) return { decision: { decision: 'allow' }, diagnostics: [] };
+    this.interruptedTurns.add(key);
+    if (this.interruptedTurns.size > MAX_RESUMABLE_SESSION_MARKERS) {
+      const oldest = this.interruptedTurns.values().next().value as string | undefined;
+      if (oldest) this.interruptedTurns.delete(oldest);
+    }
+    const inherited = this.subagents.get(input.sessionId);
+    const hookInput: PluginHookEventInput = {
+      event: 'Interrupt',
+      sessionId: input.sessionId,
+      turnId: input.turnId,
+      transcriptPath: input.transcriptPath,
+      codexTranscriptPath: input.codexTranscriptPath,
+      cwd: input.cwd,
+      model: input.model,
+      permissionMode: input.permissionMode,
+      effort: input.effort,
+      promptId: inherited ? (inherited.parentPromptId ?? inherited.parentTurnId) : input.promptId,
+      ...(inherited ? { subagentContext: registrationSubagentContext(inherited) } : {}),
+      interruptedBy: input.interruptedBy,
+      payload: {
+        interrupted_by: input.interruptedBy,
+        ...(inherited ? { agent_id: inherited.agentId, agent_type: inherited.agentType } : {}),
+      },
+    };
+    return this.runner.run(inherited?.handlers ?? input.handlers, hookInput);
   }
 
   completeTurn(sessionId: string): void {
@@ -1254,6 +1305,16 @@ function mergeRunResults(results: readonly PluginHookRunResult[]): PluginHookRun
     decision,
     diagnostics: results.flatMap((result) => result.diagnostics),
   };
+}
+
+/**
+ * Stop/SubagentStop `last_assistant_message` for the turn that just ended.
+ * Only this turn's own text is valid: absent, empty, or whitespace-only text
+ * means the turn ended without assistant text and must serialize as `null` —
+ * never as a previous turn's reply.
+ */
+function normalizedLastAssistantMessage(value: string | null | undefined): string | null {
+  return value && value.trim().length > 0 ? value : null;
 }
 
 function eventInput(

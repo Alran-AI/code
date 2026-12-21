@@ -63,6 +63,18 @@ export interface LocalMcpToolInfo {
   inputSchema: Record<string, unknown>;
 }
 
+export interface LocalMcpOttiliAppAction {
+  readonly product: 'one.hq';
+  readonly installationId: string;
+  readonly appId: string;
+  readonly appVersion: string;
+  readonly appName: string;
+  readonly toolId: string;
+  readonly actionId: string;
+  readonly dataClasses: readonly string[];
+  readonly requiredPermissions: readonly string[];
+}
+
 export interface LocalMcpNativeToolInfo extends LocalMcpToolInfo {
   server: string;
   toolName: string;
@@ -71,6 +83,8 @@ export interface LocalMcpNativeToolInfo extends LocalMcpToolInfo {
   builtin: boolean;
   configured: boolean;
   source: 'builtin-matrix' | 'builtin' | 'configured';
+  /** Present only for tools discovered from the authenticated Ottili App Registry. */
+  appAction?: LocalMcpOttiliAppAction;
 }
 
 export interface LocalMcpServerConfig {
@@ -214,6 +228,8 @@ export interface LocalMcpServiceOptions {
   /** Larger first-connect budget for stdio servers that may cold-start through npx/uvx. */
   turnStdioDiscoveryTimeoutMs?: number;
   builtinMatrix?: LocalMcpBuiltinMatrixOptions;
+  /** Host fetch override for authenticated Platform app-tool requests and MCP transports. */
+  fetchImpl?: typeof fetch;
   resolveTokenOverrides?: (
     serverName: string,
     config?: LocalMcpServerConfig,

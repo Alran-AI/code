@@ -27,6 +27,8 @@ import type {
   LocalTaskWaitResult,
   LocalTaskWaitStatus,
 } from '@alran/agent-tools/desktop';
+import { readSubagentsConfig, type SubagentsConfig } from '@alran/config';
+
 import { logger } from '../common/logger.js';
 import { isLocalChildWorkerSession } from '../sessions/session-policy.js';
 import type { LocalSessionRecord } from '../sessions/controller.js';
@@ -37,6 +39,13 @@ export interface LocalBackgroundTaskServiceOptions {
   store: TaskStore;
   outputStore: TaskOutputStore;
   nowMs?: () => number;
+  /**
+   * Reads the current `subagents:` limits (fan-out bound, task_wait park cap,
+   * task_output poll cap). Called fresh on every wait/poll so a config edit
+   * takes effect without a restart. Defaults to the config-file reader.
+   * Injectable for tests.
+   */
+  readSubagentLimits?: () => SubagentsConfig;
   stopRuntime?: (task: BackgroundTask, reason?: string) => Promise<void>;
   /**
    * Fire once from the unified lifecycle exit after a task commits terminal state, waking Goals
@@ -63,6 +72,7 @@ export class LocalBackgroundTaskService implements LocalTaskControlAdapter {
   private readonly outputStore: TaskOutputStore;
   private readonly nowMs: () => number;
   private readonly stopRuntime?: (task: BackgroundTask, reason?: string) => Promise<void>;
+  private readonly readSubagentLimits: () => SubagentsConfig;
   private readonly onTerminal?: LocalBackgroundTaskServiceOptions['onTerminal'];
   private readonly taskWaiters = new TaskWaiterRegistry();
   private readonly stopRequests = new Map<string, Promise<BackgroundTask | undefined>>();
@@ -75,6 +85,7 @@ export class LocalBackgroundTaskService implements LocalTaskControlAdapter {
     this.outputStore = options.outputStore;
     this.nowMs = options.nowMs ?? Date.now;
     this.stopRuntime = options.stopRuntime;
+    this.readSubagentLimits = options.readSubagentLimits ?? (() => readSubagentsConfig());
     this.onTerminal = options.onTerminal;
     this.startupRecovery = new StartupTaskRecovery({
       nowMs: this.nowMs,
@@ -228,9 +239,9 @@ export class LocalBackgroundTaskService implements LocalTaskControlAdapter {
    */
   async waitForTasks(ctx: LocalRuntimeToolContext, input: LocalTaskWaitInput): Promise<LocalTaskWaitResult> {
     const requestedWaitMs = input.waitMs;
-    const effectiveWaitMs = clampTaskWaitMs(requestedWaitMs, MAX_TASK_WAIT_MS, DEFAULT_TASK_WAIT_MS);
-    const wait_ms_clamped =
-      Number.isFinite(requestedWaitMs) && requestedWaitMs > MAX_TASK_WAIT_MS;
+    const maxWaitMs = this.readSubagentLimits().maxWaitMs;
+    const effectiveWaitMs = clampTaskWaitMs(requestedWaitMs, maxWaitMs, DEFAULT_TASK_WAIT_MS);
+    const wait_ms_clamped = Number.isFinite(requestedWaitMs) && requestedWaitMs > maxWaitMs;
     const signal = input.signal;
     if (signal?.aborted) throw taskWaitAbortError(signal);
     const deadline = Date.now() + effectiveWaitMs;
@@ -290,7 +301,7 @@ export class LocalBackgroundTaskService implements LocalTaskControlAdapter {
     readOptions: LocalTaskOutputReadOptions | undefined,
   ): Promise<LocalTaskOutputReadResult> {
     if (readOptions?.signal?.aborted) throw taskWaitAbortError(readOptions.signal);
-    const waitMs = clampTaskOutputWaitMs(readOptions?.waitMs);
+    const waitMs = clampTaskOutputWaitMs(readOptions?.waitMs, this.readSubagentLimits().maxOutputPollMs);
     const deadline = Date.now() + waitMs;
 
     for (;;) {
@@ -539,14 +550,17 @@ function optionsAsReadOptions(
 ): LocalTaskOutputReadOptions | undefined {
   return typeof value === 'string' ? undefined : value;
 }
-function clampTaskOutputWaitMs(value: number | undefined): number {
+function clampTaskOutputWaitMs(value: number | undefined, max: number): number {
   if (!Number.isFinite(value) || value === undefined || value <= 0) return 0;
-  return Math.min(30_000, Math.floor(value));
+  return Math.min(max, Math.floor(value));
 }
 
-/** A parked turn must have a hard ceiling even when the model asks for more. */
+/**
+ * Default park for a task_wait that omits wait_ms. The ceiling itself is the
+ * `subagents.maxWaitMs` config key (default 600000, the historical
+ * MAX_TASK_WAIT_MS), re-read per call via readSubagentLimits.
+ */
 const DEFAULT_TASK_WAIT_MS = 30_000;
-const MAX_TASK_WAIT_MS = 600_000;
 
 function clampTaskWaitMs(value: number, max: number, fallback: number): number {
   if (!Number.isFinite(value) || value <= 0) return fallback;

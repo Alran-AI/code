@@ -32,7 +32,37 @@ type OwnedWorktree = {
 const OWNERSHIP_SIDECAR_SUFFIX = '.alran-fork-ownership.json';
 
 class ForkWorktreeUnavailableError extends Error {
-  override readonly name = 'ForkWorktreeUnavailableError';
+  override readonly name: string = 'ForkWorktreeUnavailableError';
+}
+
+/** Ceiling for worktree git spawns; a hung git must not hang the session. */
+export const FORK_WORKTREE_GIT_TIMEOUT_MS = 60_000;
+/** Grace between SIGTERM and SIGKILL once a git spawn exceeds its ceiling. */
+export const FORK_WORKTREE_GIT_KILL_GRACE_MS = 2_000;
+
+function killWithGrace(child: { kill(signal?: NodeJS.Signals): boolean }): void {
+  try {
+    child.kill('SIGTERM');
+  } catch {
+    // Child may already be gone.
+  }
+  const timer = setTimeout(() => {
+    try {
+      child.kill('SIGKILL');
+    } catch {
+      // Child may already be gone.
+    }
+  }, FORK_WORKTREE_GIT_KILL_GRACE_MS);
+  timer.unref?.();
+}
+
+class ForkWorktreeGitTimeoutError extends ForkWorktreeUnavailableError {
+  override readonly name = 'ForkWorktreeGitTimeoutError';
+  readonly code = 'GIT_TIMEOUT' as const;
+
+  constructor(readonly ms: number) {
+    super(`git timed out after ${ms}ms`);
+  }
 }
 
 /** Git adapter for Fork only; it never shells through a command string. */
@@ -778,6 +808,19 @@ async function gitWithInput(
 ): Promise<string> {
   return new Promise<string>((resolvePromise, reject) => {
     const child = spawn('git', [...args], { cwd, stdio: ['pipe', 'pipe', 'pipe'] });
+    const timeoutMs = FORK_WORKTREE_GIT_TIMEOUT_MS;
+    let settled = false;
+    const settleError = (error: unknown) => {
+      if (settled) return;
+      settled = true;
+      clearTimeout(watchdog);
+      reject(error);
+    };
+    const watchdog = setTimeout(() => {
+      killWithGrace(child);
+      settleError(new ForkWorktreeGitTimeoutError(timeoutMs));
+    }, timeoutMs);
+    watchdog.unref?.();
     let stdout = '';
     let stderr = '';
     child.stdout.on('data', (chunk: Buffer) => {
@@ -786,12 +829,14 @@ async function gitWithInput(
     child.stderr.on('data', (chunk: Buffer) => {
       stderr += chunk.toString();
     });
-    child.on('error', reject);
-    child.on('close', (code) =>
-      code === 0
-        ? resolvePromise(stdout)
-        : reject(new ForkWorktreeUnavailableError(`${failureMessage}: ${stderr}`)),
-    );
+    child.on('error', settleError);
+    child.on('close', (code) => {
+      if (settled) return;
+      settled = true;
+      clearTimeout(watchdog);
+      if (code === 0) resolvePromise(stdout);
+      else reject(new ForkWorktreeUnavailableError(`${failureMessage}: ${stderr}`));
+    });
     child.stdin.end(input);
   });
 }
@@ -811,6 +856,13 @@ async function streamGit(
   consume: (stdout: Readable) => Promise<void>,
 ): Promise<void> {
   const child = spawn('git', [...args], { cwd, stdio: ['ignore', 'pipe', 'pipe'] });
+  const timeoutMs = FORK_WORKTREE_GIT_TIMEOUT_MS;
+  let timedOut = false;
+  const watchdog = setTimeout(() => {
+    timedOut = true;
+    killWithGrace(child);
+  }, timeoutMs);
+  watchdog.unref?.();
   let stderr = '';
   child.stderr.setEncoding('utf8');
   child.stderr.on('data', (chunk: string) => {
@@ -823,7 +875,10 @@ async function streamGit(
       reject(error);
     });
     child.on('close', (code, signal) => {
-      if (code === 0) resolvePromise();
+      clearTimeout(watchdog);
+      if (timedOut) {
+        reject(new ForkWorktreeGitTimeoutError(timeoutMs));
+      } else if (code === 0) resolvePromise();
       else
         reject(
           new ForkWorktreeUnavailableError(`git ${args[0]} failed (${code ?? signal}): ${stderr}`),

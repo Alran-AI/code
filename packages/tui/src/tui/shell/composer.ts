@@ -13,7 +13,7 @@ import {
 import { TUI_TIPS, selectTuiTipAt, type TuiTip } from './tips.js';
 
 /** Visible prompt prefix rendered in front of the composer input. */
-const COMPOSER_PROMPT_PREFIX = '❯ ';
+const COMPOSER_PROMPT_PREFIX = '> ';
 /**
  * Columns the prompt prefix needs before the editor can still show a text
  * cursor. A narrower terminal renders the editor alone, because the prefix
@@ -382,6 +382,12 @@ const COMPOSER_INPUT_INTENT_PRESENTATION: Readonly<
     qualifier: 'instructions',
     action: 'invoke',
     color: 'orbit',
+  },
+  'unknown-command': {
+    title: 'Unknown command',
+    qualifier: 'sends as prompt',
+    action: 'send',
+    color: 'warning',
   },
 };
 

@@ -10,13 +10,25 @@ import { normalizeUltraArgv } from './ultra-command.js';
 import type { AlranProviderCliRequest } from './provider-command.js';
 import type { AlranPluginCliRequest, AlranSkillCliRequest } from '../plugin/contract.js';
 import { tuiErrorDiagnostic } from '../user-facing-failure.js';
-import { configureTuiNetworkProxy } from './network-proxy.js';
+import type { configureTuiNetworkProxy } from './network-proxy.js';
 import { consumeLoginRestartHandoff } from '../tui/login-restart-handoff.js';
 import type { SystemPromptOverrides } from './system-prompt-options.js';
 import type { AlranTelemetryCliAction } from './telemetry-command.js';
 
 const OUTPUT_DRAIN_TIMEOUT_MS = 250;
 const ALRAN_CODE_PROCESS_TITLE = 'alran-code';
+
+function isHelpOrVersionRequest(args: readonly string[]): boolean {
+  const separator = args.indexOf('--');
+  const optionArgs = separator === -1 ? args : args.slice(0, separator);
+  return optionArgs.some(
+    (argument) =>
+      argument === '--help' ||
+      argument === '-h' ||
+      argument === '--version' ||
+      argument === '-V',
+  );
+}
 
 export interface TuiOutputStream {
   readonly destroyed: boolean;
@@ -106,10 +118,15 @@ export async function runTuiCli(dependencies: RunTuiCliDependencies = {}): Promi
 
   let completedCommandExitMode: 'force' | 'natural' | undefined;
   try {
-    (dependencies.configureNetworkProxy ?? configureTuiNetworkProxy)({
-      environment: processRef.env,
-      writeWarning: (message) => processRef.stderr.write(`${message}\n`),
-    });
+    if (!isHelpOrVersionRequest(processRef.argv.slice(2))) {
+      const configureNetworkProxy =
+        dependencies.configureNetworkProxy ??
+        (await import('./network-proxy.js')).configureTuiNetworkProxy;
+      configureNetworkProxy({
+        environment: processRef.env,
+        writeWarning: (message) => processRef.stderr.write(`${message}\n`),
+      });
+    }
     const createProgram = dependencies.createProgram ?? createTuiProgram;
     await createProgram({
       version: ALRAN_CODE_VERSION,
@@ -124,8 +141,10 @@ export async function runTuiCli(dependencies: RunTuiCliDependencies = {}): Promi
         tuiMode,
         contextMode,
         ptc,
+        rateLimit,
         lane,
         systemPromptOverrides,
+        linkName,
       }) => {
         const launchTui = dependencies.launchTui ?? defaultLaunchTui;
         await launchTui({
@@ -139,8 +158,10 @@ export async function runTuiCli(dependencies: RunTuiCliDependencies = {}): Promi
           ...(tuiMode ? { tuiMode } : {}),
           ...(contextMode ? { contextMode } : {}),
           ...(ptc ? { ptc: true } : {}),
+          ...(rateLimit ? { rateLimit } : {}),
           ...(lane ? { lane } : {}),
           ...(systemPromptOverrides ? { systemPromptOverrides } : {}),
+          ...(linkName ? { linkName } : {}),
           ...(resumeDraftAfterLogin ? { resumeDraftAfterLogin: true } : {}),
         });
         completedCommandExitMode = 'force';
