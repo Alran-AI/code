@@ -189,3 +189,24 @@ describe('click on a tool row', () => {
     expect(transcript.toggleRow(7)).toBeUndefined();
   });
 });
+
+describe('a place in the conversation', () => {
+  it('is found again after a change of width', () => {
+    const transcript = new TranscriptView(() =>
+      Array.from({ length: 12 }, (_, index) =>
+        createTranscriptCell({
+          id: `answer-${index}`,
+          kind: 'assistant',
+          status: 'succeeded',
+          content: `entry ${index} ${'many words that wrap differently '.repeat(4)}`,
+          createdAtMs: index,
+        }),
+      ),
+    );
+    const wide = transcript.render(100).map((line) => stripVTControlCharacters(line));
+    const anchor = transcript.anchorAt(wide.findIndex((line) => line.includes('entry 7')))!;
+
+    const narrow = transcript.render(40).map((line) => stripVTControlCharacters(line));
+    expect(narrow[transcript.rowOf(anchor)!]).toContain('entry 7');
+  });
+});

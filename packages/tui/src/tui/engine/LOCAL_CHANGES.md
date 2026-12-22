@@ -257,3 +257,12 @@ Remove `L024` when the selected Pi baseline natively matches legacy-terminal `Ct
 - Tradeoff: clicking a picker row chooses it at once, like Enter.
 - Evidence: `packages/tui/test/unit/tui-mouse-click.test.ts`.
 - Removal condition: upstream offers click handling for editor and lists.
+
+## L054: A scrolled-up reader keeps their place when the width changes
+
+- Product contract: resizing while reading leaves the same entry at the top.
+- Cause: `ScrollView` keeps a row number; re-wrapping changes which text has that number.
+- Minimal difference: `ScrollView.anchorTo(row)` sets the position before the new height is known; `updateLayout` clamps it.
+- Evidence: `packages/tui/test/unit/tui-mouse-click.test.ts` and `tui-scrollbar-interaction.test.ts`.
+- Removal condition: upstream anchors scroll positions to content.
+

@@ -72,6 +72,13 @@ const PTC_PROBLEM_CHILD_LIMIT = 3;
 /** Leave room for the program description before giving up on keeping the row metadata. */
 const MIN_PTC_DESCRIPTION_WIDTH = 8;
 
+/** A place in the conversation that survives a change of width. */
+export interface TranscriptAnchor {
+  readonly key: string;
+  readonly offset: number;
+  readonly rows: number;
+}
+
 export class TranscriptView implements Component {
   private readonly unitCache = new Map<
     string,
@@ -208,6 +215,27 @@ export class TranscriptView implements Component {
     this.scrollableWindow.reset();
   }
 
+  /** Where each unit of the latest render starts, to find a place again after re-wrapping. */
+  private unitSpans: Array<{ key: string; row: number; rows: number }> = [];
+
+  /** The unit drawn on `row`, and how far into it that row is. */
+  anchorAt(row: number): TranscriptAnchor | undefined {
+    for (let index = this.unitSpans.length - 1; index >= 0; index -= 1) {
+      const span = this.unitSpans[index]!;
+      if (span.row <= row) return { key: span.key, offset: row - span.row, rows: span.rows };
+    }
+    return undefined;
+  }
+
+  /** The row of the latest render that shows what `anchor` pointed at. */
+  rowOf(anchor: TranscriptAnchor): number | undefined {
+    const span = this.unitSpans.find((candidate) => candidate.key === anchor.key);
+    if (!span) return undefined;
+    // Re-wrapping changes a unit's height; keep the same share of it above the reader.
+    const offset = Math.round((anchor.offset / Math.max(1, anchor.rows)) * span.rows);
+    return span.row + Math.min(offset, Math.max(0, span.rows - 1));
+  }
+
   /** Tool rows the reader opened or closed with a click, by unit key. */
   private readonly clickedUnits = new Map<string, 'open' | 'closed'>();
   /** Every unit with tool calls in the latest render, by its first row. */
@@ -309,6 +337,7 @@ export class TranscriptView implements Component {
     let blockStart = lines.length;
     const unitRowStarts: number[] = [];
     this.toolRows = new Map();
+    this.unitSpans = [];
     units.forEach((unit, index) => {
       const next = units[index + 1];
       const key = renderUnitKey(unit);
@@ -318,6 +347,7 @@ export class TranscriptView implements Component {
       const rowsStart = lines.length;
       unitRowStarts.push(rowsStart);
       lines.push(...rendered);
+      this.unitSpans.push({ key, row: rowsStart, rows: rendered.length });
       if (rendered.length > 0 && renderUnitCells(unit).some((cell) => cell.kind === 'tool')) {
         this.toolRows.set(rowsStart, { unit, next, width: normalizedWidth, rows: rendered.length });
       }
