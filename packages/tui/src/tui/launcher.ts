@@ -21,6 +21,7 @@ import {
   writeTuiKeybindingOverrides,
 } from '../host/tui-keybindings.js';
 import { createTuiApp, type CreateTuiAppOptions, type TuiApp } from './app.js';
+import { TUI_TYPEAHEAD_QUIET_MS } from './features/interaction/typeahead-guard.js';
 import type { CreatedTuiRuntime, CreateTuiRuntimeDependencies } from '../runtime/lifecycle.js';
 import { parseHeadlessModelOverride } from '../headless/model-selection.js';
 import type { TuiRuntime, TuiWorkspaceRoot } from '../runtime/port.js';
@@ -463,6 +464,7 @@ export async function launchTui(
         homeDir: homeDirectory,
         terminal,
         tuiMode,
+        promptQuietMs: TUI_TYPEAHEAD_QUIET_MS,
         clearScrollbackOnStart: Boolean(options.sessionId?.trim() || options.continueLatestSession),
         persistTuiMode: (mode) => (dependencies.writeTuiMode ?? writeTuiModeSetting)(dataDir, mode),
         ...(theme ? { theme } : {}),

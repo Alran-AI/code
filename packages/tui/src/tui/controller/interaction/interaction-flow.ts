@@ -29,6 +29,10 @@ import type { TuiStateStore } from '../../state/store.js';
 import type { TranscriptCellUpdate } from '../../transcript/model.js';
 import type { TranscriptStore } from '../../transcript/store.js';
 import {
+  guardTypeahead,
+  type TuiTypeaheadGuardOptions,
+} from '../../features/interaction/typeahead-guard.js';
+import {
   TuiPermissionPicker,
   TuiQuestionnairePicker,
 } from '../../features/interaction/decision-picker.js';
@@ -84,6 +88,8 @@ export interface TuiInteractionFlowOptions {
   readonly permissionOwnerTurnId?: (ownerSessionId: string) => string | undefined;
   readonly stopTurn: () => void;
   readonly keybindings?: TuiKeybindingRegistry;
+  /** Keeps keys typed as a prompt appears from answering it. Off when absent. */
+  readonly typeaheadGuard?: TuiTypeaheadGuardOptions;
 }
 
 export class TuiInteractionFlow {
@@ -660,6 +666,13 @@ export class TuiInteractionFlow {
     if (panel) this.options.surface.close(panel);
   }
 
+  /** Shows a prompt that blocks the turn until it is answered. */
+  private present(panel: Component & { handleInput(data: string): void }): void {
+    if (this.options.typeaheadGuard) guardTypeahead(panel, this.options.typeaheadGuard);
+    this.panel = panel;
+    this.options.surface.show(panel);
+  }
+
   private showPermissionPicker(): void {
     if (this.isStopped()) return;
     const request = this.permission();
@@ -685,8 +698,7 @@ export class TuiInteractionFlow {
       },
       this.options.stopTurn,
     );
-    this.panel = picker;
-    this.options.surface.show(picker);
+    this.present(picker);
   }
 
   private showQuestionnairePicker(): void {
@@ -768,8 +780,7 @@ export class TuiInteractionFlow {
       },
     );
     if (this.questionnaireDismissals.has(state.request.id)) picker.beginDismiss();
-    this.panel = picker;
-    this.options.surface.show(picker);
+    this.present(picker);
   }
 
   private showPlanEntry(state: ActiveTuiQuestionnaire): void {
@@ -803,8 +814,7 @@ export class TuiInteractionFlow {
       this.options.onChanged,
       availableActions,
     );
-    this.panel = panel;
-    this.options.surface.show(panel);
+    this.present(panel);
   }
 
   private async submitPlanEntry(
@@ -849,8 +859,7 @@ export class TuiInteractionFlow {
           formatTuiKeybinding('interaction.view-plan', this.options.keybindings),
       },
     );
-    this.panel = panel;
-    this.options.surface.show(panel);
+    this.present(panel);
   }
 
   private async submitPlanReview(
