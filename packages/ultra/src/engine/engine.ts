@@ -49,6 +49,8 @@ export interface PolicyView {
   readonly budget: BudgetView;
   /** Keys that are running right now. */
   readonly running: ReadonlySet<string>;
+  /** The user has stopped the run: only what is finished can still be handed over. */
+  readonly stopping: boolean;
 }
 
 export interface Decision {
@@ -121,7 +123,10 @@ export class Engine<S> {
    */
   async run(signal: AbortSignal = new AbortController().signal): Promise<EngineEnd> {
     if (this.engine.seq === 0) throw new Error('the run has no log; create it first');
-    if (this.engine.finished) return this.engine.finished;
+    if (this.engine.finished) {
+      if (this.options.inbox.list().length === 0) return this.engine.finished;
+      this.append({ type: 'run.reopened', reason: 'somebody wrote to it' });
+    }
     this.append({ type: 'supervisor.started', pid: this.options.pid ?? 0 });
     this.recover();
 
@@ -130,7 +135,8 @@ export class Engine<S> {
       this.readInbox();
       this.writeArrived();
 
-      if (this.engine.control === 'stopping') return this.stop();
+      const stopping = this.engine.control === 'stopping';
+      if (stopping) await this.cancelAll();
 
       const now = this.options.clock.now();
       const governor = this.governor();
@@ -138,6 +144,7 @@ export class Engine<S> {
         now,
         budget: budgetView(this.engine, governor, now),
         running: new Set(this.inFlight.keys()),
+        stopping,
       });
       for (const key of decision.cancel ?? []) this.inFlight.get(key)?.abort.abort();
 
@@ -151,13 +158,20 @@ export class Engine<S> {
         const known = this.engine.effects.get(action.key);
         return !known || known.status === 'idle';
       });
-      const { start, blocked } = admit(this.engine, wanted, governor, now);
+      // Whoever stops a run still gets what is finished, but nothing new begins.
+      const { start, blocked } = stopping
+        ? { start: wanted.filter(({ model, slot }) => !model && (slot ?? 'light') === 'light').map((action) => ({ action, model: undefined })), blocked: [] }
+        : admit(this.engine, wanted, governor, now);
       for (const { action, model } of start) {
         const run = (this.engine.effects.get(action.key)?.run ?? 0) + 1;
         this.append({ type: 'effect.intent', action, run, ...(model ? { model } : {}) });
         this.launch(action.key, false);
       }
-      if (start.length > 0) continue;
+      if (start.length > 0) {
+        if (stopping) await this.settleAll();
+        continue;
+      }
+      if (stopping) return this.finish('stopped', 'stopped by the user');
 
       const wakes = dedupe([
         ...(decision.wakes ?? []),
@@ -298,15 +312,13 @@ export class Engine<S> {
   }
 
   private async cancelAll(): Promise<void> {
-    const pending = [...this.inFlight.values()];
-    for (const { abort } of pending) abort.abort();
-    await Promise.all(pending.map(({ done }) => done));
-    this.writeArrived();
+    for (const { abort } of this.inFlight.values()) abort.abort();
+    await this.settleAll();
   }
 
-  private async stop(): Promise<EngineEnd> {
-    await this.cancelAll();
-    return this.finish('stopped', 'stopped by the user');
+  private async settleAll(): Promise<void> {
+    await Promise.all([...this.inFlight.values()].map(({ done }) => done));
+    this.writeArrived();
   }
 
   private finish(status: EndStatus, reason: string): EngineEnd {

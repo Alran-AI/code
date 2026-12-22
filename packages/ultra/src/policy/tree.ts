@@ -164,6 +164,16 @@ export function reopen(tree: Tree, text: string, again: boolean): Tree {
   return again ? wonder(open, { area: ROOT, story: text, must: true }) : tell(open, ROOT, { text, urgent: true, must: true });
 }
 
+/** Something the user said, or that they want to go on. */
+export function hear(tree: Tree, text: string, must: boolean): Tree {
+  return setArea(tell(tree, ROOT, { text, urgent: true, ...(must ? { must } : {}) }), ROOT, (root) => ({ ...root, idle: 0 }));
+}
+
+/** Whether somebody still thinks about the plan. */
+export function planning(tree: Tree): boolean {
+  return tree.riddles.length > 0 || tree.areas.some(({ state, task }) => state.at === 'asking' || (state.at === 'new' && (!task || canStart(tree, task))));
+}
+
 const wonder = (tree: Tree, riddle: Omit<Riddle, 'tries'>): Tree => ({ ...tree, riddles: [...tree.riddles, { ...riddle, tries: 0 }] });
 
 const keyOf = ({ task, generation }: LeafNode): string => `${task.id}${generation === 1 ? '' : `~${String(generation)}`}`;

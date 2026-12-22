@@ -19,7 +19,7 @@ export interface Part {
   readonly end?: string;
 }
 
-export type Play = Partial<Record<'contract' | 'gaps' | 'judge' | 'mistrust' | 'plan' | 'outsider' | 'work' | 'diff' | 'behaviour' | 'request' | 'refute' | 'dispute', readonly Part[]>>;
+export type Play = Partial<Record<'contract' | 'gaps' | 'judge' | 'mistrust' | 'plan' | 'clerk' | 'narrator' | 'outsider' | 'work' | 'diff' | 'behaviour' | 'request' | 'refute' | 'dispute', readonly Part[]>>;
 
 const VISIBLE = `import assert from 'node:assert/strict';
 import { test } from 'node:test';

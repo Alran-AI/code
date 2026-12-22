@@ -5,57 +5,20 @@
  * examination of the finished product against the contract and the request.
  */
 
-import type { Action, Decision, EndStatus, Policy, PolicyEvent, PolicyView } from '../engine/index.js';
-import { answer, contractActions, NEW_CONTRACT, reduceContract, type Contract, type ContractCriterion, type ContractState } from './contract.js';
-import { examActions, NEW_EXAM, notPassed, reduceExam, type Exam, type Subject } from './exam.js';
-import { correctJudge, judgeActions, judgeName, NEW_JUDGE, reduceJudge, type JudgeCheck, type JudgeState } from './judge.js';
-import type { Failure } from './ladder.js';
-import { authorsOf, type Estimates } from './leaf.js';
-import { amended, type Amendment } from './rethink.js';
-import { disputed, growTree, leavesOf, reduceTree, refreshed, reopen, resumed, rootOf, startTree, treeActions, type Ground, type Tree } from './tree.js';
-import type { CheckReport, ProofCommand } from './types.js';
-
-export interface RunInput {
-  /** What the user typed. */
-  readonly goal: string;
-  /** Commit everything starts from. */
-  readonly base: string;
-  /** The project's own checks. Those that are green at `base` have to stay green. */
-  readonly gates: readonly ProofCommand[];
-  /** Wait for answers to questions. Otherwise the defaults are taken and written down. */
-  readonly ask: boolean;
-  readonly estimates: Estimates;
-}
-
-export interface DeliverInput {
-  readonly commit: string;
-  readonly branch: string;
-}
-
-export interface RunState {
-  readonly runId: string;
-  readonly input: RunInput;
-  readonly contract: ContractState;
-  /** The project's checks as they were before anything was built. */
-  readonly before?: { readonly green: readonly ProofCommand[]; readonly red: readonly string[] };
-  readonly judge: JudgeState;
-  /** The last checks that were ready. They apply while the judge corrects one. */
-  readonly bench?: { readonly judge: string; readonly checks: readonly JudgeCheck[]; readonly heard: number };
-  /** Corrections of the contract that the judge has been told. */
-  readonly heard: number;
-  /** Planning, building and merging, from the moment the judge is ready. */
-  readonly tree?: Tree;
-  /** Examination of the finished product. */
-  readonly acceptance?: Exam;
-  /** Why earlier acceptances failed. */
-  readonly rejected: readonly Failure[];
-  /** Building is over. Only delivery is left. */
-  readonly verdict?: { readonly status: EndStatus; readonly reason: string };
-  readonly delivered?: { readonly commit: string; readonly branch: string; readonly error?: string };
-}
+import type { Action, Decision, EndStatus, InboxMessage, Policy, PolicyEvent, PolicyView, SettledOutcome } from '../engine/index.js';
+import { askPrompt, digest, NARRATOR } from './ask.js';
+import { answer, contractActions, NEW_CONTRACT, reduceContract, rewrite } from './contract.js';
+import { examActions, NEW_EXAM, notPassed, reduceExam, type LookInput, type Subject } from './exam.js';
+import { correctJudge, judgeActions, judgeName, NEW_JUDGE, reduceJudge } from './judge.js';
+import { authorsOf } from './leaf.js';
+import { agreed, candidate, judged, required, type DeliverInput, type RunInput, type RunState } from './state.js';
+import { CLERK, parseChange, requestWith, steerPrompt } from './steer.js';
+import { disputed, growTree, hear, leavesOf, planning, reduceTree, refreshed, reopen, resumed, rootOf, startTree, treeActions, type Ground } from './tree.js';
+import type { CheckReport } from './types.js';
 
 /** The product is examined this often before the run ends as `partial`. */
 const ACCEPTANCES = 3;
+const STEER_TRIES = 3;
 
 export const runPolicy: Policy<RunState | undefined> = {
   initial: undefined,
@@ -66,8 +29,14 @@ export const runPolicy: Policy<RunState | undefined> = {
         input: event.input as RunInput,
         contract: NEW_CONTRACT,
         judge: NEW_JUDGE,
+        words: [],
+        steers: [],
+        changes: [],
+        asks: [],
+        wrong: [],
         heard: 0,
         rejected: [],
+        voided: 0,
       };
     }
     return state && advance(absorb(state, event));
@@ -75,26 +44,21 @@ export const runPolicy: Policy<RunState | undefined> = {
   decide: (state, view) => decide(state!, view),
 };
 
-/** The contract everybody works with, once nothing in it is open any more. */
-export function agreed({ contract, tree }: RunState): Contract | undefined {
-  return contract.at === 'ready' && contract.contract.questions.length === 0 ? amended(contract.contract, tree?.amendments ?? []) : undefined;
-}
-
-/** What has to be true for `succeeded`. */
-const required = (contract: Contract): readonly ContractCriterion[] => contract.criteria.filter(({ priority }) => priority !== 'could');
-
-/** The judge does not write checks for extras, so that nobody fails on them. */
-const judged = (contract: Contract): Contract => ({ ...contract, criteria: required(contract) });
-
 function absorb(state: RunState, event: PolicyEvent): RunState {
-  if (event.type === 'message') return state.input.ask && event.message.kind === 'answer' ? answered(state, event.message.body) : state;
+  if (event.type === 'message') return told(state, event.message);
   if (event.type !== 'settled' || event.outcome.status === 'cancelled') return state;
   const { action, outcome, model } = event;
   const [area] = action.key.split('/');
   const contract = agreed(state);
   switch (area) {
     case 'contract':
-      return { ...state, contract: reduceContract(state.contract, state.input.goal, action.key, outcome, model) };
+      return { ...state, contract: reduceContract(state.contract, requestWith(state.input.goal, state.words), action.key, outcome, model) };
+    case 'steer':
+      return steered(state, action.key, outcome);
+    case 'ask': {
+      const said = outcome.status === 'ok' ? String(outcome.value).trim() : `No model could answer that: ${outcome.error}`;
+      return { ...state, asks: state.asks.map((entry, index) => (action.key === askKey(index) ? { ...entry, answer: said } : entry)) };
+    }
     case 'before': {
       const results = outcome.status === 'ok' ? (outcome.value as CheckReport).results : [];
       const red = notPassed(state.input.gates, results).map(({ id }) => id);
@@ -109,24 +73,107 @@ function absorb(state: RunState, event: PolicyEvent): RunState {
     }
     case 'deliver': {
       const { commit, branch } = action.input as DeliverInput;
-      return { ...state, delivered: { commit, branch, ...(outcome.status === 'failed' ? { error: outcome.error } : {}) } };
+      const n = (state.delivered?.n ?? 0) + 1;
+      // The name may have been taken by somebody else.
+      return { ...state, delivered: outcome.status === 'failed' ? { n, commit, branch, error: outcome.error } : { n, commit, ...(outcome.value as { branch: string }) } };
     }
     default: {
       const ground = groundOf(state);
-      return state.tree && ground ? { ...state, tree: reduceTree(state.tree, event, ground) } : state;
+      if (!state.tree || !ground) return state;
+      const tree = reduceTree(state.tree, event, ground);
+      const found = tree.amendments.slice(state.tree.amendments.length).filter(({ contract: about }) => about).map(({ said, truth, evidence }) => ({
+        id: 'contract',
+        reason: `the contract said "${said}". That is not true. Now it says "${truth}", shown by ${evidence.join(' ; ')}. Correct every check that relies on the old statement.`,
+      }));
+      return { ...state, tree, ...(found.length > 0 ? { wrong: [...state.wrong, ...found] } : {}) };
     }
   }
 }
+
+/* -------------------------------------------------------------- the user -- */
+
+const askKey = (index: number): string => `ask/${String(index + 1)}`;
+const steerKey = ({ words, steers }: RunState): string => `steer/${String(words.length - steers.length + 1)}-${String((steers[0]?.tries ?? 0) + 1)}`;
+
+function told(state: RunState, { kind, body }: InboxMessage): RunState {
+  switch (kind) {
+    case 'answer':
+      return answered(state, body);
+    case 'ask': {
+      const { question, story } = (body ?? {}) as Record<string, unknown>;
+      return typeof question === 'string' ? { ...state, asks: [...state.asks, { question, story: typeof story === 'string' ? story : '' }] } : state;
+    }
+    case 'steer': {
+      if (typeof body !== 'string' || body.trim() === '') return state;
+      const text = body.trim();
+      const next = { ...revived(state, true), words: [...state.words, text] };
+      // As long as nobody works with the contract, it is simply written again.
+      return agreed(state) ? { ...next, steers: [...state.steers, { text, tries: 0 }] } : { ...next, contract: rewrite(state.contract) };
+    }
+    case 'stop':
+      return { ...state, halted: true };
+    case 'resume':
+      return state.verdict?.status === 'succeeded' ? state : { ...revived(state, false), go: true };
+    default:
+      return state;
+  }
+}
+
+/** A run that had ended goes on, and one that was about to end has to look again. */
+function revived(state: RunState, examineAgain: boolean): RunState {
+  const { verdict, halted: _, acceptance, ...rest } = state;
+  const { delivered, rejected, contract, tree } = state;
+  const found = rejected.at(-1)?.text;
+  const stuck = tree && rootOf(tree).state.at === 'stuck' ? verdict?.reason : undefined;
+  const open = verdict && verdict.status !== 'succeeded' ? (stuck ?? found) : undefined;
+  return {
+    ...rest,
+    // Not tried again by itself: the reason was not on our side.
+    ...(delivered?.error ? { delivered: { ...delivered, commit: '' } } : {}),
+    ...(contract.at === 'failed' ? { contract: rewrite(contract) } : {}),
+    ...(acceptance && !verdict && !examineAgain ? { acceptance } : {}),
+    ...(verdict ? { rejected: [], voided: state.voided + rejected.length + 1 } : acceptance && examineAgain ? { voided: state.voided + 1 } : {}),
+    ...(tree && open ? { tree: hear(tree, `The run had ended, and the user wants it to go on. It had ended because of this:\n${open}`, true) } : {}),
+  };
+}
+
+function steered(state: RunState, key: string, outcome: SettledOutcome): RunState {
+  const [steer, ...steers] = state.steers;
+  const contract = agreed(state);
+  if (!steer || !contract || state.contract.at !== 'ready' || key !== steerKey(state)) return state;
+  const change = outcome.status === 'ok' ? parseChange(String(outcome.value), contract) : undefined;
+  if (!change && steer.tries + 1 < STEER_TRIES) return { ...state, steers: [{ ...steer, tries: steer.tries + 1 }, ...steers] };
+  // Whatever a model makes of it, everybody gets the words themselves.
+  const next = change?.contract ?? contract;
+  const different = change?.different ?? [];
+  const decided = { ...next, goal: requestWith(state.input.goal, state.words), decisions: [...next.decisions, `The user said later: ${steer.text}`] };
+  const news = `The user says: "${steer.text}"${different.length > 0 ? `\n\nThis changes what has to be true:\n${different.join('\n')}\n\nChange the plan accordingly, merged work included.` : '\n\nThis changes nothing about what has to be true. Change the plan if it changes the way there.'}`;
+  const landed: RunState = {
+    ...state,
+    steers,
+    contract: { ...state.contract, contract: decided },
+    changes: [...state.changes, ...(different.length > 0 ? different : [`noted: ${steer.text}`])],
+    wrong: different.length === 0 ? state.wrong : [...state.wrong, {
+      id: 'contract',
+      reason: `the user has changed what has to be true: ${different.join('; ')}. Write checks for what is new, correct those of changed criteria, and leave out those of criteria that are gone.`,
+    }],
+  };
+  const ground = groundOf(landed);
+  return landed.tree && ground ? { ...landed, tree: refreshed(hear(landed.tree, news, different.length > 0), ground) } : landed;
+}
+
+/* ----------------------------------------------------------------- steps -- */
 
 function groundOf(state: RunState): Ground | undefined {
   const contract = agreed(state);
   if (!contract || !state.bench) return undefined;
   const { judge, checks, heard } = state.bench;
-  return { contract, must: required(contract), judge, checks, ...(corrections(state).length > heard ? { shaky: true } : {}) };
+  const wanted = checks.filter(({ criterion }) => contract.criteria.some(({ id }) => id === criterion));
+  const shaky = state.wrong.length > heard || state.steers.length > 0 || onlyPlans(state);
+  return { contract, must: required(contract), judge, checks: wanted, ...(shaky ? { shaky } : {}) };
 }
 
-/** What the contract said and what turned out to be different. */
-const corrections = ({ tree }: RunState): readonly Amendment[] => (tree?.amendments ?? []).filter(({ contract }) => contract);
+const onlyPlans = ({ input, go }: RunState): boolean => input.planOnly === true && go !== true;
 
 /** Steps that need no action of their own. */
 function advance(state: RunState): RunState {
@@ -147,13 +194,8 @@ function advance(state: RunState): RunState {
   const ground = groundOf(state);
   if (!ground) return state;
   if (!state.tree) return advance({ ...state, tree: startTree(input.base, before.green) });
-  const wrong = corrections(state);
-  if (wrong.length > state.heard && judge.at === 'ready') {
-    const problems = wrong.slice(state.heard).map(({ said, truth, evidence }) => ({
-      id: 'contract',
-      reason: `the contract said "${said}". That is not true. Now it says "${truth}", shown by ${evidence.join(' ; ')}. Correct every check that relies on the old statement.`,
-    }));
-    return advance({ ...state, heard: wrong.length, judge: correctJudge(judge, problems), tree: refreshed(state.tree, ground) });
+  if (state.wrong.length > state.heard && judge.at === 'ready') {
+    return advance({ ...state, heard: state.wrong.length, judge: correctJudge(judge, state.wrong.slice(state.heard)), tree: refreshed(state.tree, ground) });
   }
   const tree = growTree(state.tree, ground);
   const dispute = disputed(tree);
@@ -166,6 +208,9 @@ function advance(state: RunState): RunState {
     return advance({ ...state, tree: resumed(tree, dispute.id, ground) });
   }
   const root = rootOf(tree);
+  // The user has said something, or the checks for it are not written yet.
+  const settled = state.steers.length === 0 && state.wrong.length === state.bench!.heard && judge.at === 'ready';
+  if (onlyPlans(state) && settled && !planning(tree)) return { ...state, tree, verdict: { status: 'stopped', reason: 'the plan is ready and nothing has been built yet' } };
   if (root.state.at === 'stuck') {
     const found = state.rejected.at(-1);
     const reason = found ? `the acceptance still finds: ${found.text}\n\nNobody could mend it: ${root.state.reason}` : root.state.reason;
@@ -173,7 +218,7 @@ function advance(state: RunState): RunState {
   }
   if (root.state.at !== 'done') return tree === state.tree ? state : { ...state, tree };
 
-  if (!acceptance) return { ...state, tree, acceptance: NEW_EXAM };
+  if (!acceptance) return { ...state, tree, ...(settled ? { acceptance: NEW_EXAM } : {}) };
   const result = acceptance.stage;
   if (result.at === 'passed') {
     return { ...state, verdict: { status: 'succeeded', reason: `all ${String(required(contract).length)} criteria hold` } };
@@ -190,25 +235,21 @@ function advance(state: RunState): RunState {
 
 function answered(state: RunState, body: unknown): RunState {
   if (state.contract.at !== 'ready' || state.contract.contract.questions.length === 0) return state;
+  const { n } = state.contract;
   const given = typeof body === 'object' && body !== null ? (body as Record<string, unknown>) : {};
   const texts = Object.fromEntries(Object.entries(given).filter((entry): entry is [string, string] => typeof entry[1] === 'string'));
   const { contract, changed } = answer(state.contract.contract, texts);
   // The criteria were written for the defaults. Another answer needs other criteria.
-  return { ...state, contract: changed ? { at: 'write', tries: 0, answers: contract.decisions } : { at: 'ready', contract } };
-}
-
-/** The last commit where everything that was put together was proven together. */
-export function candidate({ tree, input }: RunState): string | undefined {
-  return tree && tree.green !== input.base ? tree.green : undefined;
+  return { ...state, contract: changed ? rewrite(state.contract, contract.decisions) : { at: 'ready', n, contract } };
 }
 
 function product(state: RunState): Subject | undefined {
-  const { tree, input, rejected } = state;
+  const { tree, input, rejected, voided } = state;
   const ground = groundOf(state);
   if (!tree || !ground) return undefined;
   const { contract, must, checks, judge } = ground;
   return {
-    id: `accept/${String(rejected.length + 1)}`,
+    id: `accept/${String(rejected.length + voided + 1)}`,
     brief: {
       goal: contract.goal,
       criteria: must.map(({ id, text }) => ({ id, text })),
@@ -240,7 +281,7 @@ function wanted(state: RunState): readonly Action[] {
     input: { commit: input.base, commands: input.gates },
   }];
   const settled = agreed(state);
-  if (!settled) return [...looking, ...contractActions(contract, input.goal, input.base, estimates.look)];
+  if (!settled) return [...looking, ...contractActions(contract, requestWith(input.goal, state.words), input.base, estimates.look)];
   const ground = groundOf(state);
   // While a check is being corrected, everybody else goes on.
   const building = state.tree && ground && !acceptance ? treeActions(state.tree, ground, estimates) : [];
@@ -250,54 +291,58 @@ function wanted(state: RunState): readonly Action[] {
   return [...looking, ...building];
 }
 
+/** What the user waits for. It never holds up the work, and the work never holds it up. */
+function talking(state: RunState): readonly Action[] {
+  const { input, tree, steers } = state;
+  const commit = tree?.green ?? input.base;
+  const look = (key: string, role: string, text: LookInput, urgent: boolean): Action => ({
+    key,
+    kind: 'look',
+    slot: 'agent',
+    priority: 4,
+    input: text,
+    ...(urgent ? { urgent } : {}),
+    model: { role, purpose: 'prove', estimate: input.estimates.look },
+  });
+  const contract = agreed(state);
+  return [
+    ...state.asks.flatMap((ask, index) => (ask.answer === undefined ? [look(askKey(index), 'narrator', { commit, system: NARRATOR, prompt: askPrompt(digest(state), ask) }, true)] : [])),
+    ...(contract && steers[0] ? [look(steerKey(state), 'planner', { commit, system: CLERK, prompt: steerPrompt(contract, steers[0].text) }, false)] : []),
+  ];
+}
+
 function decide(state: RunState, view: PolicyView): Decision {
-  if (state.verdict) return end(state, state.verdict);
-  if (state.contract.at === 'ready' && !agreed(state)) {
-    return { actions: state.before ? [] : wanted(state), wakes: [{ kind: 'answer', why: 'the questions about the goal are answered' }] };
+  const halted = view.stopping || state.halted;
+  // A question that the budget cannot pay for is not worth a run that never ends.
+  const talk = view.stopping ? [] : talking(state).filter(({ key, model }) => view.running.has(key) || view.budget.fits(model!.estimate, 'prove'));
+  if (halted || state.verdict) {
+    const answers = talk.filter(({ urgent }) => urgent);
+    if (answers.length > 0) return { actions: answers };
+    return end(state, halted ? { status: 'stopped', reason: 'stopped by the user' } : state.verdict!);
   }
-  const actions = wanted(state);
-  const starved = actions.length > 0 && view.running.size === 0 &&
-    actions.every(({ model }) => model && !view.budget.fits(model.estimate, model.purpose));
+  if (state.contract.at === 'ready' && !agreed(state)) {
+    return { actions: [...talk, ...(state.before ? [] : wanted(state))], wakes: [{ kind: 'answer', why: 'the questions about the goal are answered' }] };
+  }
+  const work = wanted(state);
+  const actions = [...talk, ...work];
+  const starved = work.length > 0 && talk.length === 0 && view.running.size === 0 &&
+    work.every(({ model }) => model && !view.budget.fits(model.estimate, model.purpose));
   if (starved) {
     return end(state, { status: candidate(state) ? 'partial' : 'blocked', reason: 'the limits of this run are reached' });
   }
   const keys = new Set(actions.map(({ key }) => key));
   // Work on a task that the planner has taken back.
-  const cancel = [...view.running].filter((key) => /^(?:build|plan|merge|rethink)\//u.test(key) && !keys.has(key));
+  const cancel = [...view.running].filter((key) => /^(?:contract|build|plan|merge|rethink|accept)\//u.test(key) && !keys.has(key));
   return { actions, cancel };
 }
 
 /** What was proven is handed over, however the run ends. */
 function end(state: RunState, { status, reason }: { status: EndStatus; reason: string }): Decision {
   const commit = candidate(state);
-  if (commit && !state.delivered) {
+  if (commit && state.delivered?.commit !== commit) {
     const input: DeliverInput = { commit, branch: `ultra/${state.runId}` };
-    return { actions: [{ key: 'deliver/branch', kind: 'deliver', slot: 'light', input }] };
+    return { actions: [{ key: `deliver/${String((state.delivered?.n ?? 0) + 1)}`, kind: 'deliver', slot: 'light', input }] };
   }
   if (state.delivered?.error) return { actions: [], finish: { status: 'blocked', reason: `the result could not be handed over: ${state.delivered.error}` } };
   return { actions: [], finish: { status, reason } };
-}
-
-export interface Standing {
-  readonly criterion: ContractCriterion;
-  /** `checked`: by a machine, `reviewed`: only by a reader, `yours`: the user has to look. */
-  readonly state: 'checked' | 'reviewed' | 'yours' | 'open';
-  readonly evidence: readonly string[];
-}
-
-/** Criterion by criterion: what is known, and from whom. */
-export function standing(state: RunState): readonly Standing[] {
-  const contract = agreed(state);
-  if (!contract) return [];
-  const seen = state.tree ? leavesOf(state.tree).flatMap(({ evidence }) => evidence) : [];
-  const accepted = state.acceptance?.stage.at === 'passed';
-  return contract.criteria.map((criterion): Standing => {
-    const evidence = [...(state.acceptance?.evidence ?? []), ...seen]
-      .filter((entry) => entry.criterion === criterion.id)
-      .map((entry) => entry.evidence);
-    const checks = state.judge.checks.filter((proof) => proof.criterion === criterion.id);
-    if (criterion.proof === 'human') return { criterion, state: 'yours', evidence };
-    if (!accepted || criterion.priority === 'could') return { criterion, state: 'open', evidence };
-    return { criterion, state: checks.length > 0 ? 'checked' : 'reviewed', evidence: [...checks.map(({ command }) => command), ...evidence] };
-  });
 }

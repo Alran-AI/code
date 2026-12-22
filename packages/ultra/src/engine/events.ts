@@ -47,6 +47,8 @@ export interface Action {
   readonly slot?: Slot;
   /** Higher starts first; equal priorities keep the policy's order. */
   readonly priority?: number;
+  /** Somebody waits for it at a screen: it also starts while the run is paused. */
+  readonly urgent?: boolean;
   /** Present when the action calls a model. */
   readonly model?: ModelNeed;
 }
@@ -118,7 +120,11 @@ export type Control = 'running' | 'paused' | 'stopping';
 export interface InboxMessage {
   /** Unique; a message that is delivered twice counts once. */
   readonly id: string;
-  readonly kind: 'pause' | 'resume' | 'stop' | 'limits' | 'steer' | 'amend' | 'answer';
+  /**
+   * `steer`: something the user adds or changes. `ask`: a question about the run.
+   * `answer`: answers to questions of the run.
+   */
+  readonly kind: 'pause' | 'resume' | 'stop' | 'limits' | 'steer' | 'ask' | 'answer';
   readonly body?: unknown;
 }
 

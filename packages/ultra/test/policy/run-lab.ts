@@ -54,7 +54,7 @@ const PROJECT = {
   'test/old.test.mjs': "import { test } from 'node:test';\ntest('old', () => {});\n",
 };
 
-export async function play(change: Play, input: Partial<RunInput> = {}, messages: readonly InboxMessage[] = [], usd = 50, files: Record<string, string> = PROJECT) {
+export async function play(change: Play, input: Partial<RunInput> = {}, messages: readonly (InboxMessage & { readonly during?: string })[] = [], usd = 50, files: Record<string, string> = PROJECT, after: readonly (InboxMessage | ((project: string) => void))[] = []) {
   const project = repository(files);
   const state = tempDir();
   const notes = path.join(state, 'notes');
@@ -76,7 +76,7 @@ export async function play(change: Play, input: Partial<RunInput> = {}, messages
     ...input,
   };
   append({ type: 'run.created', runId: 'r1', limits: { usd, tokens: null, requests: null, deadline: null }, input: start }, 1);
-  // Messages arrive once the run rests, as from somebody who has read the question.
+  // Messages arrive once the run rests, as from somebody who has read the question, or when a step begins.
   const waiting = [...messages];
   const inbox: InboxMessage[] = [];
   const options = {
@@ -90,18 +90,32 @@ export async function play(change: Play, input: Partial<RunInput> = {}, messages
     clock: { now: Date.now },
     waker: { wait: () => new Promise<undefined>(() => {}) },
     inbox: {
-      list: () => [...inbox],
+      list: () => {
+        const due = waiting.findIndex(({ during }) => during && log.some((event) => event.type === 'effect.intent' && event.action.key === during));
+        if (due >= 0) inbox.push(...waiting.splice(due, 1));
+        return [...inbox];
+      },
       done: (id: string) => void inbox.splice(inbox.findIndex((message) => message.id === id), 1),
       changed: () => new Promise<void>((resolve) => {
-        if (log.at(-1)!.type !== 'rest.started' || waiting.length === 0) return;
+        if (log.at(-1)!.type !== 'rest.started' || waiting.length === 0 || waiting[0]!.during) return;
         inbox.push(waiting.shift()!);
         resolve();
       }),
     },
     probe: { probe: () => Promise.resolve(true) },
   };
-  const engine = new Engine(options);
-  const end = await engine.run();
+  let engine = new Engine(options);
+  let end = await engine.run();
+  // What the user does once the run has ended. Every message starts a new supervisor.
+  for (const step of after) {
+    if (typeof step === 'function') {
+      step(project);
+      continue;
+    }
+    inbox.push(step);
+    engine = new Engine(options);
+    end = await engine.run();
+  }
   const jobs = (role: keyof Play): AgentJob[] =>
     readdirSync(notes).filter((name) => name.startsWith(`${role}-`)).sort()
       .map((name) => JSON.parse(readFileSync(path.join(notes, name), 'utf8')) as AgentJob);

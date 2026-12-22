@@ -279,13 +279,26 @@ export function leafExecutors(options: LeafExecutorOptions): Record<'work' | 'lo
   /** Hands the result over as a branch. It never moves a branch that is already there. */
   const deliver: Executor = {
     async start({ input }) {
-      const { commit, branch } = input as DeliverInput;
-      const ref = `refs/heads/${branch}`;
-      const made = await git.try(['update-ref', ref, commit, '0'.repeat(commit.length)]);
-      if (made.code === 0) return { outcome: { status: 'ok', value: { commit, branch } } };
-      const there = await git.try(['rev-parse', '--verify', '--quiet', ref]);
-      if (there.stdout.trim() === commit) return { outcome: { status: 'ok', value: { commit, branch } } };
-      return { outcome: { status: 'failed', error: there.code === 0 ? `the branch ${branch} is already there` : excerpt(made.stderr, 5) } };
+      const { commit, branch: name } = input as DeliverInput;
+      let error = '';
+      for (let n = 1; n <= 9; n += 1) {
+        const branch = n === 1 ? name : `${name}-${String(n)}`;
+        const ref = `refs/heads/${branch}`;
+        const there = (await git.try(['rev-parse', '--verify', '--quiet', ref])).stdout.trim();
+        const done = { outcome: { status: 'ok' as const, value: { commit, branch } } };
+        if (there === commit) return done;
+        // An earlier result of this run moves on. Commits or a checkout of the user stay as they are.
+        if (there !== '') {
+          const ours = (await git.try(['merge-base', '--is-ancestor', there, commit])).code === 0;
+          const used = (await git.try(['worktree', 'list', '--porcelain'])).stdout.split('\n').includes(`branch ${ref}`);
+          if (!ours || used) continue;
+        }
+        const made = await git.try(['update-ref', ref, commit, there === '' ? '0'.repeat(commit.length) : there]);
+        if (made.code === 0) return done;
+        error = excerpt(made.stderr, 5);
+        if (there === '') break;
+      }
+      return { outcome: { status: 'failed', error: error || `the names ${name} to ${name}-9 are all taken` } };
     },
   };
   return { work, look, check, author, combine, deliver };

@@ -1,7 +1,7 @@
 /** What happened, in lines a person can read. Works without color and in 80 columns. */
 
 import { NO_USAGE, addUsage, type EngineEvent } from '../engine/index.js';
-import { agreed, standing, type RunState } from './run.js';
+import { agreed, standing, type RunState } from './state.js';
 import { leavesOf } from './tree.js';
 
 const STEPS: readonly (readonly [RegExp, (match: RegExpExecArray) => string])[] = [
