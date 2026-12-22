@@ -25,6 +25,8 @@ import {
 import { isSurfaceableHiddenBranch } from '../../../runtime/session-visibility.js';
 import { tuiChalk as chalk, tuiColors as colors } from '../../theme/runtime.js';
 import { formatTuiActionFailure } from '../../../user-facing-failure.js';
+import { rowText } from '../interaction/click-choice.js';
+import type { TuiMouseEvent } from '../../engine/public.js';
 
 type SessionManagerView = 'active' | 'archived';
 type SessionManagerScope = 'workspace' | 'all';
@@ -226,7 +228,36 @@ export class TuiSessionManager implements Component, Focusable {
     return this.renderViewport(width, this.currentMaxRows() ?? Infinity);
   }
 
+  /** Session rows and the whole panel as last drawn, to tell which session a click hit. */
+  private drawnSessions: Array<{ text: string; sessionId: string }> = [];
+  private drawn: readonly string[] = [];
+
+  handleMouse(event: TuiMouseEvent): boolean {
+    if (this.busy || this.disposed || this.mode === 'rename' || this.mode === 'confirm-archive') {
+      return false;
+    }
+    if (event.action !== 'press' || event.button !== 'primary') return false;
+    const target = rowText(this.drawn[event.y]);
+    // Two sessions can read alike; the n-th matching line is the n-th matching session.
+    const earlier = this.drawn.slice(0, event.y).filter((line) => rowText(line) === target).length;
+    const hit = this.drawnSessions.filter((row) => row.text === target)[earlier];
+    if (!hit) return false;
+    const index = this.visibleSessions().findIndex((session) => session.sessionId === hit.sessionId);
+    if (index < 0) return false;
+    this.selectedIndex = index;
+    this.selectedSessionId = hit.sessionId;
+    this.handleInput('\r');
+    return true;
+  }
+
   renderViewport(width: number, height: number): string[] {
+    this.drawnSessions = [];
+    const lines = this.drawViewport(width, height);
+    this.drawn = lines;
+    return lines;
+  }
+
+  private drawViewport(width: number, height: number): string[] {
     const safeWidth = Math.max(0, width);
     if (safeWidth === 0) return [];
     const maxRows = Number.isFinite(height) ? Math.max(1, Math.floor(height)) : undefined;
@@ -499,11 +530,13 @@ export class TuiSessionManager implements Component, Focusable {
       .join(' · ');
     const titleBudget = Math.max(1, width - visibleWidth(prefix) - visibleWidth(currentMark) - 4);
     const line = `${prefix}${currentMark}${truncateToWidth(identity, titleBudget, '…')}`;
-    return composeLine(
+    const row = composeLine(
       selected ? chalk.bold.hex(colors.signal)(line) : line,
       chalk.hex(colors.muted)(suffix),
       width,
     );
+    this.drawnSessions.push({ text: rowText(row), sessionId: session.sessionId });
+    return row;
   }
 
   private sessionWindow(

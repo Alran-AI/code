@@ -117,7 +117,16 @@ export class TuiChatLayout implements Component {
     const followUpSection = this.createFullscreenFooterSection(2);
     const tasksSection = this.createFullscreenFooterSection(3);
     const activitySection = this.createFullscreenFooterSection(4);
-    const composerSection = this.createFullscreenFooterSection(5);
+    const composerSection: MouseAwareComponent = {
+      ...this.createFullscreenFooterSection(5),
+      handleMouse: (event) => {
+        const composer = this.parts.composer;
+        const drawn = this.fullscreenFooterFrame;
+        if (!drawn || !isMouseAwareComponent(composer)) return false;
+        const { horizontalPadding } = resolveChatFrame(drawn.width, this.terminal.rows);
+        return composer.handleMouse({ ...event, x: event.x - horizontalPadding });
+      },
+    };
     const statusSection = this.createFullscreenFooterSection(6);
     const footerLayout = new VStack([
       {

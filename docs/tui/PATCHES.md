@@ -15,3 +15,7 @@ Engine edits are listed in `packages/tui/src/tui/engine/LOCAL_CHANGES.md` instea
 | `controller/interaction/interaction-flow.ts` | All blocking prompts are shown through one method that applies the typeahead guard. |
 | `app.ts` | Hands the guard the prompt editor, so text typed into a new prompt stays in the draft. |
 | `launcher.ts`, `../types/tui-app.ts` | `promptQuietMs` option; the interactive start sets 600 ms. |
+| `shell/inline-panel.ts`, `shell/composer.ts`, `shell/chat-layout.ts` | Pass mouse clicks on to panels and to the prompt. |
+| `widgets/editor/editor.ts` | Forwards clicks to the engine editor. |
+| `features/session/manager.ts` | A click on a session row switches to it. |
+| `features/interaction/questionnaire-picker.ts`, `plan-entry-panel.ts` | Numbered rows are clickable. |

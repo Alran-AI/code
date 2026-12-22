@@ -248,3 +248,12 @@ Remove `L024` when the selected Pi baseline natively matches legacy-terminal `Ct
 - Tradeoff: in VS Code a frame is no longer presented atomically by the terminal; xterm.js still coalesces writes per animation frame, so this is the behavior every non-synchronized TUI has always had there. Users who want the old bytes in any terminal set `ALRAN_SYNCHRONIZED_OUTPUT=1`.
 - Evidence: `packages/tui/test/unit/tui-terminal-hyperlinks.test.ts` covers the detection (on for a native terminal, off for `TERM_PROGRAM=vscode` case-insensitively, env override both ways); `packages/tui/test/unit/tui-terminal-output.test.ts` renders both renderers against the virtual terminal and asserts the streams contain the wrappers for a native terminal and none in the VS Code identity, with the autowrap toggles and the alternate-screen enter/leave intact. Run with `npx vitest run --config vitest.oss.config.mjs packages/tui/test/unit/tui-terminal-hyperlinks.test.ts packages/tui/test/unit/tui-terminal-output.test.ts`. Fluidity itself was not re-verified in a real VS Code terminal from this worktree.
 - Removal condition: xtermjs/xterm.js#6071 is fixed and the fixed xterm.js is the floor VS Code ships; then detect the renderer's behavior (or a version) and re-enable synchronized frames there.
+
+## L053: Mouse clicks in the prompt and in lists
+
+- Product contract: in fullscreen mode a click places the prompt cursor, takes a completion from the open menu and chooses a row of a picker.
+- Cause: only the scrollbar and layout components with their own handler reacted to the mouse.
+- Minimal difference: `Editor.handleMouse` (text rows place the cursor and still return false so selection starts; menu rows complete like Tab), `SelectList.hasRow` / `activateRow` / `indexAtRow` over the rows of the last render, and `TuiAltScreen` requests a render after a press, because input it consumes draws nothing by itself.
+- Tradeoff: clicking a picker row chooses it at once, like Enter.
+- Evidence: `packages/tui/test/unit/tui-mouse-click.test.ts`.
+- Removal condition: upstream offers click handling for editor and lists.

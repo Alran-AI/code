@@ -588,6 +588,45 @@ export class Editor implements Component, Focusable {
   }
 
   /** Override the display-only placeholder for this frame without changing Editor state. */
+  /** Geometry of the last render, for mouse hits. */
+  private mouseFrame: { paddingX: number; textRows: number } | undefined;
+
+  /**
+   * A primary click places the cursor, or takes a completion from the open menu.
+   * Text clicks return false so the renderer can still start a text selection.
+   */
+  handleMouse(event: { action: string; button: string; x: number; y: number }): boolean {
+    const frame = this.mouseFrame;
+    if (!frame || event.action !== 'press' || event.button !== 'primary') return false;
+    if (event.y >= 1 && event.y <= frame.textRows) {
+      this.placeCursor(this.scrollOffset + event.y - 1, event.x - frame.paddingX);
+      return false;
+    }
+    const index = this.autocompleteList?.indexAtRow(event.y - frame.textRows - 2);
+    if (!this.autocompleteState || !this.autocompleteList || index === undefined) return false;
+    this.autocompleteList.setSelectedIndex(index);
+    this.handleInput('\t');
+    return true;
+  }
+
+  private placeCursor(visualRow: number, column: number): void {
+    const target = this.buildVisualLineMap(this.lastWidth)[visualRow];
+    if (!target) return;
+    const line = this.state.lines[target.logicalLine] ?? '';
+    const chunk = line.slice(target.startCol, target.startCol + target.length);
+    let offset = 0;
+    let width = 0;
+    for (const { segment } of this.segment(chunk, 'grapheme')) {
+      width += visibleWidth(segment);
+      if (width > column) break;
+      offset += segment.length;
+    }
+    this.lastAction = null;
+    this.state.cursorLine = target.logicalLine;
+    this.setCursorCol(target.startCol + offset);
+    if (this.autocompleteState) this.updateAutocomplete();
+  }
+
   render(width: number, placeholder = this.placeholder): string[] {
     const maxPadding = Math.max(0, Math.floor((width - 1) / 2));
     const paddingX = Math.min(this.paddingX, maxPadding);
@@ -638,6 +677,8 @@ export class Editor implements Component, Focusable {
     } else {
       result.push(horizontal.repeat(width));
     }
+
+    this.mouseFrame = { paddingX, textRows: visibleLines.length };
 
     // Render each visible layout line
     // Emit hardware cursor marker when focused so TUI can position the

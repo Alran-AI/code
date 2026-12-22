@@ -9,10 +9,10 @@ Every screen, fullscreen mode unless said otherwise. **S** is the stage that fix
 | # | What happens | S |
 |---|---|---|
 | 1 | Every tool step costs three rows ("Looking at part 3" + "Ran …" + blank). A long task fills the screen; grouping only works inside one message. | 5 |
-| 2 | A click in the prompt does not move the cursor. | 2 |
-| 3 | A click on a `/` or `@` menu entry does nothing. | 2 |
+| 2 | A click in the prompt did not move the cursor (fixed). | 2 |
+| 3 | A click on a `/` or `@` menu entry did nothing (fixed). | 2 |
 | 4 | A click on a tool row does not open it; only a key opens details. | 2 |
-| 5 | Permission prompts and agent questions cannot be answered with the mouse. | 2 |
+| 5 | Permission prompts and agent questions could not be answered with the mouse (fixed). | 2 |
 | 6 | Enter and the digits answered a permission prompt the moment it appeared, also when the key was meant for the draft (fixed). | 5 |
 | 7 | The preselected answer is "Allow for this conversation". There is no plain "yes, once". | 5 |
 | 8 | The reason on a permission prompt is internal text ("bash subcommand decision for … SOFT permission-change"). | 5 |

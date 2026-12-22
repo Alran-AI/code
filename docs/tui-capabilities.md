@@ -387,6 +387,10 @@ and the end of the conversation, while plain `Home` and `End` move the cursor in
 prompt. Scrolled up, a row above the prompt says how much new output has arrived; click
 it to return to the end.
 
+The mouse also places the cursor in the prompt, takes an entry from the `/` and `@`
+menus, chooses a row in pickers, questions and permission prompts, and switches sessions
+in `/sessions`. Everything stays reachable by keyboard.
+
 A permission prompt, question or plan confirmation can appear while you are typing.
 It accepts an answer once the keyboard has been quiet for 0.6 seconds. Until then,
 `Enter` and the number keys do nothing and what you type stays in the prompt draft.

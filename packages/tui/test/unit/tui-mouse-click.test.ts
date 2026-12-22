@@ -1,0 +1,135 @@
+import { stripVTControlCharacters } from 'node:util';
+import { describe, expect, it, vi } from 'vitest';
+
+import { Editor } from '../../src/tui/engine/public.js';
+import { TuiPermissionPicker } from '../../src/tui/features/interaction/permission-picker.js';
+import { guardTypeahead } from '../../src/tui/features/interaction/typeahead-guard.js';
+import { TuiSessionManager } from '../../src/tui/features/session/manager.js';
+import { TuiInlinePanelHost } from '../../src/tui/shell/inline-panel.js';
+
+const CLICK = { action: 'press', button: 'primary' } as const;
+
+function editorWith(text: string, width = 40) {
+  const tui = { terminal: { rows: 30, columns: width }, requestRender: vi.fn() };
+  const plain = (value: string) => value;
+  const editor = new Editor(tui as never, { borderColor: plain, selectList: {} as never });
+  editor.setText(text);
+  editor.render(width);
+  return editor;
+}
+
+describe('click into the prompt', () => {
+  it('puts the cursor where the click landed', () => {
+    const editor = editorWith('hello wide world');
+    // Row 0 is the top border.
+    editor.handleMouse({ ...CLICK, x: 6, y: 1 });
+    expect(editor.getCursor()).toEqual({ line: 0, col: 6 });
+  });
+
+  it('counts wide characters as two columns', () => {
+    const editor = editorWith('設定ファイル');
+    editor.handleMouse({ ...CLICK, x: 4, y: 1 });
+    expect(editor.getCursor()).toEqual({ line: 0, col: 2 });
+  });
+
+  it('reaches a later line and stops at its end', () => {
+    const editor = editorWith('one\ntwo');
+    editor.handleMouse({ ...CLICK, x: 20, y: 2 });
+    expect(editor.getCursor()).toEqual({ line: 1, col: 3 });
+  });
+
+  it('leaves a text click to the selection', () => {
+    expect(editorWith('hello').handleMouse({ ...CLICK, x: 1, y: 1 })).toBe(false);
+  });
+});
+
+function shownPrompt() {
+  const decide = vi.fn();
+  const picker = new TuiPermissionPicker(
+    { requestId: 'r1', toolName: 'bash', toolInput: '{"command":"echo 1 Allow"}' },
+    decide,
+    vi.fn(),
+  );
+  let clock = 1_000;
+  guardTypeahead(picker, { quietMs: 600, keepText: () => {}, now: () => clock });
+  const host = new TuiInlinePanelHost();
+  host.show(picker);
+  const lines = host.render(80);
+  return {
+    decide,
+    lines,
+    wait: (ms: number) => {
+      clock += ms;
+    },
+    click: (label: string) => {
+      const row = lines.findLastIndex((line) => line.includes(label));
+      return host.handleMouse({ ...CLICK, x: 6, y: row });
+    },
+  };
+}
+
+describe('click on a permission answer', () => {
+  it('approves the clicked answer', () => {
+    const prompt = shownPrompt();
+    prompt.wait(600);
+    expect(prompt.click('Allow for this conversation')).toBe(true);
+    expect(prompt.decide).toHaveBeenCalledWith('allowOnce');
+  });
+
+  it('ignores a click that was already on its way when the prompt appeared', () => {
+    const prompt = shownPrompt();
+    prompt.click('Allow for this conversation');
+    expect(prompt.decide).not.toHaveBeenCalled();
+  });
+
+  it('does nothing for a click on the command', () => {
+    const prompt = shownPrompt();
+    prompt.wait(600);
+    prompt.click('echo 1 Allow');
+    prompt.click('Run this command?');
+    expect(prompt.decide).not.toHaveBeenCalled();
+  });
+});
+
+describe('click on a saved session', () => {
+  function sessionList() {
+    const onSelect = vi.fn(async () => undefined);
+    const session = (sessionId: string, title: string) => ({
+      sessionId,
+      title,
+      agentName: 'alran',
+      workspaceDir: '/workspace',
+      updatedAt: 1_000,
+    });
+    const manager = new TuiSessionManager({
+      // Two of them read exactly alike on screen.
+      sessions: [session('a', 'fix the build'), session('b', 'twin'), session('c', 'twin')],
+      workspaceDir: '/workspace',
+      now: () => 2_000,
+      onSelect,
+      onNew: vi.fn(async () => undefined),
+      onRename: vi.fn(async (sessionId: string) => ({ sessionId })),
+      onSetArchived: vi.fn(async () => undefined),
+      onCancel: vi.fn(),
+      requestRender: vi.fn(),
+    });
+    const lines = manager.render(100).map((line) => stripVTControlCharacters(line));
+    return { manager, onSelect, lines };
+  }
+
+  it('switches to the clicked session, also between two that read alike', () => {
+    const { manager, onSelect, lines } = sessionList();
+    const second = lines.findIndex(
+      (line, row) => line.includes('twin') && lines[row - 1]?.includes('twin'),
+    );
+    expect(manager.handleMouse({ ...CLICK, x: 5, y: second })).toBe(true);
+    expect(onSelect).toHaveBeenCalledTimes(1);
+    expect(onSelect).toHaveBeenCalledWith('c', false);
+  });
+
+  it('ignores a click beside the list', () => {
+    const { manager, onSelect } = sessionList();
+    expect(manager.handleMouse({ ...CLICK, x: 5, y: 0 })).toBe(false);
+    expect(onSelect).not.toHaveBeenCalled();
+  });
+});

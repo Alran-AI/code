@@ -38,6 +38,14 @@ export function guardTypeahead(panel: KeyboardPanel, options: TuiTypeaheadGuardO
   const answer = panel.handleInput.bind(panel);
   let quietSince = now();
   let armed = false;
+  const shownAt = quietSince;
+  // A click is aimed, but one already on its way when the prompt appears must not answer it.
+  Object.assign(panel, {
+    acceptsPointer: (): boolean => {
+      armed ||= now() - shownAt >= options.quietMs;
+      return armed;
+    },
+  });
   panel.handleInput = (data: string): void => {
     armed ||= now() - quietSince >= options.quietMs;
     if (armed || isKeyRelease(data) || SAFE_KEYS.some((key) => matchesKey(data, key))) {

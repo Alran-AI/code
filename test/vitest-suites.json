@@ -355,6 +355,7 @@
       "packages/tui/test/unit/tui-ime-cursor.test.ts",
       "packages/tui/test/unit/tui-keybindings.test.ts",
       "packages/tui/test/unit/tui-model-picker.test.ts",
+      "packages/tui/test/unit/tui-mouse-click.test.ts",
       "packages/tui/test/unit/tui-plugin-mentions.test.ts",
       "packages/tui/test/unit/tui-provider-editor.test.ts",
       "packages/tui/test/unit/tui-provider-manager.test.ts",
