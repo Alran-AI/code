@@ -280,6 +280,96 @@ describe("Scrollbar interaction boundaries", () => {
     expect(scrollView.scrollTop).toBe(CONTENT_LINES - ROWS);
   });
 
+  it("renders a long conversation once per frame, at one width", async () => {
+    const terminal = new VirtualTerminal(40, 15);
+    const empty = { render: () => [], invalidate() {} };
+    const widths: number[] = [];
+    const history = Array.from({ length: CONTENT_LINES }, (_, index) => `line-${index}`);
+    let draft = "";
+    const layout = new TuiChatLayout(terminal, {
+      surface: () => "conversation",
+      transcript: {
+        render: (width: number) => {
+          widths.push(width);
+          return history;
+        },
+        invalidate() {},
+      },
+      welcome: empty,
+      interaction: { ...empty, isActive: () => false },
+      activity: empty,
+      followUp: empty,
+      composer: { render: () => [`> ${draft}`], invalidate() {} },
+      status: empty,
+    });
+    const tui = new TuiAltScreen(terminal);
+    screens.push(tui);
+    tui.setLayoutRoot(layout.fullscreenLayoutRoot);
+    tui.start();
+    await terminal.waitForRender();
+
+    for (const key of ["a", "b", "c"]) {
+      widths.length = 0;
+      draft += key;
+      tui.renderNow();
+      // A second width would evict the view's cached rows and re-wrap every message.
+      expect(widths).toHaveLength(1);
+    }
+    widths.length = 0;
+    tui.renderNow();
+    tui.renderNow();
+    expect(new Set(widths).size).toBe(1);
+    await terminal.flush();
+    expect(viewportText(terminal)).toContain("line-59");
+    expect(viewportText(terminal)).toContain("> abc");
+  });
+
+  it("says how much arrived below a scrolled-up reader and returns on click", async () => {
+    const terminal = new VirtualTerminal(60, 15);
+    const empty = { render: () => [], invalidate() {} };
+    const content = new ScrollableLines(CONTENT_LINES);
+    let entries = 4;
+    const layout = new TuiChatLayout(terminal, {
+      surface: () => "conversation",
+      transcript: content,
+      welcome: empty,
+      interaction: { ...empty, isActive: () => false },
+      activity: empty,
+      followUp: empty,
+      composer: { render: () => ["composer"], invalidate() {} },
+      status: empty,
+      entryCount: () => entries,
+    });
+    const tui = new TuiAltScreen(terminal);
+    screens.push(tui);
+    tui.setLayoutRoot(layout.fullscreenLayoutRoot);
+    tui.start();
+    await terminal.waitForRender();
+    expect(viewportText(terminal)).not.toContain("ump to end");
+
+    terminal.sendInput("\x1b[<64;10;4M");
+    await terminal.waitForRender();
+    expect(viewportText(terminal)).toContain("Jump to end");
+    const anchorTop = tui.viewportTop;
+
+    entries = 7;
+    content.appendLine("line-60");
+    layout.followBottom();
+    tui.requestRender();
+    await terminal.waitForRender();
+    expect(tui.viewportTop).toBe(anchorTop);
+    const rows = viewportText(terminal).split("\n");
+    const hintRow = rows.findIndex((row) => row.includes("3 new · jump to end"));
+    expect(hintRow).toBeGreaterThanOrEqual(0);
+
+    terminal.sendInput(sgrPress(3, hintRow));
+    terminal.sendInput(sgrRelease(3, hintRow));
+    await terminal.waitForRender();
+    expect(tui.isFollowingOutput).toBe(true);
+    expect(viewportText(terminal)).toContain("line-60");
+    expect(viewportText(terminal)).not.toContain("jump to end");
+  });
+
   it("enables a reserved gutter in the actual fullscreen chat layout", async () => {
     const terminal = new VirtualTerminal(40, 15);
     const empty = { render: () => [], invalidate() {} };

@@ -82,6 +82,16 @@ import { createTuiAutomationResultWriter } from './automation/result-writer.js';
  * Clamp a free-form row count into the supported interaction overlay range.
  * Kept here because it is only consumed by the application composition layer.
  */
+/**
+ * Lines per mouse-wheel event in fullscreen. Most terminals send one event per
+ * notch, so a single line feels stuck; `ALRAN_SCROLL_SPEED` (1-20) overrides it
+ * for terminals that already multiply wheel events.
+ */
+export function resolveWheelScrollLines(env: NodeJS.ProcessEnv): number {
+  const requested = Number(env.ALRAN_SCROLL_SPEED);
+  return Number.isInteger(requested) && requested >= 1 && requested <= 20 ? requested : 3;
+}
+
 export function resolveTuiInteractionMaxRows(rows: number): number {
   const terminalRows = Number.isFinite(rows) ? rows : 24;
   return Math.max(4, Math.min(12, terminalRows - 6));
@@ -136,6 +146,7 @@ export function createTuiApplicationRenderer(options: CreateTuiAppOptions) {
     logDirectory: options.runtimeLogDirectory,
     incidentReporter: options.incidentReporter,
     altScreen: {
+      wheelScrollLines: resolveWheelScrollLines(process.env),
       searchMatchStyle: (text) => tuiChalk.underline(styleSearchMatch(text)),
       searchCurrentMatchStyle: (text) => tuiChalk.bold.inverse(styleSearchMatch(text)),
       openUrl: (target) => {
@@ -437,6 +448,7 @@ export function createTuiApplicationSurface(options: {
       welcome,
       notice: updateNotice,
       transcript: options.transcriptView,
+      entryCount: () => options.transcript.length,
       interaction,
       goal,
       activity,

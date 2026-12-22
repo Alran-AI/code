@@ -543,6 +543,9 @@ function createTuiHostEngineOverrides(platform: NodeJS.Platform): KeybindingsCon
   return {
     'tui.altScreen.previousPrompt': ['ctrl+shift+up', 'ctrl+up'],
     'tui.altScreen.nextPrompt': ['ctrl+shift+down', 'ctrl+down'],
+    // Plain Home/End belong to the prompt cursor, as in a shell.
+    'tui.altScreen.top': ['ctrl+home'],
+    'tui.altScreen.bottom': ['ctrl+end'],
     ...(platform === 'win32' ? { 'tui.editor.undo': ['ctrl+-', 'ctrl+z'] } : {}),
   };
 }

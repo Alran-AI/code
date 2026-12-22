@@ -9,7 +9,7 @@
  */
 
 import { execFileSync } from 'node:child_process';
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { afterEach, describe, expect, it } from 'vitest';
@@ -150,7 +150,8 @@ describe('alranCommandFor', () => {
     const shim = path.join(dir, 'alran');
     symlinkSync(real, shim);
 
-    expect(alranCommandFor(shim)).toEqual([process.execPath, real]);
+    // Resolved on both sides: the macOS temp directory is itself behind a symlink.
+    expect(alranCommandFor(shim)).toEqual([process.execPath, realpathSync(real)]);
   });
 });
 

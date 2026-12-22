@@ -112,6 +112,8 @@ export class TranscriptView implements Component {
   private frameUnitCacheHits = 0;
   private frameUnitCacheMisses = 0;
   private readonly projectionWindow: TranscriptProjectionWindow;
+  /** Used while the view owns its scrolling, so earlier turns can be reached. */
+  private readonly scrollableWindow: TranscriptProjectionWindow;
 
   private readonly displayModes: TranscriptDisplayModeResolver;
   private readonly workspaceDir: string;
@@ -135,6 +137,16 @@ export class TranscriptView implements Component {
       maxCellsPerTurn?: number;
       maxProjectedTurns?: number;
       maxProjectedCells?: number;
+      /**
+       * Window for a view that scrolls itself (fullscreen). Older turns have no
+       * terminal scrollback to live in, so this one is much wider.
+       */
+      scrollable?: {
+        maxInitialTurns: number;
+        maxCellsPerTurn: number;
+        maxProjectedTurns: number;
+        maxProjectedCells: number;
+      };
       displayModes?: TranscriptDisplayModeResolver;
       workspaceDir?: string;
       /**
@@ -167,6 +179,14 @@ export class TranscriptView implements Component {
       options.maxProjectedTurns ?? (options.maxInitialTurns ?? 30) * 2,
       options.maxProjectedCells ?? 1_000,
     );
+    this.scrollableWindow = options.scrollable
+      ? new TranscriptProjectionWindow(
+          options.scrollable.maxInitialTurns,
+          options.scrollable.maxCellsPerTurn,
+          options.scrollable.maxProjectedTurns,
+          options.scrollable.maxProjectedCells,
+        )
+      : this.projectionWindow;
   }
 
   invalidate(): void {
@@ -185,6 +205,7 @@ export class TranscriptView implements Component {
     this.markdownThemes.clear();
     this.frameCache = undefined;
     this.projectionWindow.reset();
+    this.scrollableWindow.reset();
   }
 
   render(width: number): string[] {
@@ -210,7 +231,8 @@ export class TranscriptView implements Component {
       return this.frameCache.lines;
     }
 
-    const projection = this.projectionWindow.project(sourceCells, { appendOnly });
+    const window = appendOnly ? this.projectionWindow : this.scrollableWindow;
+    const projection = window.project(sourceCells, { appendOnly });
     let projectedCells = projection.cells;
     if (!appendOnly) this.trimmedBeforeCellId = undefined;
     if (this.trimmedBeforeCellId) {

@@ -440,3 +440,12 @@ For future changes, add one entry per Alran patch with:
 - Change: the fallback changed from `true` to `false`.
 - Upstream PR: not opened.
 - Validation: `pnpm typecheck`; `pnpm build`; the built artifact contains no reference to the ping endpoint, which `pnpm check:artifact` now enforces. `PI_TELEMETRY` still overrides the setting in either direction, so an explicit opt-in keeps working.
+
+### 2026-12-22 — map the finish reasons added by `@google/genai` 3.7
+
+- Reason: the dependency update to `@google/genai` 3.7.0 added seven `FinishReason` members, so the exhaustive switch in `mapStopReason` no longer type-checked and the type-check gate failed.
+- Affected package: `packages/ai` (`@earendil-works/pi-ai`), `src/providers/google-shared.ts`.
+- Change type: type completeness. `TOO_MANY_TOOL_CALLS`, `MISSING_THOUGHT_SIGNATURE`, `MALFORMED_RESPONSE`, `ESCALATION`, `PUP_LIMITED_DISABLED`, `CONTINUATION` and `MODEL_ARMOR` map to `error`. Before, each reached the default branch and threw, which also ended the turn as an error.
+- Upstream PR: not opened.
+- Validation: `pnpm typecheck`.
+
