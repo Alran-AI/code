@@ -15613,7 +15613,7 @@ describe("regular-mode native history during a live run", () => {
       // row, so nothing overflows the viewport yet; the running group keeps
       // updating in place as tools finish.
       const viewport = nonBlank(run.terminal.getViewport());
-      expect(viewport.some((line) => /Running 20 commands/u.test(line))).toBe(true);
+      expect(viewport.some((line) => /Running 19\/20 commands/u.test(line))).toBe(true);
       expect(nonBlank(run.terminal.getScrollBuffer()).filter((line) => line.includes("still updating"))).toHaveLength(0);
       await run.push(
         delta("m1", {
