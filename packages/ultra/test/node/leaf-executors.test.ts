@@ -99,13 +99,14 @@ describe.concurrent('the executors of a leaf', () => {
     const commands = [
       { id: 'judge', command: 'cat ultra-judge/hidden/secret.txt', expect: '^the answer' },
       { id: 'pattern', command: 'echo no', expect: 'yes' },
+      { id: 'line', command: 'echo first; echo 42', expect: '^42$' },
       { id: 'slow', command: 'sleep 30', timeoutMs: 400 },
       { id: 'net', command: 'timeout 2 bash -c "</dev/tcp/1.1.1.1/53"' },
     ];
     const quotes = [{ id: 'q1', file: 'a.txt', quote: ' a ' }, { id: 'q2', file: '../../../etc/passwd', quote: 'root' }];
     const { results } = valueOf<CheckReport>(await check.start(context('c', { commit: base, commands, quotes, judge: 'v1' })));
     const ok = Object.fromEntries(results.map((result) => [result.id, result.ok]));
-    expect(ok).toMatchObject({ judge: true, pattern: false, slow: false, q1: true, q2: false });
+    expect(ok).toMatchObject({ judge: true, pattern: false, line: true, slow: false, q1: true, q2: false });
     if (isolation() === 'bwrap') expect(ok.net).toBe(false);
     expect(results.find(({ id }) => id === 'slow')?.reason).toMatch(/no result after/u);
     expect(await workspaces.open('copy/c')).toBeUndefined();

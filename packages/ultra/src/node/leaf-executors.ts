@@ -306,7 +306,8 @@ function decide({ id, expect }: ProofCommand, result: CommandResult, timeoutMs: 
 
 function contains(output: string, pattern: string): boolean {
   try {
-    return new RegExp(pattern, 'u').test(output);
+    // Output ends with a newline: without `m`, `^42$` would never match.
+    return new RegExp(pattern, 'mu').test(output);
   } catch {
     return output.includes(pattern);
   }
