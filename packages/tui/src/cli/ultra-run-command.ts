@@ -10,6 +10,7 @@ import * as node from '@alran/ultra/node';
 import * as policy from '@alran/ultra/policy';
 import { detectUltraGates, readGateSources } from '@alran/ultra';
 import type { Command } from 'commander';
+import { availableParallelism } from 'node:os';
 import path from 'node:path';
 import { createInterface } from 'node:readline/promises';
 import { getTuiDataDirPath } from '../runtime/data-dir.js';
@@ -25,6 +26,7 @@ interface BuildOptions {
   readonly worker?: string;
   readonly reviewer?: string;
   readonly budget: string;
+  readonly workers: string;
   readonly yes?: boolean;
 }
 
@@ -55,11 +57,14 @@ export function registerUltraRunCommands(root: Command, { cwd, write, exit }: Su
     .option('--worker <models>', 'models that build, as <provider>/<model>, separated by commas (default: your default model)')
     .option('--reviewer <models>', 'models that plan, check and review (default: the worker models)')
     .option('--budget <usd>', 'hard cost cap in USD', '5')
+    .option('--workers <n>', 'agents that may work at the same time; the machine and the providers may allow fewer', '8')
     .option('--yes', 'do not ask; take the default answers and write them down')
     .action(async (goal: string, options: BuildOptions) => {
       try {
         const usd = Number(options.budget);
         if (!Number.isFinite(usd) || usd <= 0) throw new Error('--budget needs an amount above 0');
+        const agents = Number(options.workers);
+        if (!Number.isInteger(agents) || agents < 1) throw new Error('--workers needs a whole number above 0');
         const workers = modelRefs(options.worker ?? providers().defaultModel ?? '');
         const reviewers = options.reviewer ? modelRefs(options.reviewer) : workers;
         const gates = detectUltraGates(readGateSources(cwd));
@@ -71,8 +76,9 @@ export function registerUltraRunCommands(root: Command, { cwd, write, exit }: Su
             governor: {
               endpoints: [],
               roles: { worker: workers, default: reviewers },
-              agents: 4,
-              checks: 1,
+              agents,
+              // Checks are builds and tests: they load the machine, agents mostly wait.
+              checks: Math.max(1, Math.floor(availableParallelism() / 4)),
               reserve: 0.25,
             },
           },

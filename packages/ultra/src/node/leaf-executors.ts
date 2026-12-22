@@ -75,6 +75,7 @@ export function leafExecutors(options: LeafExecutorOptions): Record<'work' | 'lo
       hidden,
       readable: workspace.needs ?? [],
       masked: workspace.secrets ?? [],
+      lent: workspace.lent ?? [],
       ...(options.network ? { network: true } : {}),
     };
     return {
@@ -214,7 +215,7 @@ export function leafExecutors(options: LeafExecutorOptions): Record<'work' | 'lo
     },
   };
 
-  const checkSpec = (context: EffectContext, { id, command, timeoutMs }: ProofCommand, { dir, needs, secrets }: Pick<Workspace, 'dir' | 'needs' | 'secrets'>): CommandSpec => ({
+  const checkSpec = (context: EffectContext, { id, command, timeoutMs }: ProofCommand, { dir, needs, secrets, lent }: Omit<Workspace, 'id' | 'base'>): CommandSpec => ({
     name: `${context.key}/${id}#${String(context.run)}`,
     argv: boxed(['/bin/sh', '-c', command], {
       cwd: dir,
@@ -223,6 +224,7 @@ export function leafExecutors(options: LeafExecutorOptions): Record<'work' | 'lo
       writable: [dir],
       readable: needs ?? [],
       masked: secrets ?? [],
+      lent: lent ?? [],
       hidden,
       ...(options.network ? { network: true } : {}),
     }),

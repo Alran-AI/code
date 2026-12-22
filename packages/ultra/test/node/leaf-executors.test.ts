@@ -1,4 +1,4 @@
-import { mkdirSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { describe, expect, it } from 'vitest';
@@ -23,7 +23,7 @@ function lab(play: object) {
     const workspaces = new Worktrees({ repository: project, root, processes: new Processes(path.join(state, 'effects')) });
     return { workspaces, ...leafExecutors({ workspaces, git: new Git(project), host: [process.execPath, AGENT, path.join(state, 'play.json'), notes], judges }) };
   };
-  return { base: git(project, 'rev-parse', 'HEAD'), supervisor };
+  return { project, base: git(project, 'rev-parse', 'HEAD'), supervisor };
 }
 
 const context = (key: string, input: unknown, run = 1): EffectContext => ({
@@ -71,6 +71,26 @@ describe.concurrent('the executors of a leaf', () => {
     await worker.start(context('x', work(base)));
     expect(valueOf<WorkReport>(await worker.start(context('x', work(base), 2))).files).toEqual(['one.txt', 'two.txt']);
     expect(valueOf<WorkReport>(await worker.start(context('y', work(base)))).files).toEqual(['three.txt']);
+  }, 20_000);
+
+  it.runIf(isolation() === 'bwrap')('lends the installed dependencies, and forgets what is written there', async () => {
+    const { project, base: start, supervisor } = lab({ work: [{ run: 'echo x > out.txt; echo broken > node_modules/index.js' }] });
+    mkdirSync(path.join(project, 'node_modules', '.bin'), { recursive: true });
+    mkdirSync(path.join(project, 'node_modules', 'dep'));
+    writeFileSync(path.join(project, 'node_modules', 'dep', 'index.js'), 'module.exports = 42');
+    writeFileSync(path.join(project, 'node_modules', '.bin', 'tool'), '#!/bin/sh\nnode -p "require(\'dep\')"', { mode: 0o755 });
+    writeFileSync(path.join(project, '.gitignore'), 'node_modules/\n');
+    git(project, 'add', '.gitignore');
+    git(project, 'commit', '--quiet', '-m', 'ignore');
+    const base = git(project, 'rev-parse', 'HEAD');
+    expect(base).not.toBe(start);
+    const { check, work: worker } = supervisor();
+    const command = 'touch node_modules/.cache && node_modules/.bin/tool';
+    const { results } = valueOf<CheckReport>(await check.start(context('c', { commit: base, commands: [{ id: 'tool', command, expect: '^42' }] })));
+    expect(results).toMatchObject([{ id: 'tool', ok: true }]);
+    expect(existsSync(path.join(project, 'node_modules', '.cache'))).toBe(false);
+    // The agent of this test is not boxed, so this shows only that dependencies never become part of the work.
+    expect(valueOf<WorkReport>(await worker.start(context('x', work(base)))).files).toEqual(['out.txt']);
   }, 20_000);
 
   it('checks a clean copy with the hidden files, a time limit, and no way out', async () => {

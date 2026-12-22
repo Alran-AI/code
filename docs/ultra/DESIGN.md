@@ -64,9 +64,32 @@ branch list and cannot collide with it.
 4. Reviewers chosen by risk look at it. A finding counts when it is reproduced.
 5. The merge queue merges with `git merge-tree` and a compare-and-swap ref update. No checkout, so a
    crash cannot leave a half merge.
-6. Affected checks run per merge, the full set at intervals. `green` moves to a commit only after the
-   full set passed on exactly that commit.
+6. Everything that held before is checked on the merged commit, together with the proof of the new
+   part. Only then does `green` move to it.
 7. The planner reads the handoff and may change the tree.
+
+### The living tree
+
+The plan is a tree. An **area** has a planner, a **leaf** has a worker (`policy/plan.ts`,
+`policy/tree.ts`). A planner may turn a part of its area into an area with a planner of its own.
+
+- A planner answers with a *change* to its own area: new tasks, tasks to drop, decisions. It cannot
+  touch other areas. A machine checks the answer (ids, dependencies, circles, criteria that nobody
+  completes) and sends it back with the reason if it does not fit.
+- All new work starts from `green`, the last commit that was proven together. A leaf that waited
+  takes the newest `green` when a worker is free, not when it was planned.
+- One merge line. A conflict or a red check sends the task, not the tree, back: a worker fits the
+  proven work into the new `green`. After three clashes the planner has to cut differently.
+- Handoffs, decisions and stuck tasks are news for the planner of the area. It is asked when the
+  news matters (something is stuck, nothing is left to do) or when enough of it has piled up.
+- An area that gets three answers without a single merge is stuck and reported to the area above.
+- Without a usable plan the whole goal becomes one leaf: a small goal does not need a planner.
+- After the last merge the acceptance runs on `green`. What it finds goes back to the root planner.
+
+**Dependencies.** A workspace is a git worktree, so installed packages are missing. Ignored
+`node_modules`, `.venv`, `venv` and `vendor` directories of the project appear in it through a
+throwaway overlay: tools can write there, nothing lasts, and nothing of it can enter a commit. This
+needs `bwrap`; without it a workspace has no dependencies.
 
 ## 5. Crashes, resting, limits
 
@@ -117,3 +140,4 @@ stage 6 replaces its surface; then it is deleted.
 | D10 | Linux isolation with `bwrap`, macOS with the vendored sandbox runtime; without either, workers run and the proof bundle says "not isolated" | Honest degradation instead of a silent one |
 | D11 | Autostart through a systemd user unit, only when the user enables it | Survives reboots, needs no root |
 | D12 | Strategies are data (Markdown with front matter) | Users can add and share them without code |
+| D13 | The full set of checks runs on every merge | "Affected only" needs a dependency graph that is right in every language; a wrong one moves `green` to a broken commit |

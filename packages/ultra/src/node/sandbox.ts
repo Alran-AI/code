@@ -10,6 +10,7 @@
 import { spawnSync } from 'node:child_process';
 import { existsSync } from 'node:fs';
 import path from 'node:path';
+import type { Loan } from '../engine/index.js';
 
 export type Isolation = 'bwrap' | 'none';
 
@@ -25,6 +26,8 @@ export interface Box {
   readonly hidden?: readonly string[];
   /** Files that look empty. */
   readonly masked?: readonly string[];
+  /** Dependencies that appear in the workspace. Writing there works, and is forgotten. */
+  readonly lent?: readonly Loan[];
   /** Only when the contract allows it. */
   readonly network?: boolean;
 }
@@ -41,6 +44,27 @@ export function isolation(): Isolation {
       ? 'bwrap'
       : 'none';
   return detected;
+}
+
+let overlays: boolean | undefined;
+
+/** Tools like test runners keep caches next to the dependencies. Older systems only let them read. */
+function overlay(): boolean {
+  overlays ??=
+    spawnSync('bwrap', ['--ro-bind', '/', '/', '--overlay-src', '/usr', '--tmp-overlay', '/usr', 'true'], {
+      timeout: 10_000,
+    }).status === 0;
+  return overlays;
+}
+
+function lend(loans: readonly Loan[]): readonly string[] {
+  return loans
+    .filter(({ from, to }) => existsSync(from) && existsSync(to))
+    .flatMap(({ from, to }) => [
+      // Also where they really are, because some tools remember absolute paths.
+      '--ro-bind', from, from,
+      ...(overlay() ? ['--overlay-src', from, '--tmp-overlay', to] : ['--ro-bind', from, to]),
+    ]);
 }
 
 /** The command line that runs `argv` in the box. */
@@ -64,6 +88,7 @@ export function boxed(argv: readonly string[], box: Box, kind: Isolation = isola
     ...['/tmp', '/var/tmp', '/run', box.home, ...(box.hidden ?? [])].flatMap(hide),
     ...mount('--ro-bind', [...tools, ...(box.readable ?? [])]),
     ...mount('--bind', box.writable),
+    ...lend(box.lent ?? []),
     ...(box.masked ?? []).filter((file) => existsSync(file)).flatMap((file) => ['--dev-bind', '/dev/null', file]),
     ...(box.network ? resolver() : ['--unshare-net']),
     '--unshare-pid', '--unshare-ipc', '--unshare-uts',
