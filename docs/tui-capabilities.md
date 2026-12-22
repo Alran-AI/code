@@ -379,6 +379,19 @@ Rewind and Fork history-loading hints disappear as soon as their lists are ready
 Returning from a cancelled operation must not leave a stale loading message in the
 Composer. Rewind displays its completed result after a successful operation.
 
+## Fullscreen scrolling and prompts that appear while typing
+
+In fullscreen mode (`--tui-mode fullscreen`) the wheel moves three lines per notch;
+`ALRAN_SCROLL_SPEED` (1-20) changes that. `Ctrl+Home` and `Ctrl+End` jump to the start
+and the end of the conversation, while plain `Home` and `End` move the cursor in the
+prompt. Scrolled up, a row above the prompt says how much new output has arrived; click
+it to return to the end.
+
+A permission prompt, question or plan confirmation can appear while you are typing.
+It accepts an answer once the keyboard has been quiet for 0.6 seconds. Until then,
+`Enter` and the number keys do nothing and what you type stays in the prompt draft.
+`Esc` and `Ctrl+C` work at once.
+
 ## Temporary side conversations
 
 Use `/btw [question]` (or `/side [question]`) to open a temporary side conversation

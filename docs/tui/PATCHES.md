@@ -12,3 +12,6 @@ Engine edits are listed in `packages/tui/src/tui/engine/LOCAL_CHANGES.md` instea
 | `transcript/view.ts` | Optional wider turn window for a view that scrolls itself. |
 | `app.ts` | Passes that window for fullscreen. |
 | `app-composition.ts` | Three lines per wheel notch (`ALRAN_SCROLL_SPEED`, 1-20); passes the entry count to the layout. |
+| `controller/interaction/interaction-flow.ts` | All blocking prompts are shown through one method that applies the typeahead guard. |
+| `app.ts` | Hands the guard the prompt editor, so text typed into a new prompt stays in the draft. |
+| `launcher.ts`, `../types/tui-app.ts` | `promptQuietMs` option; the interactive start sets 600 ms. |
