@@ -44,6 +44,7 @@ export interface EditorAttachmentElement extends EditorAttachmentPlaceholder {
 
 export class Editor implements Component, Focusable {
   onSubmit?: (text: string, draft: EditorDraftSnapshot) => void;
+  onHistoryAdd?: (text: string) => void;
   onChange?: (text: string) => void;
   onPaste?: (text: string) => boolean;
   onAttachmentPlaceholderDeleted?: (id: string) => void;
@@ -169,6 +170,12 @@ export class Editor implements Component, Focusable {
           : undefined;
     this.engine.addToHistory(transport ?? text);
     this.lastPluginSubmission = undefined;
+    this.onHistoryAdd?.(transport ?? text);
+  }
+
+  /** Recall prompts of earlier runs, oldest first. */
+  restoreHistory(entries: readonly string[]): void {
+    for (const entry of entries) this.engine.addToHistory(entry);
   }
 
   getHistoryEntries(): readonly string[] {

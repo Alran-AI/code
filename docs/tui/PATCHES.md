@@ -19,3 +19,6 @@ Engine edits are listed in `packages/tui/src/tui/engine/LOCAL_CHANGES.md` instea
 | `widgets/editor/editor.ts` | Forwards clicks to the engine editor. |
 | `features/session/manager.ts` | A click on a session row switches to it. |
 | `features/interaction/questionnaire-picker.ts`, `plan-entry-panel.ts` | Numbered rows are clickable. |
+| `widgets/editor/editor.ts`, `app.ts`, `launcher.ts`, `../types/tui-app.ts` | Prompt history is kept across runs (`features/history/prompt-history-store.ts`). |
+| `controller/interaction/input-flow.ts` | `?` on an empty prompt opens the shortcut list. |
+| `features/settings/hotkeys-picker.ts` | The list no longer shows internal binding names. |
