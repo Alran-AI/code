@@ -123,7 +123,8 @@ export class TuiChatLayout implements Component {
       {
         component: jumpSection,
         basis: 'auto',
-        shrink: 1,
+        // An empty status block still claims its minimum row; the hint must not pay for it.
+        shrink: 0,
         minSize: 0,
       },
       {
