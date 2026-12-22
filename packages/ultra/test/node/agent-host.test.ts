@@ -61,6 +61,13 @@ describe('the agent host', () => {
     }
   });
 
+  it.runIf(isolation() === 'bwrap')('shows an agent nothing of other projects', async () => {
+    const other = fileURLToPath(new URL('../../../../pnpm-workspace.yaml', import.meta.url));
+    expect(existsSync(other)).toBe(true);
+    const { said: answer } = await host({ script: `cat ${other} >/dev/null 2>&1 && echo seen || echo hidden; node --version >/dev/null && echo tools` });
+    expect(answer?.output).toBe('hidden\ntools\n');
+  });
+
   it('treats limits as an end and trouble of the endpoint as weather', async () => {
     expect((await host({ script: 'true', exit: 7 })).result.end).toBe('steps');
     const capped = await host({ script: 'true' }, { cap: { usd: 0, tokens: 0, requests: 0 } });

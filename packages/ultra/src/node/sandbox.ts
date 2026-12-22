@@ -1,14 +1,14 @@
 /**
  * A box for agents and checks.
  *
- * Inside, the machine is read-only, the home directory is empty, there is no
- * network, and no way to reach services of the user through their sockets. Only
+ * Inside, the system is read-only, homes, data and other projects are not there,
+ * there is no network, and no way to reach services of the user through their sockets. Only
  * the workspace can be written. What is not needed is not there: that is easier
  * to get right than a list of everything that must not be read.
  */
 
 import { spawnSync } from 'node:child_process';
-import { existsSync } from 'node:fs';
+import { existsSync, readdirSync } from 'node:fs';
 import path from 'node:path';
 import type { Loan } from '../engine/index.js';
 
@@ -18,7 +18,7 @@ export interface Box {
   /** Working directory. */
   readonly cwd: string;
   readonly home: string;
-  /** Search path of the session; its directories below the home stay readable. */
+  /** Search path of the session; its directories outside of the system stay readable. */
   readonly path: string;
   readonly writable: readonly string[];
   readonly readable?: readonly string[];
@@ -67,10 +67,18 @@ function lend(loans: readonly Loan[]): readonly string[] {
     ]);
 }
 
+/** Where programs and their settings live. Everything else at the top of the disk belongs to somebody. */
+const SYSTEM = new Set(['bin', 'boot', 'dev', 'etc', 'gnu', 'lib', 'lib32', 'lib64', 'libx32', 'nix', 'opt', 'proc', 'run', 'sbin', 'snap', 'sys', 'tmp', 'usr', 'var']);
+
+const elsewhere = (): readonly string[] =>
+  readdirSync('/', { withFileTypes: true }).flatMap((entry) => (entry.isDirectory() && !SYSTEM.has(entry.name) ? [`/${entry.name}`] : []));
+
 /** The command line that runs `argv` in the box. */
 export function boxed(argv: readonly string[], box: Box, kind: Isolation = isolation()): readonly string[] {
   if (kind === 'none') return argv;
-  const within = (dir: string): boolean => dir === box.home || dir.startsWith(`${box.home}/`);
+  // Sockets of services live in the first three, and a socket ignores that its file system is read-only.
+  const empty = ['/tmp', '/var/tmp', '/run', ...elsewhere(), box.home, ...(box.hidden ?? [])];
+  const within = (dir: string): boolean => [...elsewhere(), box.home].some((root) => dir.startsWith(`${root}/`));
   const tools = box.path
     .split(path.delimiter)
     .filter((dir) => within(dir) && dir !== box.home)
@@ -84,8 +92,7 @@ export function boxed(argv: readonly string[], box: Box, kind: Isolation = isola
     '--ro-bind', '/', '/',
     '--dev', '/dev',
     '--proc', '/proc',
-    // Sockets of services live here, and a socket ignores that its file system is read-only.
-    ...['/tmp', '/var/tmp', '/run', box.home, ...(box.hidden ?? [])].flatMap(hide),
+    ...empty.flatMap(hide),
     ...mount('--ro-bind', [...tools, ...(box.readable ?? [])]),
     ...mount('--bind', box.writable),
     ...lend(box.lent ?? []),
