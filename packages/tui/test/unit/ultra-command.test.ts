@@ -238,6 +238,18 @@ describe('alran ultra CLI', () => {
     expect(exitCodes).toContain(1);
   });
 
+  it('stays quiet about a broken recipe file until a run needs it', () => {
+    const dir = gitRepo();
+    writeRecipe(dir, 'refactor.md', ['---', 'title: X', '---', ''].join('\n'));
+
+    // Every `alran` start registers the command, whatever the user came to do.
+    const { program, output, exitCodes } = harness(dir);
+
+    expect(program.commands.map((command) => command.name())).toContain('ultra');
+    expect(output()).toBe('');
+    expect(exitCodes).toEqual([]);
+  });
+
   it('writes the report and exits non-zero when integrate ends partial', async () => {
     const dir = gitRepo();
     const { program, output, exitCodes } = harness(dir, {

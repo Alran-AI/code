@@ -715,20 +715,20 @@ export function registerUltraCommand(program: Command, options: UltraCommandOpti
   /**
    * Recipe files for this run (spec §8).
    *
-   * Loaded once and handed to every adapter, so the planner's prompt, the
-   * verifier's checklist and the packets' readonly paths all agree on the same
-   * definition. A broken file fails the command instead of quietly running the
-   * built-in: a rule the author wrote and nobody followed is the failure this
-   * guards against.
+   * Read when a run is planned, not when the command is registered: every
+   * `alran` start registers this command. A broken file still fails the run
+   * instead of quietly running the built-in: a rule the author wrote and nobody
+   * followed is the failure this guards against.
    */
-  let recipeOverrides: ultra.RecipeOverrides;
-  try {
-    recipeOverrides = loadRecipeOverridesFor(cwd);
-  } catch (error) {
-    write(`Recipe file error: ${error instanceof Error ? error.message : String(error)}\n`);
-    exit(1);
-    return;
-  }
+  const recipesForRun = (): ultra.RecipeOverrides | undefined => {
+    try {
+      return loadRecipeOverridesFor(cwd);
+    } catch (error) {
+      write(`Recipe file error: ${error instanceof Error ? error.message : String(error)}\n`);
+      exit(1);
+      return undefined;
+    }
+  };
 
   const openRun = (id?: string): ultra.RunStore => {
     if (!existsSync(stateDir)) {
@@ -915,6 +915,8 @@ export function registerUltraCommand(program: Command, options: UltraCommandOpti
     commandOptions: Record<string, string | boolean | undefined>,
     executeAfter: boolean,
   ): Promise<void> => {
+    const recipeOverrides = recipesForRun();
+    if (!recipeOverrides) return;
     // The gate overrides are read before anything else: they change the plan,
     // so they have to be in hand before the planner runs.
     const gateOverrides = gateOverridesFrom(commandOptions);
@@ -1142,6 +1144,8 @@ export function registerUltraCommand(program: Command, options: UltraCommandOpti
     task: string,
     commandOptions: Record<string, string | boolean | undefined>,
   ): Promise<void> => {
+    const recipeOverrides = recipesForRun();
+    if (!recipeOverrides) return;
     const guard = ultra.evaluateStartGuard({
       ...ultra.probeWorkingTree(cwd),
       stash: commandOptions.stash === true,
