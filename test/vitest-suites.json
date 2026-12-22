@@ -445,6 +445,7 @@
       "packages/ultra/test/node/storage.test.ts",
       "packages/ultra/test/node/workspaces.test.ts",
       "packages/ultra/test/policy/cheating.test.ts",
+      "packages/ultra/test/policy/rethink.test.ts",
       "packages/ultra/test/policy/rules.test.ts",
       "packages/ultra/test/policy/run.test.ts",
       "packages/ultra/test/policy/tree.test.ts",

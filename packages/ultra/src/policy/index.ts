@@ -10,6 +10,7 @@ export * from './leaf.js';
 export * from './contract.js';
 export * from './judge.js';
 export * from './plan.js';
+export * from './rethink.js';
 export * from './tree.js';
 export * from './run.js';
 export * from './excerpt.js';

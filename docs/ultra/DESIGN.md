@@ -86,6 +86,25 @@ The plan is a tree. An **area** has a planner, a **leaf** has a worker (`policy/
 - Without a usable plan the whole goal becomes one leaf: a small goal does not need a planner.
 - After the last merge the acceptance runs on `green`. What it finds goes back to the root planner.
 
+### When it gets hard
+
+The same attempt is never repeated (`policy/ladder.ts`). Each step is taken only when the one before failed:
+
+1. **Repair**: the exact failure goes back into the same workspace, at most twice, and only once for
+   the same failure.
+2. **Is the check wrong?** When the same check of the judge fails again, an arbiter compares it with
+   the criterion. The judge corrects a wrong check; the commit is examined again.
+3. **Fresh start** with a record of what failed.
+4. **Race**: two workers side by side, one of them told to take another way. The first proven result
+   counts, the other one stops.
+5. **Step back** (`policy/rethink.ts`): an agent that was not involved goes through the numbered
+   statements everybody was given and looks for the one that is not true. It has to name commands
+   that show it. A machine runs them on `green`; only then the statement is corrected for everybody.
+   The judge corrects checks that relied on it, and the planner plans the task again. The request
+   and the answers of the user are never corrected. A finished product that is rejected twice goes
+   the same way.
+6. **Blocked**, with the one question only the user can answer. Independent work goes on until then.
+
 **Dependencies.** A workspace is a git worktree, so installed packages are missing. Ignored
 `node_modules`, `.venv`, `venv` and `vendor` directories of the project appear in it through a
 throwaway overlay: tools can write there, nothing lasts, and nothing of it can enter a commit. This

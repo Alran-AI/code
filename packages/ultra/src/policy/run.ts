@@ -11,7 +11,8 @@ import { examActions, NEW_EXAM, notPassed, reduceExam, type Exam, type Subject }
 import { correctJudge, judgeActions, judgeName, NEW_JUDGE, reduceJudge, type JudgeCheck, type JudgeState } from './judge.js';
 import type { Failure } from './ladder.js';
 import { authorsOf, type Estimates } from './leaf.js';
-import { disputed, growTree, leavesOf, reduceTree, reopen, resumed, rootOf, startTree, treeActions, type Ground, type Tree } from './tree.js';
+import { amended, type Amendment } from './rethink.js';
+import { disputed, growTree, leavesOf, reduceTree, refreshed, reopen, resumed, rootOf, startTree, treeActions, type Ground, type Tree } from './tree.js';
 import type { CheckReport, ProofCommand } from './types.js';
 
 export interface RunInput {
@@ -39,7 +40,9 @@ export interface RunState {
   readonly before?: { readonly green: readonly ProofCommand[]; readonly red: readonly string[] };
   readonly judge: JudgeState;
   /** The last checks that were ready. They apply while the judge corrects one. */
-  readonly bench?: { readonly judge: string; readonly checks: readonly JudgeCheck[] };
+  readonly bench?: { readonly judge: string; readonly checks: readonly JudgeCheck[]; readonly heard: number };
+  /** Corrections of the contract that the judge has been told. */
+  readonly heard: number;
   /** Planning, building and merging, from the moment the judge is ready. */
   readonly tree?: Tree;
   /** Examination of the finished product. */
@@ -63,6 +66,7 @@ export const runPolicy: Policy<RunState | undefined> = {
         input: event.input as RunInput,
         contract: NEW_CONTRACT,
         judge: NEW_JUDGE,
+        heard: 0,
         rejected: [],
       };
     }
@@ -72,8 +76,8 @@ export const runPolicy: Policy<RunState | undefined> = {
 };
 
 /** The contract everybody works with, once nothing in it is open any more. */
-export function agreed({ contract }: RunState): Contract | undefined {
-  return contract.at === 'ready' && contract.contract.questions.length === 0 ? contract.contract : undefined;
+export function agreed({ contract, tree }: RunState): Contract | undefined {
+  return contract.at === 'ready' && contract.contract.questions.length === 0 ? amended(contract.contract, tree?.amendments ?? []) : undefined;
 }
 
 /** What has to be true for `succeeded`. */
@@ -116,8 +120,13 @@ function absorb(state: RunState, event: PolicyEvent): RunState {
 
 function groundOf(state: RunState): Ground | undefined {
   const contract = agreed(state);
-  return contract && state.bench && { contract, must: required(contract), ...state.bench };
+  if (!contract || !state.bench) return undefined;
+  const { judge, checks, heard } = state.bench;
+  return { contract, must: required(contract), judge, checks, ...(corrections(state).length > heard ? { shaky: true } : {}) };
 }
+
+/** What the contract said and what turned out to be different. */
+const corrections = ({ tree }: RunState): readonly Amendment[] => (tree?.amendments ?? []).filter(({ contract }) => contract);
 
 /** Steps that need no action of their own. */
 function advance(state: RunState): RunState {
@@ -128,11 +137,24 @@ function advance(state: RunState): RunState {
   const contract = agreed(state);
   if (!contract || !before) return state;
   if (judge.at === 'ready' && state.bench?.checks !== judge.checks) {
-    return advance({ ...state, bench: { judge: judgeName(judge.version), checks: judge.checks } });
+    const bench = { judge: judgeName(judge.version), checks: judge.checks, heard: state.heard };
+    const next = { ...state, bench };
+    if (!state.tree) return advance(next);
+    // With other checks, what passed before says nothing.
+    const tree = state.heard > (state.bench?.heard ?? 0) ? { ...state.tree, passing: [] } : state.tree;
+    return advance({ ...next, tree: refreshed(tree, groundOf(next)!) });
   }
   const ground = groundOf(state);
   if (!ground) return state;
   if (!state.tree) return advance({ ...state, tree: startTree(input.base, before.green) });
+  const wrong = corrections(state);
+  if (wrong.length > state.heard && judge.at === 'ready') {
+    const problems = wrong.slice(state.heard).map(({ said, truth, evidence }) => ({
+      id: 'contract',
+      reason: `the contract said "${said}". That is not true. Now it says "${truth}", shown by ${evidence.join(' ; ')}. Correct every check that relies on the old statement.`,
+    }));
+    return advance({ ...state, heard: wrong.length, judge: correctJudge(judge, problems), tree: refreshed(state.tree, ground) });
+  }
   const tree = growTree(state.tree, ground);
   const dispute = disputed(tree);
   if (dispute && judge.at === 'ready') {
@@ -163,7 +185,7 @@ function advance(state: RunState): RunState {
     return { ...state, rejected, verdict: { status: 'partial', reason: `the acceptance still finds: ${result.failure.text}` } };
   }
   const { acceptance: _, ...rest } = state;
-  return advance({ ...rest, rejected, tree: reopen(tree, result.failure.text) });
+  return advance({ ...rest, rejected, tree: reopen(tree, result.failure.text, rejected.length > 1) });
 }
 
 function answered(state: RunState, body: unknown): RunState {
@@ -241,7 +263,7 @@ function decide(state: RunState, view: PolicyView): Decision {
   }
   const keys = new Set(actions.map(({ key }) => key));
   // Work on a task that the planner has taken back.
-  const cancel = [...view.running].filter((key) => /^(?:build|plan|merge)\//u.test(key) && !keys.has(key));
+  const cancel = [...view.running].filter((key) => /^(?:build|plan|merge|rethink)\//u.test(key) && !keys.has(key));
   return { actions, cancel };
 }
 
