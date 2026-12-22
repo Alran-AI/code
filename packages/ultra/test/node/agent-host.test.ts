@@ -54,6 +54,7 @@ describe('the agent host', () => {
     try {
       const { said: answer } = await host({ script: 'true' });
       expect(answer?.env).toContain('PATH');
+      expect(answer?.env).toContain('ALRAN_LINK_OFF');
       expect(answer?.env).not.toContain('ULTRA_TEST_TOKEN');
     } finally {
       delete process.env.ULTRA_TEST_TOKEN;

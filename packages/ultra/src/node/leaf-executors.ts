@@ -95,9 +95,9 @@ export function leafExecutors(options: LeafExecutorOptions): Record<'work' | 'lo
   const answer = (result: CommandResult): EffectReport | { readonly agent: AgentResult } => {
     if (result.cancelled) return { outcome: { status: 'cancelled' } };
     try {
-      const agent = JSON.parse(readFileSync(result.stdoutPath, 'utf8')) as AgentResult;
-      const report = agentReport(agent);
-      return report.outcome.status === 'ok' ? { agent } : report;
+      const given = JSON.parse(readFileSync(result.stdoutPath, 'utf8')) as AgentResult;
+      const report = agentReport(given);
+      return report.outcome.status === 'ok' ? { agent: given } : report;
     } catch {
       const why = result.timedOut ? 'it ran out of time' : excerpt(readTail(result.stderrPath), 10);
       return { outcome: { status: 'failed', error: `the agent process gave no result: ${why}` } };
@@ -107,14 +107,14 @@ export function leafExecutors(options: LeafExecutorOptions): Record<'work' | 'lo
   const worked = async (input: WorkInput, workspace: Workspace, result: CommandResult): Promise<EffectReport> => {
     const got = answer(result);
     if (!('agent' in got)) return got;
-    const { agent } = got;
+    const { agent: given } = got;
     // A workspace that survived a rate limit may be older than the commit asked for now.
     const base = input.ref === input.base ? workspace.base : input.base;
     const report = (rest: Pick<WorkReport, 'commit' | 'files' | 'violations' | 'hints'>): EffectReport => ({
-      usage: agent.usage,
+      usage: given.usage,
       outcome: {
         status: 'ok',
-        value: { ...rest, base, end: agent.end as WorkReport['end'], handoff: parseHandoff(agent.text) } satisfies WorkReport,
+        value: { ...rest, base, end: given.end as WorkReport['end'], handoff: parseHandoff(given.text) } satisfies WorkReport,
       },
     });
     let commit: string;

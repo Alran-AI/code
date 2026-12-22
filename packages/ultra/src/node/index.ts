@@ -19,3 +19,4 @@ export * from './leaf-executors.js';
 export * from './supervisor.js';
 export * from './verify.js';
 export * from './history.js';
+export * from './strategy-files.js';

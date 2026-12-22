@@ -2,8 +2,8 @@
 
 Ultra is the mode of Alran Code for work that is too big for one agent. Cheap workers deliver
 reliable results because the intelligence sits in the plan, the contract and the proof. This file
-describes how it is built. What it must achieve is the product brief; where the older
-`docs/ultra-spec.md` (v1.1) disagrees, this file wins.
+describes how it is built. What it must achieve is the product brief; how to use it is in
+[`docs/ultra.md`](../ultra.md).
 
 ## 1. The one idea
 
@@ -46,9 +46,9 @@ Cloud computers can implement it later without a change above the port.
 .alran/ultra/<run-id>/
   events.jsonl      the truth
   lease.json        who drives the run: pid, process start time, boot id
-  inbox/            steer, amend, pause, stop, answer: one file each, written by rename
+  inbox/            steer, ask, answer, pause, resume, stop, limits: one file each, written by rename
   effects/<key>/    result.json written by the executor itself, plus full logs
-  contract.md       the readable contract, generated from the log
+  report.md         the readable result, generated from the log at the end
 ```
 
 Refs: `ultra/<run-id>` is the branch the human merges and only ever points at `green`.
@@ -110,6 +110,31 @@ The same attempt is never repeated (`policy/ladder.ts`). Each step is taken only
 throwaway overlay: tools can write there, nothing lasts, and nothing of it can enter a commit. This
 needs `bwrap`; without it a workspace has no dependencies.
 
+### While it runs
+
+**One reader for all.** The CLI and the TUI read the log, fold it with the same functions as the
+supervisor and draw the same `board`. They never write the log. Whoever watches a run also starts its
+process again when it is gone; a process that ends every time is reported, not waited for.
+
+**Talking.** A message is a file in the inbox. `steer` takes no short cut to
+a worker: it becomes a change of the contract, new or changed criteria get checks, and the plan follows. A
+message to a finished run opens it again. `ask` is answered by a model without tools from the log, on
+its own slot, so the work never waits for it.
+
+**Plan only.** The run ends as `stopped` with contract and plan in its log. `resume` builds exactly that.
+The forecast is the range that earlier runs of this machine needed per criterion
+(`ultra/history.jsonl` in the data directory). Without enough of them there is none.
+
+**Waiting (`--when`).** The command is an effect that repeats without a model until it succeeds. The
+run starts from the commit that is checked out then. Agents never see the output: it is untrusted.
+
+**Strategies.** Text for a role's instructions, plus globs of files that may change. The globs of the run
+hold for every part, also for parts with a strategy of their own.
+
+**Proof afterwards.** `report` and `verify` need nothing but the log and the branch. `verify` lays the
+judge's files over a clean copy and runs every command again. What only a reviewer or a person can judge
+is listed as such.
+
 ## 5. Crashes, resting, limits
 
 **Effects.** An intent without a result is recovered, never blindly repeated: is there a
@@ -129,8 +154,8 @@ attempt of a leaf.
 
 ## 6. What is reused
 
-Ultra 1 was merged into `main` on 2026-12-21 (PR #105), so nothing was lost. It stays usable until
-stage 6 replaces its surface; then it is deleted.
+Ultra 1 was merged into `main` on 2026-12-21 (PR #105), so nothing was lost: it is in the history.
+Stage 6 replaced its surface and deleted the rest.
 
 | Ultra 1 / Alran Code | Decision |
 |---|---|

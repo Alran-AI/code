@@ -175,9 +175,9 @@ function groundOf(state: RunState): Ground | undefined {
   const contract = agreed(state);
   if (!contract || !state.bench) return undefined;
   const { judge, checks, heard } = state.bench;
-  const wanted = checks.filter(({ criterion }) => contract.criteria.some(({ id }) => id === criterion));
+  const binding = checks.filter(({ criterion }) => contract.criteria.some(({ id }) => id === criterion));
   const shaky = state.wrong.length > heard || state.steers.length > 0 || onlyPlans(state);
-  return { contract, must: required(contract), judge, checks: wanted, approach: state.input.approach ?? NO_APPROACH, ...(shaky ? { shaky } : {}) };
+  return { contract, must: required(contract), judge, checks: binding, approach: state.input.approach ?? NO_APPROACH, ...(shaky ? { shaky } : {}) };
 }
 
 const onlyPlans = ({ input, go }: RunState): boolean => input.planOnly === true && go !== true;

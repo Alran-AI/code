@@ -6,15 +6,12 @@ Package `alran` (`npm install -g alran`), binary `alran`.
 
 ### Added
 
-- **Ultra** — `alran ultra "<task>"` runs a task that is too large for one agent loop: it plans a DAG
-  of bounded work packets, runs each in its own git worktree on its own branch behind a scope check, a
-  gate and an independent verifier, and hands back one reviewable branch plus a report that names what
-  is done, what is blocked and what it cost. `alran ultra plan` plans without executing; `goal` keeps
-  planning rounds until a written goal document is satisfied; `board`, `status`, `pause`, `resume`,
-  `kill`, `attach` and `report` follow a run, from the CLI or from `/ultra` in the TUI. A run is bounded
-  by a budget cap that pauses rather than kills, a worker cap, a repair cap and a round cap; it never
-  touches `main` and never pushes. Recipes for migrations, bug hunts, refactors, test generation and
-  audits can be overridden per repository from `.alran/recipes/<id>.md`. See [Ultra](ultra.md).
+- **Ultra** — `alran ultra "<goal>"` does work that is too big for one agent. It turns the goal into
+  criteria, writes the checks before anything is built, lets several workers build in their own git
+  worktrees, and merges only what is proven. The result is a branch and a report; your branch, `main`
+  and every remote stay untouched. Runs work in the background and survive crashes, restarts and rate
+  limits, within a budget and a deadline. `status`, `watch`, `ask`, `steer`, `pause`, `resume`, `stop`,
+  `report` and `verify` follow a run, from the CLI or with `/ultra` in the TUI. See [Ultra](ultra.md).
 
 ### Added
 

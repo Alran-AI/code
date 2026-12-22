@@ -146,7 +146,8 @@ export async function hostAgent(job: AgentJob, options: AgentHostOptions): Promi
         cwd: job.dir,
         stdin: job.prompt,
         timeoutMs: job.timeoutMs + 60_000,
-        env: { ...cleanEnv(process.env), ALRAN_DATA_DIR: data },
+        // Other sessions must not be able to talk to a worker.
+        env: { ...cleanEnv(process.env), ALRAN_DATA_DIR: data, ALRAN_LINK_OFF: '1' },
       },
     );
     return judge(run, gateway, kind);

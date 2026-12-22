@@ -84,6 +84,20 @@ export function tellContract(state: RunState): readonly string[] {
   ];
 }
 
+/** The plan, in the order it can be built. */
+export function tellPlan({ tree }: RunState): readonly string[] {
+  if (!tree) return [];
+  const parts = [
+    ...tree.leaves.filter(({ state }) => state.at !== 'dropped').map(({ task }) => task),
+    ...tree.areas.flatMap(({ task }) => (task ? [task] : [])),
+  ];
+  return [
+    `The plan has ${String(parts.length)} ${parts.length === 1 ? 'part' : 'parts'}:`,
+    ...parts.map(({ id, goal, after, kind }) => `  ${id}${kind === 'area' ? ' (planned in detail later)' : ''}: ${first(goal, 160)}${after.length > 0 ? `  [after ${after.join(', ')}]` : ''}`),
+    ...tree.decisions.map(({ text, reason }) => `  Decided: ${first(text, 200)} (${first(reason, 120)})`), '',
+  ];
+}
+
 const STANDING = { checked: 'proven by a check', reviewed: 'seen by a reviewer', yours: 'please look yourself', open: 'NOT proven' } as const;
 
 /** The end of a run: what is proven, what is not, where it is and what it cost. */
@@ -93,6 +107,7 @@ export function tellEnd(state: RunState, events: readonly EngineEvent[]): readon
   const spent = events.reduce((sum, event) => (event.type === 'effect.result' || event.type === 'effect.lost' ? addUsage(sum, event.usage) : sum), NO_USAGE);
   const remarks = [...new Set([...(state.tree ? leavesOf(state.tree) : []).flatMap((leaf) => leaf.remarks), ...(state.acceptance?.remarks ?? [])])];
   const { delivered, before } = state;
+  if (state.input.planOnly && !state.go && !delivered) return ['', ...tellPlan(state), `Nothing has been built yet. Let it build with: alran ultra resume ${state.runId}`];
   const amendments = state.tree?.amendments ?? [];
   return [
     '', `${last.status.toUpperCase()}: ${last.reason}`, '',

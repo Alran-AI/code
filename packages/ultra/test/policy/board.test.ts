@@ -52,7 +52,7 @@ describe('the board', () => {
       '       The full check of the finished product',
       'You    Nothing needed',
     ]);
-    const long = { ...VIEW, title: '請求書'.repeat(30), now: Array.from({ length: 9 }, (_, n) => `\u001B[31mtask ${String(n)}\u001B[0m ${'x'.repeat(100)}\u0007`), you: [`Say how to go on: ${'word '.repeat(40)}end`] };
+    const long = { ...VIEW, title: '\u8ACB\u6C42\u66F8'.repeat(30), now: Array.from({ length: 9 }, (_, n) => `\u001B[31mtask ${String(n)}\u001B[0m ${'x'.repeat(100)}\u0007`), you: [`Say how to go on: ${'word '.repeat(40)}end`] };
     for (const width of [80, 60, 40]) {
       const lines = drawBoard(long, width);
       // eslint-disable-next-line no-control-regex
