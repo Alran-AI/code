@@ -42,14 +42,14 @@ export interface GuardResult {
 
 export function guardChange(
   change: Change,
-  leaf: Pick<LeafSpec, 'scope' | 'forbidden' | 'mayChangeTests'>,
+  leaf: Pick<LeafSpec, 'scope' | 'forbidden' | 'mayChangeTests' | 'tests'>,
 ): GuardResult {
   if (change.files.length === 0) {
     return { violations: [{ rule: 'empty', detail: 'nothing in the workspace was changed' }], hints: [] };
   }
   const violations: Violation[] = [];
   const hints: string[] = [];
-  const granted = (file: string): boolean => leaf.mayChangeTests === true || leaf.scope.includes(file);
+  const granted = (file: string, named = leaf.scope): boolean => leaf.mayChangeTests === true || named.includes(file);
 
   const secret = change.files.filter((file) => isDeniedPath(file, ULTRA_DENY_PATHS) || /^\.env(?:\.|$)|^secrets\//u.test(file));
   for (const file of secret) {
@@ -66,7 +66,7 @@ export function guardChange(
   for (const file of rest) {
     if (isTestPath(file)) {
       if (!change.existing.includes(file)) continue;
-      if (granted(file)) hints.push(`${file}: an existing test was changed, with permission`);
+      if (granted(file, leaf.tests)) hints.push(`${file}: an existing test was changed, with permission`);
       else violations.push({ rule: 'tests', file, detail: 'this test existed before and must stay as it is' });
     } else if (CHECK_CONFIG.test(file)) {
       // A new one counts too: it can make a runner skip what it ran before.

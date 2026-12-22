@@ -13,6 +13,7 @@ import {
   type CheckInput,
   type CheckReport,
   type CheckResult,
+  type CombineInput,
   type DeliverInput,
   type LookInput,
   type ProofCommand,
@@ -22,6 +23,7 @@ import {
 import { agentReport, cleanEnv, type AgentJob, type AgentResult } from './agent-host.js';
 import { changeOf, diffOf, MAX_DIFF } from './change.js';
 import type { Git } from './git.js';
+import { Integrator } from './integrator.js';
 import { readTail } from './processes.js';
 import { boxed } from './sandbox.js';
 import { UnusableWorkspace } from './worktrees.js';
@@ -46,7 +48,7 @@ const MINUTE = 60_000;
 /** The part of a diff that fits into a prompt; the reader can look at the rest itself. */
 const SHOWN_DIFF = 60_000;
 
-export function leafExecutors(options: LeafExecutorOptions): Record<'work' | 'look' | 'check' | 'author' | 'deliver', Executor> {
+export function leafExecutors(options: LeafExecutorOptions): Record<'work' | 'look' | 'check' | 'author' | 'combine' | 'deliver', Executor> {
   const { workspaces, git } = options;
   const hidden = [...(options.hidden ?? []), ...(options.judges ? [options.judges] : [])];
 
@@ -102,11 +104,13 @@ export function leafExecutors(options: LeafExecutorOptions): Record<'work' | 'lo
     const got = answer(result);
     if (!('agent' in got)) return got;
     const { agent } = got;
+    // A workspace that survived a rate limit may be older than the commit asked for now.
+    const base = input.ref === input.base ? workspace.base : input.base;
     const report = (rest: Pick<WorkReport, 'commit' | 'files' | 'violations' | 'hints'>): EffectReport => ({
       usage: agent.usage,
       outcome: {
         status: 'ok',
-        value: { ...rest, end: agent.end as WorkReport['end'], handoff: parseHandoff(agent.text) } satisfies WorkReport,
+        value: { ...rest, base, end: agent.end as WorkReport['end'], handoff: parseHandoff(agent.text) } satisfies WorkReport,
       },
     });
     let commit: string;
@@ -117,7 +121,7 @@ export function leafExecutors(options: LeafExecutorOptions): Record<'work' | 'lo
       if (!(error instanceof UnusableWorkspace)) throw error;
       return report({ commit: input.ref, files: [], hints: [], violations: [{ rule: 'scope', detail: error.message }] });
     }
-    const change = await changeOf(git, input.base, commit);
+    const change = await changeOf(git, base, commit);
     if (change.diff.length > MAX_DIFF) {
       const detail = 'the change is larger than 4 MB; build output and downloads do not belong into the result';
       return report({ commit, files: change.files.slice(0, 100), hints: [], violations: [{ rule: 'scope', detail }] });
@@ -260,6 +264,16 @@ export function leafExecutors(options: LeafExecutorOptions): Record<'work' | 'lo
       return { lost: true };
     },
   };
+
+  /** Only makes objects that nothing refers to, so doing it twice is harmless. */
+  const integrator = new Integrator(git.cwd);
+  const combine: Executor = {
+    async start({ input }) {
+      const { head, commit, message } = input as CombineInput;
+      return { outcome: { status: 'ok', value: await integrator.combine(head, commit, message) } };
+    },
+  };
+
   /** Hands the result over as a branch. It never moves a branch that is already there. */
   const deliver: Executor = {
     async start({ input }) {
@@ -272,7 +286,7 @@ export function leafExecutors(options: LeafExecutorOptions): Record<'work' | 'lo
       return { outcome: { status: 'failed', error: there.code === 0 ? `the branch ${branch} is already there` : excerpt(made.stderr, 5) } };
     },
   };
-  return { work, look, check, author, deliver };
+  return { work, look, check, author, combine, deliver };
 }
 
 const pick = ({ system, prompt }: Pick<WorkInput, 'system' | 'prompt'>): Pick<AgentJob, 'system' | 'prompt'> => ({ system, prompt });

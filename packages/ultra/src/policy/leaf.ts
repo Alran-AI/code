@@ -18,13 +18,13 @@ export interface WorkInput {
   readonly continue: boolean;
   /** Commit to start from. */
   readonly ref: string;
-  /** Commit the whole change of the leaf is measured against. */
+  /** Commit the whole change of the leaf is measured against. Equal to `ref` for a fresh start. */
   readonly base: string;
   /** Lay the open checks of this judge into the workspace, for the worker to run. */
   readonly judge?: string;
   readonly system: string;
   readonly prompt: string;
-  readonly rules: Pick<LeafSpec, 'scope' | 'forbidden' | 'mayChangeTests'>;
+  readonly rules: Pick<LeafSpec, 'scope' | 'forbidden' | 'mayChangeTests' | 'tests'>;
 }
 
 export interface Attempt {
@@ -56,10 +56,8 @@ export interface WrongCheck {
 
 export interface LeafState {
   readonly spec: LeafSpec;
-  /** The change is measured against this commit. */
+  /** A fresh start begins here, and the change is measured against it. */
   readonly base: string;
-  /** A fresh start begins here. */
-  readonly from: string;
   /** Oldest first; the last one is under way or decided. */
   readonly attempts: readonly Attempt[];
   readonly stage: Stage;
@@ -79,8 +77,8 @@ const DISPUTE_TRIES = 2;
 /** One commit is examined at most this often with corrected checks. */
 const ROUNDS = 3;
 
-export function startLeaf(spec: LeafSpec, base: string, from = base): LeafState {
-  return { spec, base, from, attempts: [{ n: 1, move: 'first' }], stage: { at: 'work' }, settled: [], remarks: [], evidence: [] };
+export function startLeaf(spec: LeafSpec, base: string): LeafState {
+  return { spec, base, attempts: [{ n: 1, move: 'first' }], stage: { at: 'work' }, settled: [], remarks: [], evidence: [] };
 }
 
 const current = (leaf: LeafState): Attempt => leaf.attempts.at(-1)!;
@@ -129,7 +127,7 @@ export function leafActions(leaf: LeafState, estimates: Estimates): readonly Act
       const input: WorkInput = {
         workspace: `${spec.id}/${String(first.n)}`,
         continue: repair,
-        ref: repair ? (before.findLast((entry) => entry.commit)?.commit ?? leaf.from) : leaf.from,
+        ref: repair ? (before.findLast((entry) => entry.commit)?.commit ?? base) : base,
         base,
         ...(spec.judge ? { judge: spec.judge } : {}),
         system: WORKER,
@@ -138,6 +136,7 @@ export function leafActions(leaf: LeafState, estimates: Estimates): readonly Act
           scope: spec.scope,
           forbidden: spec.forbidden,
           ...(spec.mayChangeTests ? { mayChangeTests: true } : {}),
+          ...(spec.tests ? { tests: spec.tests } : {}),
         },
       };
       return [{
@@ -187,8 +186,8 @@ export function reduceLeaf(leaf: LeafState, { action, outcome, model }: Settled)
     if (action.key !== `${spec.id}/${String(current(leaf).n)}/work`) return leaf;
     const known = update(leaf, model ? { model } : {});
     if (outcome.status === 'failed') return fail(known, failure('agent', `The worker broke off: ${outcome.error}`));
-    const { commit, files, hints, handoff, violations } = outcome.value as WorkReport;
-    const done = update(known, { commit, files, hints, handoff });
+    const { commit, base, files, hints, handoff, violations } = outcome.value as WorkReport;
+    const done = { ...update(known, { commit, files, hints, handoff }), base };
     if (violations.length > 0) {
       const text = violations.map(({ file, detail }) => (file ? `${file}: ${detail}` : detail)).join('\n');
       return fail(done, failure('rule', `${text}\nThis is refused no matter how good the rest is. Undo it.`, text));

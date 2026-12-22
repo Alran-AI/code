@@ -81,6 +81,7 @@ const join = (...parts: readonly string[]): string => parts.filter((part) => par
 function contract(leaf: Brief): string {
   return join(
     section('Task', leaf.goal),
+    section('What this is a part of (others build the rest; only the task above counts here)', leaf.context ? quoted('context', leaf.context) : ''),
     section('Done when', list(leaf.criteria.map(({ id, text }) => `${id}: ${text}`))),
     section('Interfaces to keep', list(leaf.interfaces)),
     section('Decisions that apply', list(leaf.decisions)),

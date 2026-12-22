@@ -8,10 +8,11 @@
 import type { Action, Decision, EndStatus, Policy, PolicyEvent, PolicyView } from '../engine/index.js';
 import { answer, contractActions, NEW_CONTRACT, reduceContract, type Contract, type ContractCriterion, type ContractState } from './contract.js';
 import { examActions, NEW_EXAM, notPassed, reduceExam, type Exam, type Subject } from './exam.js';
-import { correctJudge, judgeActions, judgeName, NEW_JUDGE, reduceJudge, type JudgeState } from './judge.js';
+import { correctJudge, judgeActions, judgeName, NEW_JUDGE, reduceJudge, type JudgeCheck, type JudgeState } from './judge.js';
 import type { Failure } from './ladder.js';
-import { authorsOf, leafActions, provenCommit, reduceLeaf, resumeLeaf, startLeaf, type Estimates, type LeafState } from './leaf.js';
-import type { CheckReport, LeafSpec, ProofCommand } from './types.js';
+import { authorsOf, type Estimates } from './leaf.js';
+import { disputed, growTree, leavesOf, reduceTree, reopen, resumed, rootOf, startTree, treeActions, type Ground, type Tree } from './tree.js';
+import type { CheckReport, ProofCommand } from './types.js';
 
 export interface RunInput {
   /** What the user typed. */
@@ -37,8 +38,10 @@ export interface RunState {
   /** The project's checks as they were before anything was built. */
   readonly before?: { readonly green: readonly ProofCommand[]; readonly red: readonly string[] };
   readonly judge: JudgeState;
-  /** One after the other; a later one mends what the acceptance found. */
-  readonly leaves: readonly LeafState[];
+  /** The last checks that were ready. They apply while the judge corrects one. */
+  readonly bench?: { readonly judge: string; readonly checks: readonly JudgeCheck[] };
+  /** Planning, building and merging, from the moment the judge is ready. */
+  readonly tree?: Tree;
   /** Examination of the finished product. */
   readonly acceptance?: Exam;
   /** Why earlier acceptances failed. */
@@ -60,7 +63,6 @@ export const runPolicy: Policy<RunState | undefined> = {
         input: event.input as RunInput,
         contract: NEW_CONTRACT,
         judge: NEW_JUDGE,
-        leaves: [],
         rejected: [],
       };
     }
@@ -106,10 +108,15 @@ function absorb(state: RunState, event: PolicyEvent): RunState {
       return { ...state, delivered: { commit, branch, ...(outcome.status === 'failed' ? { error: outcome.error } : {}) } };
     }
     default: {
-      const leaf = state.leaves.at(-1);
-      return leaf ? { ...state, leaves: [...state.leaves.slice(0, -1), reduceLeaf(leaf, event)] } : state;
+      const ground = groundOf(state);
+      return state.tree && ground ? { ...state, tree: reduceTree(state.tree, event, ground) } : state;
     }
   }
+}
+
+function groundOf(state: RunState): Ground | undefined {
+  const contract = agreed(state);
+  return contract && state.bench && { contract, must: required(contract), ...state.bench };
 }
 
 /** Steps that need no action of their own. */
@@ -119,22 +126,32 @@ function advance(state: RunState): RunState {
   if (state.contract.at === 'failed') return { ...state, verdict: { status: 'blocked', reason: state.contract.reason } };
   if (state.contract.at === 'ready' && state.contract.contract.questions.length > 0 && !input.ask) return advance(answered(state, {}));
   const contract = agreed(state);
-  if (!contract || judge.at !== 'ready' || !before) return state;
-
-  const leaf = state.leaves.at(-1);
-  if (!leaf) return { ...state, leaves: [startLeaf(leafSpec(state, contract), input.base)] };
-  if (leaf.stage.at === 'waiting') {
-    const { wrong } = leaf.stage;
-    if (judgeName(judge.version) === leaf.spec.judge && judge.checks.some(({ id }) => wrong.some((entry) => entry.id === id))) return { ...state, judge: correctJudge(judge, wrong) };
-    const { proof } = leafSpec(state, contract);
-    return { ...state, leaves: [...state.leaves.slice(0, -1), resumeLeaf(leaf, judgeName(judge.version), proof)] };
+  if (!contract || !before) return state;
+  if (judge.at === 'ready' && state.bench?.checks !== judge.checks) {
+    return advance({ ...state, bench: { judge: judgeName(judge.version), checks: judge.checks } });
   }
-  if (leaf.stage.at === 'stuck') {
-    return { ...state, verdict: { status: candidate(state) ? 'partial' : 'blocked', reason: leaf.stage.reason } };
+  const ground = groundOf(state);
+  if (!ground) return state;
+  if (!state.tree) return advance({ ...state, tree: startTree(input.base, before.green) });
+  const tree = growTree(state.tree, ground);
+  const dispute = disputed(tree);
+  if (dispute && judge.at === 'ready') {
+    const wrong = judge.checks.filter(({ id }) => dispute.wrong.some((entry) => entry.id === id)).map(({ id }) => id);
+    if (dispute.judge === ground.judge && wrong.length > 0) {
+      const passing = tree.passing.filter((id) => !wrong.includes(id));
+      return { ...state, tree: { ...tree, passing }, judge: correctJudge(judge, dispute.wrong) };
+    }
+    return advance({ ...state, tree: resumed(tree, dispute.id, ground) });
   }
-  if (leaf.stage.at !== 'proven') return state;
+  const root = rootOf(tree);
+  if (root.state.at === 'stuck') {
+    const found = state.rejected.at(-1);
+    const reason = found ? `the acceptance still finds: ${found.text}\n\nNobody could mend it: ${root.state.reason}` : root.state.reason;
+    return { ...state, tree, verdict: { status: tree.green === input.base ? 'blocked' : 'partial', reason } };
+  }
+  if (root.state.at !== 'done') return tree === state.tree ? state : { ...state, tree };
 
-  if (!acceptance) return { ...state, acceptance: NEW_EXAM };
+  if (!acceptance) return { ...state, tree, acceptance: NEW_EXAM };
   const result = acceptance.stage;
   if (result.at === 'passed') {
     return { ...state, verdict: { status: 'succeeded', reason: `all ${String(required(contract).length)} criteria hold` } };
@@ -146,8 +163,7 @@ function advance(state: RunState): RunState {
     return { ...state, rejected, verdict: { status: 'partial', reason: `the acceptance still finds: ${result.failure.text}` } };
   }
   const { acceptance: _, ...rest } = state;
-  const next = { ...rest, rejected };
-  return { ...next, leaves: [...state.leaves, startLeaf(leafSpec(next, contract), input.base, provenCommit(leaf))] };
+  return advance({ ...rest, rejected, tree: reopen(tree, result.failure.text) });
 }
 
 function answered(state: RunState, body: unknown): RunState {
@@ -159,47 +175,36 @@ function answered(state: RunState, body: unknown): RunState {
   return { ...state, contract: changed ? { at: 'write', tries: 0, answers: contract.decisions } : { at: 'ready', contract } };
 }
 
-function leafSpec(state: RunState, contract: Contract): LeafSpec {
-  const checks = state.judge.at === 'ready' ? state.judge.checks : [];
-  const must = required(contract);
-  const extras = contract.criteria.filter(({ priority }) => priority === 'could').map(({ text }) => `Optional, only if it is cheap: ${text}`);
-  const found = state.rejected.at(-1);
-  return {
-    id: `build-${String(state.rejected.length + 1)}`,
-    goal: found
-      ? `${contract.goal}\n\nThis is built already. An examination of the product found the following, and your task is to put it right without breaking the rest:\n${found.text}`
-      : contract.goal,
-    criteria: must.map(({ id, text }) => ({ id, text })),
-    scope: ['**', ...contract.tests],
-    forbidden: contract.forbidden,
-    interfaces: contract.interfaces,
-    decisions: [...contract.decisions, ...contract.outOfScope.map((text) => `Not part of this: ${text}`), ...extras],
-    proof: [...(state.before?.green ?? []), ...checks],
-    judge: judgeName('version' in state.judge ? state.judge.version : 1),
-    // Where no machine decides, more eyes have to.
-    risk: must.some(({ id, proof }) => proof === 'machine' && !checks.some(({ criterion }) => criterion === id)) ? 'high' : 'normal',
-  };
-}
-
-/** The last commit that a whole examination has let through. */
-export function candidate({ leaves }: RunState): string | undefined {
-  return leaves.map(provenCommit).findLast((commit) => commit !== undefined);
+/** The last commit where everything that was put together was proven together. */
+export function candidate({ tree, input }: RunState): string | undefined {
+  return tree && tree.green !== input.base ? tree.green : undefined;
 }
 
 function product(state: RunState): Subject | undefined {
-  const leaf = state.leaves.at(-1);
-  const [commit, contract] = [leaf && provenCommit(leaf), agreed(state)];
-  if (!leaf || !commit || !contract) return undefined;
+  const { tree, input, rejected } = state;
+  const ground = groundOf(state);
+  if (!tree || !ground) return undefined;
+  const { contract, must, checks, judge } = ground;
   return {
-    id: `accept/${String(state.rejected.length + 1)}`,
-    brief: { ...leaf.spec, goal: contract.goal },
-    commit,
-    base: state.input.base,
-    proof: leaf.spec.proof,
-    ...(leaf.spec.judge ? { judge: leaf.spec.judge } : {}),
+    id: `accept/${String(rejected.length + 1)}`,
+    brief: {
+      goal: contract.goal,
+      criteria: must.map(({ id, text }) => ({ id, text })),
+      scope: ['**'],
+      interfaces: contract.interfaces,
+      decisions: [
+        ...contract.decisions,
+        ...tree.decisions.map(({ id, text }) => `${id}: ${text}`),
+        ...contract.outOfScope.map((text) => `Not part of this: ${text}`),
+      ],
+    },
+    commit: tree.green,
+    base: input.base,
+    proof: [...tree.holds, ...checks],
+    judge,
     angles: ['behaviour', 'request'],
     hints: [],
-    authors: [...new Set(state.leaves.flatMap(authorsOf))],
+    authors: [...new Set(leavesOf(tree).flatMap(authorsOf))],
   };
 }
 
@@ -214,11 +219,13 @@ function wanted(state: RunState): readonly Action[] {
   }];
   const settled = agreed(state);
   if (!settled) return [...looking, ...contractActions(contract, input.goal, input.base, estimates.look)];
-  if (judge.at !== 'ready') return [...looking, ...judgeActions(judge, judged(settled), input.base, estimates.work, estimates.look)];
+  const ground = groundOf(state);
+  // While a check is being corrected, everybody else goes on.
+  const building = state.tree && ground && !acceptance ? treeActions(state.tree, ground, estimates) : [];
+  if (judge.at !== 'ready') return [...looking, ...judgeActions(judge, judged(settled), input.base, estimates.work, estimates.look), ...building];
   const about = acceptance && product(state);
   if (about) return examActions(acceptance, about, estimates.look);
-  const leaf = state.leaves.at(-1);
-  return leaf ? leafActions(leaf, estimates) : looking;
+  return [...looking, ...building];
 }
 
 function decide(state: RunState, view: PolicyView): Decision {
@@ -232,7 +239,10 @@ function decide(state: RunState, view: PolicyView): Decision {
   if (starved) {
     return end(state, { status: candidate(state) ? 'partial' : 'blocked', reason: 'the limits of this run are reached' });
   }
-  return { actions };
+  const keys = new Set(actions.map(({ key }) => key));
+  // Work on a task that the planner has taken back.
+  const cancel = [...view.running].filter((key) => /^(?:build|plan|merge)\//u.test(key) && !keys.has(key));
+  return { actions, cancel };
 }
 
 /** What was proven is handed over, however the run ends. */
@@ -257,13 +267,13 @@ export interface Standing {
 export function standing(state: RunState): readonly Standing[] {
   const contract = agreed(state);
   if (!contract) return [];
-  const leaf = state.leaves.findLast((entry) => provenCommit(entry) !== undefined);
+  const seen = state.tree ? leavesOf(state.tree).flatMap(({ evidence }) => evidence) : [];
   const accepted = state.acceptance?.stage.at === 'passed';
   return contract.criteria.map((criterion): Standing => {
-    const evidence = [...(state.acceptance?.evidence ?? []), ...(leaf?.evidence ?? [])]
+    const evidence = [...(state.acceptance?.evidence ?? []), ...seen]
       .filter((entry) => entry.criterion === criterion.id)
       .map((entry) => entry.evidence);
-    const checks = (leaf?.spec.proof ?? []).filter((proof) => proof.criterion === criterion.id);
+    const checks = state.judge.checks.filter((proof) => proof.criterion === criterion.id);
     if (criterion.proof === 'human') return { criterion, state: 'yours', evidence };
     if (!accepted || criterion.priority === 'could') return { criterion, state: 'open', evidence };
     return { criterion, state: checks.length > 0 ? 'checked' : 'reviewed', evidence: [...checks.map(({ command }) => command), ...evidence] };
