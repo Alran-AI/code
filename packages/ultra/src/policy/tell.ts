@@ -1,0 +1,89 @@
+/** What happened, in lines a person can read. Works without color and in 80 columns. */
+
+import { NO_USAGE, addUsage, type EngineEvent } from '../engine/index.js';
+import { agreed, standing, type RunState } from './run.js';
+
+const STEPS: readonly (readonly [RegExp, (match: RegExpExecArray) => string])[] = [
+  [/^before\//u, () => 'running the checks of the project as it is now'],
+  [/^contract\/(?:write|answered)-1$/u, () => 'writing down what has to be true at the end'],
+  [/^contract\/critic-\d+-1$/u, () => 'another model compares that with your request'],
+  [/^judge\/v1\/write-1$/u, () => 'writing checks, before anything is built'],
+  [/^judge\/v(\d+)\/write-1$/u, () => 'correcting the checks'],
+  [/^judge\/v\d+\/trial$/u, () => 'running the checks without the product: they have to fail now'],
+  [/^judge\/v\d+\/critic-1$/u, () => 'another model looks for mistakes in the checks'],
+  [/^build-\d+\/(\d+)\/work$/u, ([, n]) => `building, attempt ${n!}`],
+  [/^build-\d+\/[\d.]+\/check-1$/u, () => 'checking the result in a clean copy'],
+  [/^(?:build-\d+\/[\d.]+|accept\/\d+)\/review-(\w+)-1$/u, ([, angle]) => `reviewing: ${ANGLES[angle!] ?? angle!}`],
+  [/\/reproduce(?:-again)?$/u, () => 'repeating the reported defects'],
+  [/\/refute-1$/u, () => 'another model tries to refute the reported defects'],
+  [/\/dispute-1$/u, () => 'the same check fails again: is the check wrong?'],
+  [/^accept\/\d+\/check-1$/u, () => 'examining the finished product'],
+  [/^deliver\//u, () => 'handing over the result'],
+];
+
+const ANGLES: Readonly<Record<string, string>> = {
+  diff: 'the change',
+  behaviour: 'using the product like a user',
+  request: 'is everything there that was asked for?',
+};
+
+const time = (at: number): string => new Date(at).toTimeString().slice(0, 5);
+const first = (text: string, length: number): string => {
+  const line = text.replaceAll(/\s+/gu, ' ').trim();
+  return line.length <= length ? line : `${line.slice(0, length - 1)}…`;
+};
+
+/** One event as lines. Most events say nothing: they matter to the machine only. */
+export function tell(event: EngineEvent): readonly string[] {
+  const at = time(event.at);
+  switch (event.type) {
+    case 'effect.intent': {
+      for (const [pattern, say] of STEPS) {
+        const match = pattern.exec(event.action.key);
+        if (match) return event.run > 1 ? [] : [`${at}  ${say(match)}${event.model ? `  (${first(event.model.model, 30)})` : ''}`];
+      }
+      return [];
+    }
+    case 'effect.result': {
+      const { outcome } = event;
+      if (outcome.status === 'throttled' || outcome.status === 'outage') return [`${at}  the model provider is busy or down; going on by itself later`];
+      if (outcome.status === 'failed') return [`${at}  failed: ${first(outcome.error, 60)}`];
+      return [];
+    }
+    case 'rest.started':
+      return [`${at}  waiting for: ${event.wakes.map(({ why }) => why).join(', ') || 'a message'}`];
+    default:
+      return [];
+  }
+}
+
+/** The contract as soon as it is agreed on. */
+export function tellContract(state: RunState): readonly string[] {
+  const contract = agreed(state);
+  if (!contract) return [];
+  return [
+    '', 'What has to be true at the end:',
+    ...contract.criteria.map(({ id, text, priority }) => `  ${id} ${priority === 'must' ? '' : `(${priority}) `}${text}`),
+    ...contract.decisions.map((text) => `  Decided: ${text}`), '',
+  ];
+}
+
+const STANDING = { checked: 'proven by a check', reviewed: 'seen by a reviewer', yours: 'please look yourself', open: 'NOT proven' } as const;
+
+/** The end of a run: what is proven, what is not, where it is and what it cost. */
+export function tellEnd(state: RunState, events: readonly EngineEvent[]): readonly string[] {
+  const last = events.at(-1);
+  if (last?.type !== 'run.finished') return [];
+  const spent = events.reduce((sum, event) => (event.type === 'effect.result' || event.type === 'effect.lost' ? addUsage(sum, event.usage) : sum), NO_USAGE);
+  const remarks = [...new Set([...state.leaves.flatMap((leaf) => leaf.remarks), ...(state.acceptance?.remarks ?? [])])];
+  const { delivered, before } = state;
+  return [
+    '', `${last.status.toUpperCase()}: ${last.reason}`, '',
+    ...standing(state).map(({ criterion, state: how }) => `  ${criterion.id} ${STANDING[how]}: ${criterion.text}`),
+    ...(before?.red.length ? ['', 'Already red before this run, and not looked at:', ...before.red.map((id) => `  ${id}`)] : []),
+    ...(remarks.length > 0 ? ['', 'Remarks of the reviewers:', ...remarks.map((text) => `  ${first(text, 300)}`)] : []),
+    '',
+    delivered && !delivered.error ? `Result: branch ${delivered.branch} (git diff HEAD...${delivered.branch})` : 'There is no result to look at.',
+    `Used: ${spent.usd.toFixed(2)} USD, ${String(Math.round(spent.tokens / 1_000))}k tokens, ${String(Math.round((last.at - events[0]!.at) / 60_000))} minutes`,
+  ];
+}

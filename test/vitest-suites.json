@@ -437,6 +437,7 @@
       "packages/agent-extension/src/skill-catalog-window.test.ts",
       "packages/ultra/test/engine/engine.test.ts",
       "packages/ultra/test/node/agent-host.test.ts",
+      "packages/ultra/test/node/supervisor.test.ts",
       "packages/ultra/test/node/autostart.test.ts",
       "packages/ultra/test/node/gateway.test.ts",
       "packages/ultra/test/node/kill.test.ts",

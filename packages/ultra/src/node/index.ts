@@ -16,3 +16,4 @@ export * from './sandbox.js';
 export * from './agent-host.js';
 export * from './change.js';
 export * from './leaf-executors.js';
+export * from './supervisor.js';

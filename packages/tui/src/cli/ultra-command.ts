@@ -11,6 +11,7 @@
 import { existsSync, readFileSync, readSync, readdirSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
 import { Command, Option } from 'commander';
+import { registerUltraRunCommands } from './ultra-run-command.js';
 import * as ultra from '@alran/ultra';
 import {
   createUltraAcceptanceAdapter,
@@ -756,6 +757,8 @@ export function registerUltraCommand(program: Command, options: UltraCommandOpti
     .command('ultra')
     .description('Ultra: plan large multi-packet tasks and hand back a reviewable branch')
     .showHelpAfterError();
+
+  registerUltraRunCommands(root, { cwd, write, exit });
 
   const applyTaskOptions = (command: Command): Command =>
     command
