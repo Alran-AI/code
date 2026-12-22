@@ -22,3 +22,4 @@ Engine edits are listed in `packages/tui/src/tui/engine/LOCAL_CHANGES.md` instea
 | `widgets/editor/editor.ts`, `app.ts`, `launcher.ts`, `../types/tui-app.ts` | Prompt history is kept across runs (`features/history/prompt-history-store.ts`). |
 | `controller/interaction/input-flow.ts` | `?` on an empty prompt opens the shortcut list. |
 | `features/settings/hotkeys-picker.ts` | The list no longer shows internal binding names. |
+| `transcript/view.ts`, `shell/chat-layout.ts` | A click on a tool row opens or folds it (`toggleRow`). |

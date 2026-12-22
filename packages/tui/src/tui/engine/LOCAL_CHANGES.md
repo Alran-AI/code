@@ -253,7 +253,7 @@ Remove `L024` when the selected Pi baseline natively matches legacy-terminal `Ct
 
 - Product contract: in fullscreen mode a click places the prompt cursor, takes a completion from the open menu and chooses a row of a picker.
 - Cause: only the scrollbar and layout components with their own handler reacted to the mouse.
-- Minimal difference: `Editor.handleMouse` (text rows place the cursor and still return false so selection starts; menu rows complete like Tab), `SelectList.hasRow` / `activateRow` / `indexAtRow` over the rows of the last render, and `TuiAltScreen` requests a render after a press, because input it consumes draws nothing by itself.
+- Minimal difference: `Editor.handleMouse` (text rows place the cursor and still return false so selection starts; menu rows complete like Tab), `SelectList.hasRow` / `activateRow` / `indexAtRow` over the rows of the last render, and `TuiAltScreen` requests a render after a press or release, because input it consumes draws nothing by itself.
 - Tradeoff: clicking a picker row chooses it at once, like Enter.
 - Evidence: `packages/tui/test/unit/tui-mouse-click.test.ts`.
 - Removal condition: upstream offers click handling for editor and lists.

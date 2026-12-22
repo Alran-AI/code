@@ -646,7 +646,7 @@ export class TuiAltScreen extends TuiBase implements ViewportTUI {
 				dispatchLayoutMouseEvent(this.currentLayout, toTuiMouseEvent(mouseEvent));
 			if (!handled && !handledByLayout) this.handleSelectionMouseEvent(mouseEvent);
 			// A click can move a cursor or choose an entry; input consumed here draws nothing by itself.
-			if (toTuiMouseEvent(mouseEvent).action === "press") this.requestRender();
+			if (toTuiMouseEvent(mouseEvent).action !== "drag") this.requestRender();
 			return { consume: true };
 		}
 		if (this.isMouseSequence(data)) return { consume: true };

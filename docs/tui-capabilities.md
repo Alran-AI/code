@@ -389,7 +389,8 @@ it to return to the end.
 
 The mouse also places the cursor in the prompt, takes an entry from the `/` and `@`
 menus, chooses a row in pickers, questions and permission prompts, and switches sessions
-in `/sessions`. Everything stays reachable by keyboard.
+in `/sessions`. A click on a tool row shows all of its output, or folds it away.
+Dragging still selects text. Everything stays reachable by keyboard.
 
 The last 100 prompts are kept in `tui/prompt-history.json` in the data directory
 (owner-readable only), so `Up` and `Ctrl+R` also find what was sent before a restart.

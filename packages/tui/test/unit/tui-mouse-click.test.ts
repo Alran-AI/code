@@ -5,6 +5,8 @@ import { Editor } from '../../src/tui/engine/public.js';
 import { TuiPermissionPicker } from '../../src/tui/features/interaction/permission-picker.js';
 import { guardTypeahead } from '../../src/tui/features/interaction/typeahead-guard.js';
 import { TuiSessionManager } from '../../src/tui/features/session/manager.js';
+import { createTranscriptCell } from '../../src/tui/transcript/model.js';
+import { TranscriptView } from '../../src/tui/transcript/view.js';
 import { TuiInlinePanelHost } from '../../src/tui/shell/inline-panel.js';
 
 const CLICK = { action: 'press', button: 'primary' } as const;
@@ -131,5 +133,59 @@ describe('click on a saved session', () => {
     const { manager, onSelect } = sessionList();
     expect(manager.handleMouse({ ...CLICK, x: 5, y: 0 })).toBe(false);
     expect(onSelect).not.toHaveBeenCalled();
+  });
+});
+
+describe('click on a tool row', () => {
+  function view() {
+    return new TranscriptView(() => [
+      createTranscriptCell({
+        id: 'call-1',
+        kind: 'tool',
+        status: 'succeeded',
+        title: 'bash',
+        content: '{"command":"seq 3"}',
+        detail: 'first output line\nsecond output line',
+        createdAtMs: 1,
+      }),
+    ]);
+  }
+  const text = (lines: readonly string[]) => stripVTControlCharacters(lines.join('\n'));
+
+  it('opens that row and closes it again', () => {
+    const transcript = view();
+    const closed = transcript.render(80);
+    expect(text(closed)).not.toContain('second output line');
+
+    expect(transcript.toggleRow(0)).toBe('opened');
+    expect(text(transcript.render(80))).toContain('second output line');
+
+    expect(transcript.toggleRow(0)).toBe('closed');
+    expect(transcript.render(80)).toEqual(closed);
+  });
+
+  it('folds a row that already shows everything', () => {
+    const transcript = new TranscriptView(() => [
+      createTranscriptCell({
+        id: 'call-2',
+        kind: 'tool',
+        status: 'succeeded',
+        title: 'bash',
+        content: '{"command":"seq 3"}',
+        detail: 'only line',
+        createdAtMs: 1,
+      }),
+    ], { displayModes: { revision: 0, resolveMainDisplayMode: () => 'expanded', mainMode: 'detailed' } });
+    expect(text(transcript.render(80))).toContain('only line');
+    expect(transcript.toggleRow(0)).toBe('closed');
+    expect(text(transcript.render(80))).not.toContain('only line');
+    expect(transcript.toggleRow(0)).toBe('opened');
+    expect(text(transcript.render(80))).toContain('only line');
+  });
+
+  it('ignores a row that is no tool row', () => {
+    const transcript = view();
+    transcript.render(80);
+    expect(transcript.toggleRow(7)).toBeUndefined();
   });
 });
