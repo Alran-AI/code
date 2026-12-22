@@ -444,7 +444,7 @@ function renderPermissionContext(
     request.reason !== request.toolDescription &&
     request.reason !== request.toolInput
   ) {
-    noteLines.push(...renderPermissionNote(`Why · ${request.reason}`, width));
+    noteLines.push(...renderPermissionNote(`Why · ${readableReason(request.reason)}`, width));
   }
 
   const allLines = [...previewLines, ...noteLines];
@@ -500,12 +500,22 @@ function permissionDecisionDetail(decision: TuiPermissionDecision): string {
   return 'Alran asks again in a new conversation';
 }
 
+/** The runtime's reason names its own machinery; the reader only needs the cause. */
+function readableReason(reason: string): string {
+  const cause = reason
+    .replace(/^[^:]+:\s*bash subcommand decision for ".*"\.\s*/su, '')
+    .replace(/^Needs confirmation:\s*/u, '')
+    .replace(/^(?:SOFT|HARD)\s+/u, '');
+  return cause || reason;
+}
+
 function permissionSelectTheme(): SelectListTheme {
   return {
     ...baseSelectTheme,
     selectedPrefix: (text) => chalk.bold.hex(colors.signal)(text),
     selectedText: (text) => {
-      const label = text.startsWith('→ ') ? text.slice(2) : text.trimStart();
+      // The list already marks the focused row; a second marker is added below.
+      const label = text.trimStart().replace(/^[→›]\s*/u, '');
       return `${chalk.bold.hex(colors.signal)('›')} ${chalk.bold.hex(colors.signal)(label)}`;
     },
   };

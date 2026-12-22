@@ -15,7 +15,7 @@ Every screen, fullscreen mode unless said otherwise. **S** is the stage that fix
 | 5 | Permission prompts and agent questions could not be answered with the mouse (fixed). | 2 |
 | 6 | Enter and the digits answered a permission prompt the moment it appeared, also when the key was meant for the draft (fixed). | 5 |
 | 7 | The preselected answer is "Allow for this conversation". There is no plain "yes, once". | 5 |
-| 8 | The reason on a permission prompt is internal text ("bash subcommand decision for … SOFT permission-change"). | 5 |
+| 8 | The reason on a permission prompt was internal text (fixed). | 5 |
 | 9 | After "deny", the same internal text appears again as an error block. | 5 |
 | 10 | "Completed in 0s · ⚡ 208 tok/s" follows every answer. It also counts the time you spent reading a prompt. | 5 |
 | 11 | The hint line above the prompt changes its advertisement ("Tip: …") between turns. | 4 |
@@ -24,12 +24,12 @@ Every screen, fullscreen mode unless said otherwise. **S** is the stage that fix
 | 14 | Resizing while reading moved the reading position (fixed). | 1 |
 | 15 | A long history makes resize and first frame slow (0.75 s at 600 turns). | 1 |
 | 16 | Prose uses the full width: 150 characters per line at 160 columns. | 5 |
-| 17 | Third-level headings show their raw `###`. | 5 |
+| 17 | Third-level headings showed their raw `###` (fixed). | 5 |
 | 18 | Nothing is on screen for about 3 s after start; "Ready" takes about 5 s (server load 26, rough figures). | 6 |
 | 19 | The prompt looks usable while the footer still says "no model" and "Starting server". | 6 |
 | 20 | The large banner stays at the top of the conversation (7 rows) and loses the word "CODE" at 80 columns. | 6 |
 | 21 | The footer title stays on the first prompt ("◇ run rm -r…") after the topic has changed. | 6 |
-| 22 | The permission list shows two arrows (`› ›`). | 5 |
+| 22 | The permission list showed two arrows (fixed). | 5 |
 | 23 | Fullscreen is not the default, so most users get none of the mouse, search and jump features. | 1 |
 | 24 | No vim mode. | 3 |
 | 25 | No reduced-motion setting and no screen-reader mode. | 6 |

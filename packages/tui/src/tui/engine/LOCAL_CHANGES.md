@@ -266,3 +266,11 @@ Remove `L024` when the selected Pi baseline natively matches legacy-terminal `Ct
 - Evidence: `packages/tui/test/unit/tui-mouse-click.test.ts` and `tui-scrollbar-interaction.test.ts`.
 - Removal condition: upstream anchors scroll positions to content.
 
+## L055: Headings show as headings, not as source marks
+
+- Product contract: an answer reads as formatted text; `###` never appears as content.
+- Cause: levels three and deeper were drawn with their Markdown marks in front.
+- Minimal difference: every heading level is drawn as its styled text; level one stays underlined.
+- Evidence: `packages/tui/test/unit/tui-mouse-click.test.ts`.
+- Removal condition: upstream stops printing the marks.
+

@@ -210,3 +210,40 @@ describe('a place in the conversation', () => {
     expect(narrow[transcript.rowOf(anchor)!]).toContain('entry 7');
   });
 });
+
+describe('what a permission prompt says', () => {
+  it('names the cause without internal wording and marks one row once', () => {
+    const picker = new TuiPermissionPicker(
+      {
+        requestId: 'r1',
+        toolName: 'bash',
+        toolInput: '{"command":"chmod 700 data"}',
+        reason:
+          'Needs confirmation: bash subcommand decision for "chmod 700 data". Needs confirmation: SOFT permission-change: chmod with broad permissions',
+      },
+      vi.fn(),
+      vi.fn(),
+    );
+    const screen = stripVTControlCharacters(picker.render(120).join('\n'));
+    expect(screen).toContain('Why · permission-change: chmod with broad permissions');
+    expect(screen).not.toContain('subcommand decision');
+    expect(screen).not.toContain('› ›');
+  });
+});
+
+describe('a heading in an answer', () => {
+  it('shows without its Markdown marks', () => {
+    const transcript = new TranscriptView(() => [
+      createTranscriptCell({
+        id: 'answer',
+        kind: 'assistant',
+        status: 'succeeded',
+        content: '### What changed\n\ntext',
+        createdAtMs: 1,
+      }),
+    ]);
+    const screen = stripVTControlCharacters(transcript.render(80).join('\n'));
+    expect(screen).toContain('What changed');
+    expect(screen).not.toContain('###');
+  });
+});
