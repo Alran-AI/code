@@ -8,17 +8,20 @@
 import type { Action, Decision, EndStatus, InboxMessage, Policy, PolicyEvent, PolicyView, SettledOutcome } from '../engine/index.js';
 import { askPrompt, digest, NARRATOR } from './ask.js';
 import { answer, contractActions, NEW_CONTRACT, reduceContract, rewrite } from './contract.js';
-import { examActions, NEW_EXAM, notPassed, reduceExam, type LookInput, type Subject } from './exam.js';
+import { examActions, NEW_EXAM, notPassed, reduceExam, type CheckInput, type LookInput, type Subject } from './exam.js';
 import { correctJudge, judgeActions, judgeName, NEW_JUDGE, reduceJudge } from './judge.js';
 import { authorsOf } from './leaf.js';
-import { agreed, candidate, judged, required, type DeliverInput, type RunInput, type RunState } from './state.js';
+import { agreed, candidate, judged, required, type AwaitInput, type DeliverInput, type RunInput, type RunState } from './state.js';
 import { CLERK, parseChange, requestWith, steerPrompt } from './steer.js';
-import { disputed, growTree, hear, leavesOf, planning, reduceTree, refreshed, reopen, resumed, rootOf, startTree, treeActions, type Ground } from './tree.js';
+import { guided, NO_APPROACH } from './strategies.js';
+import { disputed, growTree, hear, leavesOf, planning, reduceTree, refreshed, reopen, resumed, rootOf, startTree, strategyOf, treeActions, type Ground } from './tree.js';
 import type { CheckReport } from './types.js';
 
 /** The product is examined this often before the run ends as `partial`. */
 const ACCEPTANCES = 3;
 const STEER_TRIES = 3;
+/** How often the user's command is asked whether it is time. */
+const AWAIT_MS = 60_000;
 
 export const runPolicy: Policy<RunState | undefined> = {
   initial: undefined,
@@ -53,6 +56,10 @@ function absorb(state: RunState, event: PolicyEvent): RunState {
   switch (area) {
     case 'contract':
       return { ...state, contract: reduceContract(state.contract, requestWith(state.input.goal, state.words), action.key, outcome, model) };
+    case 'await': {
+      const { commit } = (outcome.status === 'ok' ? outcome.value : {}) as { commit?: string };
+      return { ...state, begun: true, input: commit ? { ...state.input, base: commit } : state.input };
+    }
     case 'steer':
       return steered(state, action.key, outcome);
     case 'ask': {
@@ -170,7 +177,7 @@ function groundOf(state: RunState): Ground | undefined {
   const { judge, checks, heard } = state.bench;
   const wanted = checks.filter(({ criterion }) => contract.criteria.some(({ id }) => id === criterion));
   const shaky = state.wrong.length > heard || state.steers.length > 0 || onlyPlans(state);
-  return { contract, must: required(contract), judge, checks: wanted, ...(shaky ? { shaky } : {}) };
+  return { contract, must: required(contract), judge, checks: wanted, approach: state.input.approach ?? NO_APPROACH, ...(shaky ? { shaky } : {}) };
 }
 
 const onlyPlans = ({ input, go }: RunState): boolean => input.planOnly === true && go !== true;
@@ -271,7 +278,18 @@ function product(state: RunState): Subject | undefined {
   };
 }
 
+/** What has to happen next, with the instructions that fit the kind of work. */
 function wanted(state: RunState): readonly Action[] {
+  const { when, approach } = state.input;
+  if (when !== undefined && !state.begun) {
+    const input: AwaitInput = { command: when, everyMs: AWAIT_MS };
+    return [{ key: 'await/1', kind: 'await', slot: 'light', input }];
+  }
+  const steps = stepsOf(state);
+  return approach ? steps.map((action) => guided(action, approach, (id) => state.tree && strategyOf(state.tree, id))) : steps;
+}
+
+function stepsOf(state: RunState): readonly Action[] {
   const { input, contract, before, judge, acceptance } = state;
   const { estimates } = input;
   const looking: Action[] = before ? [] : [{
@@ -289,6 +307,17 @@ function wanted(state: RunState): readonly Action[] {
   const about = acceptance && product(state);
   if (about) return examActions(acceptance, about, estimates.look);
   return [...looking, ...building];
+}
+
+/** Everything that is proven about the result and that a machine can repeat. */
+export function repeatable(state: RunState): CheckInput | undefined {
+  const commit = candidate(state);
+  const about = commit ? product(state) : undefined;
+  if (!commit || !about) return undefined;
+  const { passing } = state.tree!;
+  // Checks of the judge that never passed prove nothing. The report says so.
+  const commands = about.proof.filter(({ id, judged: ofJudge }) => ofJudge !== true || passing.includes(id));
+  return { commit, commands: [...new Map(commands.map((command) => [command.id, command])).values()], judge: about.judge! };
 }
 
 /** What the user waits for. It never holds up the work, and the work never holds it up. */

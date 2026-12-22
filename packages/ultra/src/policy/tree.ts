@@ -15,6 +15,7 @@ import type { JudgeCheck } from './judge.js';
 import { leafActions, provenCommit, reduceLeaf, resumeLeaf, startLeaf, type Estimates, type LeafState, type Settled, type WrongCheck } from './leaf.js';
 import { overlap, parsePlan, PLANNER, planPrompt, ROOT, type PlanChange, type PlanDecision, type Task } from './plan.js';
 import { OUTSIDER, parseInsight, rethinkPrompt, statements, type Amendment, type Insight } from './rethink.js';
+import { writesOf, type Approach } from './strategies.js';
 import type { CheckReport, LeafSpec, ProofCommand } from './types.js';
 
 export interface CombineInput {
@@ -116,6 +117,8 @@ export interface Ground {
   readonly must: readonly ContractCriterion[];
   readonly checks: readonly JudgeCheck[];
   readonly judge: string;
+  /** How the work is done. */
+  readonly approach: Approach;
   /** The judge corrects its checks after a wrong statement. New work would be measured with the old ones. */
   readonly shaky?: boolean;
 }
@@ -175,6 +178,14 @@ export function planning(tree: Tree): boolean {
 }
 
 const wonder = (tree: Tree, riddle: Omit<Riddle, 'tries'>): Tree => ({ ...tree, riddles: [...tree.riddles, { ...riddle, tries: 0 }] });
+
+/** The strategy named for this task or area, or for the closest part around it. */
+export function strategyOf(tree: Tree, id: string): string | undefined {
+  const leaf = tree.leaves.find(({ task }) => task.id === id);
+  const area = tree.areas.find((entry) => entry.id === id);
+  const around = leaf?.area ?? area?.parent;
+  return (leaf ?? area)?.task?.strategy ?? (around ? strategyOf(tree, around) : undefined);
+}
 
 const keyOf = ({ task, generation }: LeafNode): string => `${task.id}${generation === 1 ? '' : `~${String(generation)}`}`;
 const isOpen = ({ state }: LeafNode): boolean => state.at === 'waiting' || state.at === 'building';
@@ -286,7 +297,7 @@ function brief(tree: Tree, { contract, checks }: Ground, area: AreaNode, news: r
 }
 
 /** Everything a worker gets for this task. */
-function specOf(tree: Tree, node: LeafNode, { contract, must, checks, judge }: Ground): LeafSpec {
+function specOf(tree: Tree, node: LeafNode, { contract, must, checks, judge, approach }: Ground): LeafSpec {
   const { task, state } = node;
   const whole = isWhole(task);
   const completes = whole ? must : must.filter(({ id }) => task.completes.includes(id));
@@ -295,6 +306,7 @@ function specOf(tree: Tree, node: LeafNode, { contract, must, checks, judge }: G
   const mine = checks.filter(({ criterion, keeps }) => keeps || completes.some(({ id }) => id === criterion));
   const unseen = completes.some(({ id, proof }) => proof === 'machine' && !checks.some(({ criterion }) => criterion === id));
   const carry = state.at === 'waiting' ? state.carry : undefined;
+  const within = writesOf(approach, strategyOf(tree, task.id));
   return {
     id: `${BUILD}${keyOf(node)}`,
     goal: carry ? `${task.goal}\n\n${carry}` : task.goal,
@@ -303,6 +315,7 @@ function specOf(tree: Tree, node: LeafNode, { contract, must, checks, judge }: G
     scope: [...task.scope, ...(whole ? contract.tests : [])],
     // A planner cannot open tests the project had before; those of this run it can.
     tests: [...contract.tests, ...task.scope.filter((file) => tree.touched.includes(file))],
+    ...(within.length > 0 ? { within } : {}),
     forbidden: contract.forbidden,
     interfaces: [...new Set([...contract.interfaces, ...task.interfaces])],
     decisions: [

@@ -26,6 +26,8 @@ export interface Task {
   readonly after: readonly string[];
   readonly proof: readonly { readonly command: string; readonly expect?: string }[];
   readonly risk: Risk;
+  /** Another kind of work than the part around it. */
+  readonly strategy?: string;
 }
 
 /** A question that two workers could answer differently, answered once. */
@@ -160,6 +162,7 @@ export function parsePlan(text: string, area: string, contract: Contract): PlanC
         return [{ command, ...(typeof expect === 'string' && expect !== '' ? { expect } : {}) }];
       }),
       risk: entry.risk === 'low' || entry.risk === 'high' ? entry.risk : 'normal',
+      ...(typeof entry.strategy === 'string' && entry.strategy !== '' ? { strategy: entry.strategy } : {}),
     });
   }
   return {

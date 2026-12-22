@@ -5,9 +5,12 @@ import { agreed, standing, type RunState } from './state.js';
 import { leavesOf } from './tree.js';
 
 const STEPS: readonly (readonly [RegExp, (match: RegExpExecArray) => string])[] = [
+  [/^await\//u, () => 'waiting for what you named; this costs nothing'],
   [/^before\//u, () => 'running the checks of the project as it is now'],
-  [/^contract\/(?:write|answered)-1$/u, () => 'writing down what has to be true at the end'],
-  [/^contract\/critic-\d+-1$/u, () => 'another model compares that with your request'],
+  [/^contract\/write-\d+$/u, () => 'writing down what has to be true at the end'],
+  [/^steer\/\d+-1$/u, () => 'working out what your words change'],
+  [/^ask\/\d+$/u, () => 'answering your question'],
+  [/^contract\/critic-\d+$/u, () => 'another model compares that with your request'],
   [/^judge\/v1\/write-1$/u, () => 'writing checks, before anything is built'],
   [/^judge\/v(\d+)\/write-1$/u, () => 'correcting the checks'],
   [/^judge\/v\d+\/trial$/u, () => 'running the checks without the product: they have to fail now'],
@@ -34,6 +37,15 @@ const ANGLES: Readonly<Record<string, string>> = {
   request: 'is everything there that was asked for?',
 };
 
+/** What a step is about. Repeated steps have no words of their own, unless `any` asks for them. */
+export function describe(key: string, any = false): string | undefined {
+  for (const [pattern, say] of STEPS) {
+    const match = pattern.exec(any ? key.replace(/-\d+$/u, '-1') : key) ?? pattern.exec(key);
+    if (match) return say(match);
+  }
+  return undefined;
+}
+
 const time = (at: number): string => new Date(at).toTimeString().slice(0, 5);
 const first = (text: string, length: number): string => {
   const line = text.replaceAll(/\s+/gu, ' ').trim();
@@ -45,11 +57,8 @@ export function tell(event: EngineEvent): readonly string[] {
   const at = time(event.at);
   switch (event.type) {
     case 'effect.intent': {
-      for (const [pattern, say] of STEPS) {
-        const match = pattern.exec(event.action.key);
-        if (match) return event.run > 1 ? [] : [`${at}  ${say(match)}${event.model ? `  (${first(event.model.model, 30)})` : ''}`];
-      }
-      return [];
+      const said = event.run > 1 ? undefined : describe(event.action.key);
+      return said ? [`${at}  ${said}${event.model ? `  (${first(event.model.model, 30)})` : ''}`] : [];
     }
     case 'effect.result': {
       const { outcome } = event;

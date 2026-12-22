@@ -17,3 +17,5 @@ export * from './agent-host.js';
 export * from './change.js';
 export * from './leaf-executors.js';
 export * from './supervisor.js';
+export * from './verify.js';
+export * from './history.js';

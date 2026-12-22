@@ -7,6 +7,7 @@ import type { JudgeCheck, JudgeState } from './judge.js';
 import type { Failure } from './ladder.js';
 import type { Estimates, WrongCheck } from './leaf.js';
 import { amended } from './rethink.js';
+import type { Approach } from './strategies.js';
 import { leavesOf, type Tree } from './tree.js';
 import type { ProofCommand } from './types.js';
 
@@ -22,6 +23,15 @@ export interface RunInput {
   /** Stop when the plan is there. Whoever resumes the run lets it build. */
   readonly planOnly?: boolean;
   readonly estimates: Estimates;
+  readonly approach?: Approach;
+  /** Nothing starts before this command of the user succeeds. */
+  readonly when?: string;
+}
+
+/** Waits for `command`, and says where the project stands then. */
+export interface AwaitInput {
+  readonly command: string;
+  readonly everyMs: number;
 }
 
 export interface DeliverInput {
@@ -54,6 +64,8 @@ export interface RunState {
   readonly asks: readonly Ask[];
   /** The user has said that a planned run may build. */
   readonly go?: boolean;
+  /** What the run waited for has happened. */
+  readonly begun?: boolean;
   /** The user has stopped it. */
   readonly halted?: boolean;
   readonly contract: ContractState;

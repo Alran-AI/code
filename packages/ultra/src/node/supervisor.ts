@@ -3,10 +3,11 @@
 import { randomBytes } from 'node:crypto';
 import { existsSync, mkdirSync, rmSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
-import { Engine, type EndpointProbe, type EngineEnd, type GovernorConfig, type Limits } from '../engine/index.js';
-import { runPolicy, type RunInput } from '../policy/index.js';
+import { Engine, replay, type EndpointProbe, type EngineEnd, type GovernorConfig, type Limits } from '../engine/index.js';
+import { report, runPolicy, type RunInput } from '../policy/index.js';
 import { FileLog } from './file-log.js';
 import { Git } from './git.js';
+import { remember } from './history.js';
 import { FileInbox } from './inbox.js';
 import { leafExecutors } from './leaf-executors.js';
 import { acquireLease } from './lease.js';
@@ -97,6 +98,11 @@ export async function supervise(input: KnownRun & {
     if (end.status !== 'interrupted') {
       await workspaces.clear();
       rmSync(root, { recursive: true, force: true });
+      const { engine: ended, policy: state } = replay(runPolicy, log.read());
+      if (state) {
+        writeAtomic(paths.report, report(state, ended));
+        remember(state, ended, home);
+      }
       new RunIndex(home).remove(runId);
     }
     return end;

@@ -1,8 +1,10 @@
 /** The hands of a leaf: a worker in its workspace, a reader and a check in throwaway copies. */
 
+import { spawn } from 'node:child_process';
 import { cpSync, existsSync, lstatSync, mkdirSync, readFileSync, realpathSync, renameSync, rmSync } from 'node:fs';
 import { homedir } from 'node:os';
 import path from 'node:path';
+import { setTimeout as sleep } from 'node:timers/promises';
 import type { CommandResult, CommandSpec, EffectContext, EffectReport, Executor, Workspace, Workspaces } from '../engine/index.js';
 import {
   excerpt,
@@ -10,6 +12,7 @@ import {
   JUDGE_DIR,
   parseHandoff,
   type AuthorInput,
+  type AwaitInput,
   type CheckInput,
   type CheckReport,
   type CheckResult,
@@ -48,7 +51,7 @@ const MINUTE = 60_000;
 /** The part of a diff that fits into a prompt; the reader can look at the rest itself. */
 const SHOWN_DIFF = 60_000;
 
-export function leafExecutors(options: LeafExecutorOptions): Record<'work' | 'look' | 'check' | 'author' | 'combine' | 'deliver', Executor> {
+export function leafExecutors(options: LeafExecutorOptions): Record<'work' | 'look' | 'check' | 'author' | 'combine' | 'deliver' | 'await', Executor> {
   const { workspaces, git } = options;
   const hidden = [...(options.hidden ?? []), ...(options.judges ? [options.judges] : [])];
 
@@ -301,7 +304,23 @@ export function leafExecutors(options: LeafExecutorOptions): Record<'work' | 'lo
       return { outcome: { status: 'failed', error: error || `the names ${name} to ${name}-9 are all taken` } };
     },
   };
-  return { work, look, check, author, combine, deliver };
+  /** The user's own command, so it runs like in their terminal: in the project, with network. */
+  const awaiting: Executor = {
+    async start({ input, signal }) {
+      const { command, everyMs } = input as AwaitInput;
+      while (!signal.aborted) {
+        const code = await new Promise<number | null>((resolve) => {
+          const child = spawn('/bin/sh', ['-c', command], { cwd: git.cwd, stdio: 'ignore', timeout: Math.max(everyMs, MINUTE), signal });
+          child.once('error', () => resolve(null));
+          child.once('close', resolve);
+        });
+        if (code === 0) return { outcome: { status: 'ok', value: { commit: await git.run(['rev-parse', '--verify', 'HEAD^{commit}']) } } };
+        await sleep(everyMs, undefined, { signal }).catch(() => {});
+      }
+      return { outcome: { status: 'cancelled' } };
+    },
+  };
+  return { work, look, check, author, combine, deliver, await: awaiting };
 }
 
 const pick = ({ system, prompt }: Pick<WorkInput, 'system' | 'prompt'>): Pick<AgentJob, 'system' | 'prompt'> => ({ system, prompt });
