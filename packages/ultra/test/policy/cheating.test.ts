@@ -128,3 +128,15 @@ describe.concurrent('review', () => {
     expect(risky.jobs('behaviour')[0]!.prompt).not.toContain('<diff>');
   }, 60_000);
 });
+
+it('takes checked work after reviewers sent it back twice, and says what is open', async () => {
+  const nitpick = { ...APPROVAL, findings: [{ title: 'a Symbol gives a TypeError', why: 'should be a RangeError', criterion: 'C2', blocking: true, proof: { script: 'echo DEFECT: symbol' } }] };
+  const { leaf } = await playLeaf({
+    work: [{ run: GOOD }],
+    diff: [{ say: nitpick }],
+    refute: [{ say: { verdicts: [{ finding: 1, verdict: 'real', reason: 'the script shows it' }] } }],
+  }, { risk: 'normal' });
+  expect(leaf.stage.at).toBe('proven');
+  expect(leaf.attempts.map(({ move }) => move)).toEqual(['first', 'repair', 'repair']);
+  expect(leaf.remarks.join('\n')).toContain('Accepted with open review findings: a Symbol gives a TypeError');
+}, 120_000);

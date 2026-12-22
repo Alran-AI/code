@@ -22,6 +22,16 @@ async function open(baseURL: string, more: Partial<GatewayOptions> & { price?: o
 }
 
 describe('the model gateway', () => {
+  it('tells an agent to answer before its time is over', async () => {
+    const { baseURL, seen } = await endpoint((response) => json(response, 200, said('hi', used(1, 1, 0))));
+    const { ask } = await open(baseURL, { timeMs: 600 });
+    const tools = [{ type: 'function', function: { name: 'bash' } }];
+    await (await ask({ tools })).text();
+    await new Promise((resolve) => setTimeout(resolve, 550));
+    await (await ask({ tools })).text();
+    expect(seen.map(({ body }) => body.tool_choice)).toEqual([undefined, 'none']);
+  });
+
   it('adds the key, fixes the model and counts what the endpoint charged', async () => {
     const { baseURL, seen } = await endpoint((response) => json(response, 200, said('hi', used(100, 20, 0.5))));
     const { gateway, ask } = await open(baseURL);

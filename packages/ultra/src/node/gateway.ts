@@ -44,6 +44,8 @@ export interface Trouble {
 export interface GatewayOptions {
   readonly upstream: Upstream;
   readonly cap?: Usage;
+  /** How long the agent has. It is told to finish before this runs out. */
+  readonly timeMs?: number;
   /** Tools the agent may see. Others are taken out of every request. */
   readonly tools?: readonly string[];
   /** How long one request may wait for a rate limit or an outage to pass. */
@@ -65,6 +67,10 @@ export class Gateway {
   trouble: Trouble | undefined;
   /** True when the cap stopped the agent. */
   capped = false;
+  /** When the first request came; the agent's time counts from there. */
+  private began: number | undefined;
+  private requested = 0;
+  private took = 0;
 
   constructor(private readonly options: GatewayOptions) {
     this.server = createServer((request, response) => {
@@ -109,7 +115,13 @@ export class Gateway {
       body.tools = body.tools.filter((tool) => this.options.tools!.includes(toolName(tool)));
       if (!this.options.tools.includes('skill')) withoutSkills(body.messages);
     }
-    if (cap && Array.isArray(body.messages)) land(body, cap, this.spent, this.latest);
+    const now = Date.now();
+    this.began ??= now;
+    if (this.requested > 0) this.took = now - this.requested;
+    this.requested = now;
+    const { timeMs } = this.options;
+    const time = timeMs ? { used: now - this.began, all: timeMs, step: this.took } : undefined;
+    if (Array.isArray(body.messages)) land(body, cap, this.spent, this.latest, time);
     const payload = JSON.stringify(body);
 
     const gone = new AbortController();
@@ -256,15 +268,27 @@ class Meter {
 }
 
 const LANDING = 0.75;
+/** Of its time an agent may work this much before it is told to wrap up, and this much before it has to answer. */
+const HURRY = 0.65;
+const LAST = 0.85;
 
 /**
  * An agent that is cut off in the middle has cost everything and says nothing.
  * So it is told in time that its room ends, and its last request can only be an answer.
  */
-function land(body: Record<string, unknown>, cap: Usage, spent: Usage, latest: Usage): void {
-  const kinds = (['usd', 'tokens', 'requests'] as const).filter((kind) => cap[kind] > 0);
-  const last = spent.requests > 0 && kinds.some((kind) => spent[kind] + 2 * latest[kind] > cap[kind]);
-  if (!last && !kinds.some((kind) => spent[kind] >= LANDING * cap[kind])) return;
+function land(
+  body: Record<string, unknown>,
+  cap: Usage | undefined,
+  spent: Usage,
+  latest: Usage,
+  time?: { readonly used: number; readonly all: number; readonly step: number },
+): void {
+  const kinds = cap ? (['usd', 'tokens', 'requests'] as const).filter((kind) => cap[kind] > 0) : [];
+  // A slow model needs room for one more step and for the answer itself.
+  const late = !!time && spent.requests > 0 && (time.used >= LAST * time.all || time.used + 2 * time.step >= time.all);
+  const last = late || (spent.requests > 0 && kinds.some((kind) => spent[kind] + 2 * latest[kind] > cap![kind]));
+  const near = kinds.some((kind) => spent[kind] >= LANDING * cap![kind]) || (!!time && time.used >= HURRY * time.all);
+  if (!last && !near) return;
   const text = last
     ? 'Your room for this task is used up. This is your last message and you cannot use tools any more. Give your final answer now, in the form your task asks for, from what you know. Say honestly what is unfinished or unchecked.'
     : 'Your room for this task is nearly used up. Start nothing new. Bring what you have into a usable state with as few steps as possible, then give your final answer in the form your task asks for.';

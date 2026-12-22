@@ -78,6 +78,7 @@ export async function hostAgent(job: AgentJob, options: AgentHostOptions): Promi
   const gateway = new Gateway({
     upstream: options.upstream(job.model),
     tools: TOOLS[job.access],
+    timeMs: job.timeoutMs,
     ...(job.cap ? { cap: job.cap } : {}),
     ...(options.patienceMs === undefined ? {} : { patienceMs: options.patienceMs }),
   });
