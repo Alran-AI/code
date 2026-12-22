@@ -11,7 +11,7 @@ Every screen, fullscreen mode unless said otherwise. **S** is the stage that fix
 | 1 | Every tool step costs three rows ("Looking at part 3" + "Ran …" + blank). A long task fills the screen; grouping only works inside one message. | 5 |
 | 2 | A click in the prompt did not move the cursor (fixed). | 2 |
 | 3 | A click on a `/` or `@` menu entry did nothing (fixed). | 2 |
-| 4 | A click on a tool row does not open it; only a key opens details. | 2 |
+| 4 | A click on a tool row did nothing (fixed: it opens or folds the row). | 2 |
 | 5 | Permission prompts and agent questions could not be answered with the mouse (fixed). | 2 |
 | 6 | Enter and the digits answered a permission prompt the moment it appeared, also when the key was meant for the draft (fixed). | 5 |
 | 7 | The preselected answer is "Allow for this conversation". There is no plain "yes, once". | 5 |

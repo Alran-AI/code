@@ -208,6 +208,39 @@ export class TranscriptView implements Component {
     this.scrollableWindow.reset();
   }
 
+  /** Tool rows the reader opened or closed with a click, by unit key. */
+  private readonly clickedUnits = new Map<string, 'open' | 'closed'>();
+  /** Every unit with tool calls in the latest render, by its first row. */
+  private toolRows = new Map<
+    number,
+    { unit: TranscriptRenderUnit; next?: TranscriptRenderUnit; width: number; rows: number }
+  >();
+
+  /**
+   * Answer a click on the tool row drawn on `row` of the latest render: show
+   * all of it if there is more to see, otherwise fold it to its heading.
+   * Returns what it did, or undefined for a row that is no tool row.
+   */
+  toggleRow(row: number): 'opened' | 'closed' | undefined {
+    const hit = this.toolRows.get(row);
+    if (!hit) return undefined;
+    const key = renderUnitKey(hit.unit);
+    const show = (mode: 'open' | 'closed') => {
+      this.clickedUnits.set(key, mode);
+      this.unitCache.delete(key);
+      this.frameCache = undefined;
+    };
+    if (this.clickedUnits.get(key) !== 'open') {
+      show('open');
+      const signature = renderUnitSignature(hit.unit);
+      if (this.renderUnit(hit.unit, hit.next, hit.width, signature).length > hit.rows) {
+        return 'opened';
+      }
+    }
+    show('closed');
+    return 'closed';
+  }
+
   render(width: number): string[] {
     const sourceCells = this.resolveCells();
     const normalizedWidth = Math.max(0, Math.floor(width));
@@ -275,6 +308,7 @@ export class TranscriptView implements Component {
     let frontierOpen = true;
     let blockStart = lines.length;
     const unitRowStarts: number[] = [];
+    this.toolRows = new Map();
     units.forEach((unit, index) => {
       const next = units[index + 1];
       const key = renderUnitKey(unit);
@@ -284,6 +318,9 @@ export class TranscriptView implements Component {
       const rowsStart = lines.length;
       unitRowStarts.push(rowsStart);
       lines.push(...rendered);
+      if (rendered.length > 0 && renderUnitCells(unit).some((cell) => cell.kind === 'tool')) {
+        this.toolRows.set(rowsStart, { unit, next, width: normalizedWidth, rows: rendered.length });
+      }
       if (frontierOpen) {
         const finalRows = this.finalRowCount(unit, next, rendered.length);
         if (finalRows >= rendered.length) {
@@ -446,6 +483,9 @@ export class TranscriptView implements Component {
       return cached.lines;
     }
     this.frameUnitCacheMisses += 1;
+    const clicked = this.clickedUnits.get(key);
+    const open = clicked === 'open';
+    const forced = open ? 'expanded' : clicked === 'closed' ? 'collapsed' : undefined;
     if (
       unit.kind === 'cell' &&
       (unit.cell.kind === 'assistant' || unit.cell.kind === 'assistant-preamble')
@@ -466,20 +506,20 @@ export class TranscriptView implements Component {
         : undefined;
     const content =
       unit.kind === 'execution-wave'
-        ? this.renderExecutionWave(unit.cells, width, connectedToNext, groupKey)
+        ? this.renderExecutionWave(unit.cells, width, connectedToNext, groupKey, clicked)
         : unit.kind === 'ptc-group'
           ? renderPtcGroup(
               unit.cell,
               unit.children,
               width,
               connectedToNext,
-              resolvePtcGroupMode(unit.cell, this.resolveDisplayMode(unit.cell)),
+              forced ?? resolvePtcGroupMode(unit.cell, this.resolveDisplayMode(unit.cell)),
             )
           : renderCell(
               unit.cell,
               width,
               connectedToNext,
-              (cell) => this.resolveDisplayMode(cell, groupKey),
+              (cell) => forced ?? this.resolveDisplayMode(cell, groupKey),
               this.workspaceDir,
               this.mainMode() === 'detailed',
             );
@@ -568,6 +608,7 @@ export class TranscriptView implements Component {
     width: number,
     connectedToNext: boolean,
     groupKey: string | undefined,
+    clicked?: 'open' | 'closed',
   ): string[] {
     const tools = cells.filter((cell) => cell.kind === 'tool');
     const header = buildWaveHeader(tools);
@@ -578,12 +619,15 @@ export class TranscriptView implements Component {
     }
     const groupRail = '  ';
     const expanded =
-      this.mainMode() === 'detailed' ||
-      (groupKey !== undefined && this.displayModes.isGroupExpanded?.(groupKey) === true);
+      clicked !== 'closed' &&
+      (clicked === 'open' ||
+        this.mainMode() === 'detailed' ||
+        (groupKey !== undefined && this.displayModes.isGroupExpanded?.(groupKey) === true));
     if (!expanded) return lines;
 
     tools.forEach((cell) => {
-      const displayMode = this.resolveDisplayMode(cell, groupKey);
+      const displayMode =
+        clicked === 'open' ? 'expanded' : this.resolveDisplayMode(cell, groupKey);
       if (displayMode === 'collapsed') return;
       const detailRail = `${groupRail}  `;
       const { summary, evidence } = renderToolSummary(cell, width, detailRail, displayMode);

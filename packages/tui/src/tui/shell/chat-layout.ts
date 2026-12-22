@@ -54,6 +54,12 @@ interface PreludeAwareComponent extends Component {
   renderPreludeNotice(width: number): string[];
 }
 
+function isToolRowToggle(
+  component: Component,
+): component is Component & { toggleRow(row: number): 'opened' | 'closed' | undefined } {
+  return 'toggleRow' in component && typeof component.toggleRow === 'function';
+}
+
 interface MouseAwareComponent extends Component {
   handleMouse(event: TuiMouseEvent): boolean;
 }
@@ -98,7 +104,8 @@ export class TuiChatLayout implements Component {
   ) {
     const body: MouseAwareComponent = {
       render: (width) => this.renderFullscreenBody(width),
-      handleMouse: (event) => this.handleFullscreenBodyMouse(event),
+      handleMouse: (event) =>
+        this.handleFullscreenBodyMouse(event) || this.handleToolRowClick(event),
       invalidate: () => {
         this.fullscreenBodyRows = undefined;
         this.fullscreenBodyMouseTarget = undefined;
@@ -449,6 +456,40 @@ export class TuiChatLayout implements Component {
       x: Math.max(0, event.x - this.fullscreenBodyHorizontalPadding),
       y: event.y - range.start,
     });
+  }
+
+  /** Row a primary press landed on; a drag makes it a text selection instead. */
+  private pressedRow: number | undefined;
+  private followedBeforeOpen = false;
+
+  /**
+   * A click on a tool row opens or closes it. It always returns false: the
+   * renderer's selection has to see the same press and release.
+   */
+  private handleToolRowClick(event: TuiMouseEvent): boolean {
+    if (event.action !== 'release') {
+      this.pressedRow =
+        event.action === 'press' && event.button === 'primary' ? event.y : undefined;
+      return false;
+    }
+    const row = this.pressedRow;
+    this.pressedRow = undefined;
+    const drawn = this.fullscreenBodyRows;
+    const transcript = this.parts.transcript;
+    if (row === undefined || row !== event.y || !drawn || !isToolRowToggle(transcript)) {
+      return false;
+    }
+    const viewport = this.fullscreenBodyViewport;
+    const following = viewport.isFollowingEnd;
+    const done = transcript.toggleRow(row - (drawn.lines.length - drawn.transcript.length));
+    if (done === 'opened') {
+      // Hold the clicked row in place instead of following the end past it.
+      this.followedBeforeOpen = following;
+      viewport.scrollTo(viewport.scrollTop, { disableFollow: true });
+    } else if (done === 'closed' && this.followedBeforeOpen) {
+      viewport.scrollToEnd();
+    }
+    return false;
   }
 
   private createFullscreenFooterSection(index: number): Component {
