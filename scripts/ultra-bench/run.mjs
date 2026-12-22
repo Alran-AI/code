@@ -96,6 +96,7 @@ async function single(trial) {
   let help = 0;
   let steer = task.steer;
   let last;
+  let mute = 0;
   for (let round = 1; Date.now() < until; round += 1) {
     const job = {
       dir: project,
@@ -105,12 +106,17 @@ async function single(trial) {
       timeoutMs: until - Date.now(),
       maxSteps: 1_000,
     };
+    const before = trial.requests();
     const { stdout, stderr } = await run([alran, 'ultra', 'agent-host'], { cwd: project, env, input: JSON.stringify(job), until: until + 60_000, started: (child) => { trial.victims = () => [child.pid]; } });
     try {
       last = JSON.parse(stdout);
     } catch {
       last = { end: 'error', error: stderr.slice(-300) || 'killed' };
     }
+    // An agent that ends three times in a row without one model request is broken,
+    // not unlucky: starting it again changes nothing.
+    mute = trial.requests() === before && !last.trouble ? mute + 1 : 0;
+    if (mute === 3) break;
     if (last.end === 'done' && (!steer || trial.said)) break;
     if (last.end === 'done') {
       // The user reads the answer and says the one thing they forgot.
@@ -227,7 +233,7 @@ async function trial(name, arm, number, models, results) {
   const proxy = await startProxy({ providers: chosen([...models.worker, ...models.reviewer]), limit: budget, faults: task.faults && { ...task.faults, seed: number } });
   const data = dataDir(path.join(scratch, 'data'), chosen([...models.worker, ...models.reviewer]), proxy);
   const started = Date.now();
-  const state = { project, scratch, task, models, budget, until: started + Number(args.minutes) * 60_000, alran: path.resolve(args.alran), env: { ...process.env, ALRAN_DATA_DIR: data } };
+  const state = { requests: () => proxy.used.requests, project, scratch, task, models, budget, until: started + Number(args.minutes) * 60_000, alran: path.resolve(args.alran), env: { ...process.env, ALRAN_DATA_DIR: data } };
   const chaos = task.killEveryMs ? killer(state, task.killEveryMs) : undefined;
   let outcome;
   try {
@@ -242,6 +248,8 @@ async function trial(name, arm, number, models, results) {
   const graded = path.join(scratch, 'graded');
   cpSync(tree, graded, { recursive: true, filter: (from) => !/\/(\.git|\.alran)$/u.test(from) });
   const grade = await task.grade(graded, { cache, scratch, steered: task.steer !== undefined });
+  // Nothing was asked of any model, so nothing was measured.
+  if (proxy.used.requests === 0) throw new Error(`no model was ever called: ${outcome.error ?? outcome.status}`);
   const line = {
     task: name, arm, ...(args.without && arm === 'ultra' ? { without: args.without } : {}), number, ...grade, ...how, minutes, ...proxy.used,
     ...(chaos ? { kills: chaos.kills() } : {}), budget, models, id, at: new Date(started).toISOString(),
