@@ -94,7 +94,8 @@ export function authorsOf(leaf: LeafState): readonly string[] {
 
 /** Risky or suspicious work is looked at from more sides. */
 function angles(leaf: LeafState): readonly Angle[] {
-  const { risk } = leaf.spec;
+  const { risk, unreviewed } = leaf.spec;
+  if (unreviewed) return [];
   if (risk === 'high') return ['diff', 'behaviour'];
   return risk === 'normal' || (current(leaf).hints?.length ?? 0) > 0 ? ['diff'] : [];
 }

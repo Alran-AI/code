@@ -45,6 +45,8 @@ export interface LeafSpec extends Brief {
   /** Name of the set of files the judge's commands need. */
   readonly judge?: string;
   readonly risk: Risk;
+  /** Only for measuring what reviews are worth. */
+  readonly unreviewed?: boolean;
   /** Normally tests that exist are read-only for the worker. */
   readonly mayChangeTests?: boolean;
   /** Existing tests it may change. Without this list, those that `scope` names exactly. */
@@ -125,3 +127,7 @@ export interface Verdict {
   /** A better proof, when the first one did not work. */
   readonly proof?: FindingProof;
 }
+
+/** Parts of Ultra that a measurement can leave out. */
+export const OMISSIONS = ['hidden-checks', 'reviews', 'step-back', 'notes'] as const;
+export type Omission = (typeof OMISSIONS)[number];
