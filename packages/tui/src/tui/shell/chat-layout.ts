@@ -10,6 +10,7 @@ import { stripAnsi, truncateToWidth } from '../rendering/text.js';
 import { tuiChalk as chalk, tuiColors as colors } from '../theme/runtime.js';
 import { formatTuiKeybinding } from './keybindings.js';
 import { resolveTuiLayoutPolicy } from './layout-policy.js';
+import type { TranscriptAnchor } from '../transcript/view.js';
 
 const OSC133_ZONE_PREFIX = /^(?:\x1b\]133;[ABC](?:\x07|\x1b\\))+/;
 
@@ -52,6 +53,15 @@ interface StableRowsAwareComponent extends Component {
 interface PreludeAwareComponent extends Component {
   renderPrelude(width: number): string[];
   renderPreludeNotice(width: number): string[];
+}
+
+function isAnchored(
+  component: Component,
+): component is Component & {
+  anchorAt(row: number): TranscriptAnchor | undefined;
+  rowOf(anchor: TranscriptAnchor): number | undefined;
+} {
+  return 'anchorAt' in component && typeof component.anchorAt === 'function';
 }
 
 function isToolRowToggle(
@@ -658,6 +668,7 @@ export class TuiChatLayout implements Component {
     readonly transcriptRows: number;
   } {
     const welcome = this.insetPart(frame, this.parts.welcome);
+    const reading = this.readingAnchor(frame.contentWidth);
     const transcript = this.parts.transcript.render(frame.contentWidth);
     const previous = this.fullscreenBodyRows;
     if (
@@ -672,6 +683,12 @@ export class TuiChatLayout implements Component {
       welcome,
       insetLines(transcript, frame.horizontalPadding),
     );
+    const start = lines.length - transcript.length;
+    this.drawnGeometry = { width: frame.contentWidth, start };
+    if (reading !== undefined && isAnchored(this.parts.transcript)) {
+      const row = this.parts.transcript.rowOf(reading);
+      if (row !== undefined) this.fullscreenBodyViewport.anchorTo(start + row);
+    }
     this.fullscreenBodyRows = {
       transcript,
       welcome,
@@ -679,6 +696,21 @@ export class TuiChatLayout implements Component {
       lines,
     };
     return { lines, transcriptRows: transcript.length };
+  }
+
+  /** Width and first transcript row of the last drawn conversation. Survives invalidation. */
+  private drawnGeometry: { width: number; start: number } | undefined;
+
+  /**
+   * What a scrolled-up reader has at the top, taken before a change of width
+   * re-wraps everything above it and moves the text out from under them.
+   */
+  private readingAnchor(width: number): TranscriptAnchor | undefined {
+    const drawn = this.drawnGeometry;
+    const viewport = this.fullscreenBodyViewport;
+    if (!drawn || drawn.width === width || viewport.isFollowingEnd) return undefined;
+    if (!isAnchored(this.parts.transcript)) return undefined;
+    return this.parts.transcript.anchorAt(viewport.scrollTop - drawn.start);
   }
 
   private renderStatus(frame: ChatFrameLayout, reservedRows: number): string[] {

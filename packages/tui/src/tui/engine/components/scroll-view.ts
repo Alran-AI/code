@@ -184,6 +184,15 @@ export class ScrollView extends Container {
 		}
 	}
 
+	/**
+	 * Show row `scrollTop` of content that is about to be laid out at a new height.
+	 * Unlike `scrollTo` it is not clamped to the old height; `updateLayout` clamps.
+	 */
+	anchorTo(scrollTop: number): void {
+		if (this.followingEnd) return;
+		this.currentScrollTop = Math.max(0, Math.trunc(scrollTop));
+	}
+
 	updateLayout(contentHeight: number, viewportHeight: number, requestRender: () => void): void {
 		this.contentHeight = Math.max(0, Math.floor(contentHeight));
 		this.currentViewportHeight = Math.max(0, Math.floor(viewportHeight));
