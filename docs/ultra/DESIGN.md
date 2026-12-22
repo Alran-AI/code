@@ -142,6 +142,13 @@ is listed as such.
 trailer already on the ref? Record it. Otherwise run it again. Executors are detached from the
 supervisor, so its crash does not kill paid work.
 
+**Updates.** A newer version reads the log of an older one with its own rules. A result it cannot place
+is overheard; when that would end the run, the step is done once more. An update in the middle of a run
+can cost repeated steps, never the run.
+
+**Landing.** At three quarters of its limit the gateway tells an agent to finish, and its last request
+can only be an answer. An agent that is cut off costs everything and says nothing.
+
 **Resting.** When nothing can start, the supervisor computes the set of events that could change
 that, and sleeps on it. An endpoint that is down is probed with a request that is not a model call.
 Only after a successful probe goes one trial call out.

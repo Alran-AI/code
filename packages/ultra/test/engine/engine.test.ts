@@ -387,6 +387,32 @@ describe('the loop', () => {
     expect(end).toMatchObject({ status: 'partial', reason: 'disk on fire' });
   });
 
+  it('repeats a step when a newer version cannot use the old result, instead of ending there', async () => {
+    const step = (key: string): Action => ({ key, kind: 'note', input: null });
+    /** Takes the steps in this order only; a result out of turn is overheard. */
+    const inOrder = (keys: readonly string[]): Policy<number> => ({
+      initial: 0,
+      reduce: (at, event) => (event.type === 'settled' && event.action.key === keys[at] ? at + 1 : at),
+      decide: (at) => (at === keys.length ? { actions: [], finish: { status: 'succeeded', reason: 'done' } } : { actions: [step(keys[at]!)] }),
+    });
+    const world = new World().create([]);
+    const done: string[] = [];
+    const executors = {
+      note: {
+        start: ({ key }: { key: string }) => {
+          done.push(key);
+          return Promise.resolve({ outcome: { status: 'ok' as const, value: null } });
+        },
+      },
+    };
+    await new Machine(world).drive({ policy: inOrder(['build']), governor: GOVERNOR, executors });
+    // The end of the first version is not part of the story.
+    world.log.pop();
+    const { end } = await new Machine(world).drive({ policy: inOrder(['plan', 'build']), governor: GOVERNOR, executors });
+    expect(end).toMatchObject({ status: 'succeeded' });
+    expect(done).toEqual(['build', 'plan', 'build']);
+  });
+
   it('says why it is stuck instead of waiting forever', async () => {
     const world = new World().create([]);
     const machine = new Machine(world);

@@ -13,6 +13,7 @@ import {
   type EngineEvent,
   type EngineEventBody,
   type InboxMessage,
+  type ModelChoice,
   type SettledOutcome,
   type Usage,
   type Wake,
@@ -97,6 +98,8 @@ export class Engine<S> {
   private engine: EngineState = initialState();
   private policy: S;
   private readonly inFlight = new Map<string, InFlight>();
+  /** Steps whose result came in while this process drives the run. */
+  private readonly answered = new Set<string>();
   /** Reports that arrived and wait to be written by the loop, the only writer. */
   private readonly arrived: { key: string; report: EffectReport | LostEffect; recovered: boolean }[] = [];
   /** Ends the current wait of the loop. */
@@ -162,11 +165,7 @@ export class Engine<S> {
       const { start, blocked } = stopping
         ? { start: wanted.filter(({ model, slot }) => !model && (slot ?? 'light') === 'light').map((action) => ({ action, model: undefined })), blocked: [] }
         : admit(this.engine, wanted, governor, now);
-      for (const { action, model } of start) {
-        const run = (this.engine.effects.get(action.key)?.run ?? 0) + 1;
-        this.append({ type: 'effect.intent', action, run, ...(model ? { model } : {}) });
-        this.launch(action.key, false);
-      }
+      for (const { action, model } of start) this.begin(action, model);
       if (start.length > 0) {
         if (stopping) await this.settleAll();
         continue;
@@ -178,6 +177,12 @@ export class Engine<S> {
         ...blocked.flatMap((entry) => (entry.wake ? [entry.wake] : [])),
       ]);
       if (this.inFlight.size === 0 && wakes.length === 0 && this.engine.control === 'running') {
+        // After an update the policy may read an old log differently and wait for a result that is
+        // already in it, at a place where it could not use it. Then the step is done once more.
+        const again = decision.actions.filter(({ key }) => this.engine.effects.get(key)?.status === 'done' && !this.answered.has(key));
+        const { start: repeat } = admit(this.engine, again, governor, now);
+        for (const { action, model } of repeat) this.begin(action, model);
+        if (repeat.length > 0) continue;
         return this.finish('blocked', deadEnd(blocked));
       }
       await this.rest(wakes, signal);
@@ -189,7 +194,14 @@ export class Engine<S> {
     return typeof governor === 'function' ? governor() : governor;
   }
 
+  private begin(action: Action, model: ModelChoice | undefined): void {
+    const run = (this.engine.effects.get(action.key)?.run ?? 0) + 1;
+    this.append({ type: 'effect.intent', action, run, ...(model ? { model } : {}) });
+    this.launch(action.key, false);
+  }
+
   private append(body: EngineEventBody): void {
+    if (body.type === 'effect.result') this.answered.add(body.key);
     this.absorb(this.options.log.append(body, this.options.clock.now()));
   }
 
