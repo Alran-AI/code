@@ -201,7 +201,8 @@ export function leafExecutors(options: LeafExecutorOptions): Record<'work' | 'lo
       const input = context.input as AuthorInput;
       const id = `copy/${context.key}`;
       const workspace = await workspaces.create({ id, ref: input.commit });
-      layJudge(workspace.dir, input.from);
+      // Files of an earlier attempt at the same version are better than those of the version before.
+      layJudge(workspace.dir, options.judges && existsSync(path.join(options.judges, input.judge)) ? input.judge : input.from);
       const report = written(input, workspace, await workspaces.run(workspace, agent(context, workspace, { ...pick(input), access: 'write' })));
       await workspaces.destroy(id);
       return report;

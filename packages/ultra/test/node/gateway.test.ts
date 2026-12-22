@@ -59,6 +59,24 @@ describe('the model gateway', () => {
     expect(gateway.capped).toBe(true);
   });
 
+  it('tells an agent in time that its room ends, and makes the last request an answer', async () => {
+    const { baseURL, seen } = await endpoint((response) => json(response, 200, said('hi', used(90, 10))));
+    const { gateway, ask } = await open(baseURL, { cap: { usd: 0, tokens: 480, requests: 9 } });
+    const tools = [{ type: 'function', function: { name: 'bash' } }];
+    for (let call = 0; call < 5; call += 1) await ask({ tools, messages: [{ role: 'user', content: 'work' }] });
+    const texts = seen.map(({ body }) => (body.messages as { content: string }[]).map(({ content }) => content).slice(1).join());
+    expect(texts.map((text) => (/last message/u.test(text) ? 'last' : /nearly/u.test(text) ? 'nearly' : ''))).toEqual(['', '', '', 'last', 'last']);
+    expect(seen.map(({ body }) => body.tool_choice)).toEqual([undefined, undefined, undefined, 'none', 'none']);
+    expect(gateway.capped).toBe(false);
+  });
+
+  it('gives the warning early when the requests are small', async () => {
+    const { baseURL, seen } = await endpoint((response) => json(response, 200, said('hi', used(9, 1))));
+    const { ask } = await open(baseURL, { cap: { usd: 0, tokens: 100, requests: 90 } });
+    for (let call = 0; call < 9; call += 1) await ask({ messages: [{ role: 'user', content: 'work' }] });
+    expect(seen.map(({ body }) => (body.messages as unknown[]).length)).toEqual([1, 1, 1, 1, 1, 1, 1, 1, 2]);
+  });
+
   it('shows an agent only the tools of its role', async () => {
     const { baseURL, seen } = await endpoint((response) => json(response, 200, said('hi')));
     const { ask } = await open(baseURL, { tools: ['bash'] });

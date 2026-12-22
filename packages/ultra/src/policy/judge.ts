@@ -101,11 +101,14 @@ export function judgeActions(state: JudgeState, contract: Contract, base: string
       judge: name,
       ...(version > 1 && checks.length > 0 ? { from: judgeName(version - 1) } : {}),
       system: AUTHOR,
-      prompt: problems.length === 0 ? brief(contract) : [
+      prompt: [
         brief(contract),
-        `## Checks so far\nThe files are in \`${JUDGE_DIR}/\`.\n${JSON.stringify({ checks: checks.map(({ id, criterion, command, hidden }) => ({ id, criterion, command, hidden: hidden === true })) })}`,
-        `## What is wrong with them\n${lines(problems.map(({ id, reason }) => `${id}: ${reason}`))}`,
-        'Verify each point, correct what is wrong, leave the rest alone, and list all checks again, the unchanged ones too.',
+        ...(state.tries > 0 ? [`## An earlier attempt\nIt ended without the list of checks. Files it wrote are in \`${JUDGE_DIR}/\`. Do not start over: run them, finish what is missing, and answer with the list.`] : []),
+        ...(problems.length === 0 ? [] : [
+          `## Checks so far\nThe files are in \`${JUDGE_DIR}/\`.\n${JSON.stringify({ checks: checks.map(({ id, criterion, command, hidden }) => ({ id, criterion, command, hidden: hidden === true })) })}`,
+          `## What is wrong with them\n${lines(problems.map(({ id, reason }) => `${id}: ${reason}`))}`,
+          'Verify each point, correct what is wrong, leave the rest alone, and list all checks again, the unchanged ones too.',
+        ]),
       ].join('\n\n'),
     };
     return [{

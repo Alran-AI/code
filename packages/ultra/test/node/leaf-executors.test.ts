@@ -1,4 +1,4 @@
-import { existsSync, mkdirSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, readdirSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { describe, expect, it } from 'vitest';
@@ -23,7 +23,9 @@ function lab(play: object) {
     const workspaces = new Worktrees({ repository: project, root, processes: new Processes(path.join(state, 'effects')) });
     return { workspaces, ...leafExecutors({ workspaces, git: new Git(project), host: [process.execPath, AGENT, path.join(state, 'play.json'), notes], judges }) };
   };
-  return { project, base: git(project, 'rev-parse', 'HEAD'), supervisor };
+  const effects = path.join(state, 'effects');
+  mkdirSync(effects);
+  return { project, base: git(project, 'rev-parse', 'HEAD'), effects, supervisor };
 }
 
 const context = (key: string, input: unknown, run = 1): EffectContext => ({
@@ -44,9 +46,10 @@ describe.concurrent('the executors of a leaf', () => {
   });
 
   it('finds the work of an agent whose supervisor died, without paying twice', async () => {
-    const { base, supervisor } = lab({ work: [{ run: 'sleep 1; echo b > b.txt' }, { run: 'echo twice > twice.txt' }] });
+    const { base, effects, supervisor } = lab({ work: [{ run: 'sleep 1; echo b > b.txt' }, { run: 'echo twice > twice.txt' }] });
     const first = supervisor().work.start(context('x', work(base)));
-    await new Promise((resolve) => setTimeout(resolve, 600));
+    const started = () => readdirSync(effects, { recursive: true }).some((name) => path.basename(String(name)) === 'pid');
+    while (!started()) await new Promise((resolve) => setTimeout(resolve, 20));
     const found = valueOf<WorkReport>(await supervisor().work.recover!(context('x', work(base))));
     expect(found.files).toEqual(['b.txt']);
     expect(valueOf<WorkReport>(await first).files).toEqual(['b.txt']);

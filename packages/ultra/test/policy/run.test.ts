@@ -76,6 +76,16 @@ describe.concurrent('a whole run', () => {
     expect(standing(never.run).map(({ state }) => state)).toEqual(['reviewed', 'checked', 'checked']);
   }, 120_000);
 
+  it('goes on with the checks of a judge that ran out of room, instead of paying for them again', async () => {
+    const cut = { run: JUDGE.run, say: '', end: 'budget' };
+    const rest = { run: 'test -f ultra-judge/hidden/values.mjs && test -f ultra-judge/hidden/command.mjs', say: JUDGE.say };
+    const { end, jobs } = await play({ judge: [cut, rest] });
+    expect(end.status).toBe('succeeded');
+    const [first, second] = jobs('judge');
+    expect(first!.prompt).not.toContain('An earlier attempt');
+    expect(second!.prompt).toContain('An earlier attempt');
+  }, 60_000);
+
   it('corrects a wrong check when an arbiter finds it, instead of bending the product', async () => {
     const wrong: Part = { run: write('values', `import { roman } from '../../src/roman.mjs';\nif (roman(4) !== 'IIII') process.exit(1);`) + ERRORS_CHECK + COMMAND_CHECK, say: JUDGE.say };
     const { end, run, jobs } = await play({
