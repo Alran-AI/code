@@ -275,6 +275,7 @@
       "packages/shared/test/unit/redact-log-secret.test.ts",
       "packages/shared/test/unit/turn-message-kind.test.ts",
       "packages/tui/test/unit/account-commands.test.ts",
+      "packages/tui/test/unit/compile-cache.test.ts",
       "packages/tui/test/unit/acp-agent.test.ts",
       "packages/tui/test/unit/acp-prompt-content.test.ts",
       "packages/tui/test/unit/alran-tools-integration.test.ts",

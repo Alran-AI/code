@@ -63,8 +63,16 @@ async function main(): Promise<void> {
     return;
   }
 
+  const dataDir = getTuiDataDirPath();
+  const [{ enableTuiCompileCache }, { ALRAN_CODE_VERSION }] = await Promise.all([
+    import('./cli/compile-cache.js'),
+    import('./build-info.js'),
+  ]);
+  // Before the program itself is imported, so that it comes out of the cache.
+  enableTuiCompileCache(dataDir, ALRAN_CODE_VERSION);
+
   configureTuiRuntimeEnvironment({
-    dataDir: getTuiDataDirPath(),
+    dataDir,
     ...(startupBuildEnvironment ? { startupBuildEnvironment } : {}),
   });
   const prefixProcess = await prepareAlranPrefixProcess();
