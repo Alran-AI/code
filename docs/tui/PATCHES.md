@@ -25,3 +25,4 @@ Engine edits are listed in `packages/tui/src/tui/engine/LOCAL_CHANGES.md` instea
 | `transcript/view.ts`, `shell/chat-layout.ts` | A click on a tool row opens or folds it (`toggleRow`). |
 | `transcript/view.ts`, `shell/chat-layout.ts` | A scrolled-up reader keeps their place when the width changes. |
 | `features/interaction/permission-picker.ts` | The reason is shown without internal wording; one focus marker. |
+| `../index.ts` | Turns on Node's compile cache in the data directory (`cli/compile-cache.ts`). |

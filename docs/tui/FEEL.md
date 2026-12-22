@@ -25,7 +25,7 @@ Every screen, fullscreen mode unless said otherwise. **S** is the stage that fix
 | 15 | A long history makes resize and first frame slow (0.75 s at 600 turns). | 1 |
 | 16 | Prose uses the full width: 150 characters per line at 160 columns. | 5 |
 | 17 | Third-level headings showed their raw `###` (fixed). | 5 |
-| 18 | Nothing is on screen for about 3 s after start; "Ready" takes about 5 s (server load 26, rough figures). | 6 |
+| 18 | Nothing is on screen for about 1 s after start (1.24 s before the compile cache; 3 s was measured under heavy load). | 6 |
 | 19 | The prompt looks usable while the footer still says "no model" and "Starting server". | 6 |
 | 20 | The large banner stays at the top of the conversation (7 rows) and loses the word "CODE" at 80 columns. | 6 |
 | 21 | The footer title stays on the first prompt ("◇ run rm -r…") after the topic has changed. | 6 |
