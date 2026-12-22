@@ -323,6 +323,14 @@ export function createTuiApp(options: CreateTuiAppOptions): TuiApp {
       updateChrome(controller.snapshot());
       if (started && !stopped) tui.requestImmediateRender();
     },
+    ...(options.promptQuietMs
+      ? {
+          typeaheadGuard: {
+            quietMs: options.promptQuietMs,
+            keepText: (data: string) => editor.handleInput(data),
+          },
+        }
+      : {}),
     isStopped: () => stopped,
     notify: (kind, key) => {
       terminalNotifications.notifyOnce(

@@ -85,6 +85,7 @@ export class SelectList implements Component {
 		}
 
 		const primaryColumnWidth = this.getPrimaryColumnWidth();
+		this.renderedRows = [];
 
 		// Calculate visible range with scrolling
 		const startIndex = Math.max(
@@ -110,6 +111,7 @@ export class SelectList implements Component {
 			const isSelected = i === this.selectedIndex;
 			const descriptionSingleLine = item.description ? normalizeToSingleLine(item.description) : undefined;
 			lines.push(this.renderItem(item, isSelected, width, descriptionSingleLine, primaryColumnWidth));
+			this.renderedRows[lines.length - 1] = { index: i, line: lines[lines.length - 1]! };
 		}
 
 		// Add scroll indicators if needed
@@ -120,6 +122,33 @@ export class SelectList implements Component {
 		}
 
 		return lines;
+	}
+
+	/** Item rows of the last render, by line number. */
+	private renderedRows: Array<{ index: number; line: string } | undefined> = [];
+
+	/** Whether a drawn line, reduced by `text`, is one of the last rendered items. */
+	hasRow(target: string, text: (line: string) => string): boolean {
+		return this.renderedRows.some((row) => row !== undefined && text(row.line) === target);
+	}
+
+	/** Choose the item drawn as `target`, as if it had been highlighted and confirmed. */
+	activateRow(target: string, text: (line: string) => string): void {
+		const row = this.renderedRows.find((candidate) => candidate && text(candidate.line) === target);
+		if (row) this.activateIndex(row.index);
+	}
+
+	/** Item index drawn on line `y` of the last render. */
+	indexAtRow(y: number): number | undefined {
+		return this.renderedRows[y]?.index;
+	}
+
+	private activateIndex(index: number): void {
+		const item = this.filteredItems[index];
+		if (!item) return;
+		this.selectedIndex = index;
+		this.notifySelectionChange();
+		this.onSelect?.(item);
 	}
 
 	handleInput(keyData: string): void {

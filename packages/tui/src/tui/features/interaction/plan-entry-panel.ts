@@ -9,6 +9,7 @@ export type TuiPlanEntryAction = 'confirm' | 'decline';
 const OPTIONS = ['Continue with plan', 'Deny'] as const;
 
 export class TuiPlanEntryPanel implements Component {
+  readonly clickableNumbers = true;
   private selectedIndex = 0;
   private submitting: TuiPlanEntryAction | undefined;
 

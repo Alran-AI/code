@@ -119,6 +119,10 @@ export class Editor implements Component, Focusable {
     };
   }
 
+  handleMouse(event: { action: string; button: string; x: number; y: number }): boolean {
+    return this.engine.handleMouse(event);
+  }
+
   get focused(): boolean {
     return this.engine.focused;
   }

@@ -1,6 +1,7 @@
 import { disposeComponents, type Component } from '../rendering/component.js';
 import { stripAnsi } from '../rendering/text.js';
 import type { TuiMouseEvent } from '../engine/public.js';
+import { clickChoice } from '../features/interaction/click-choice.js';
 
 interface ViewportInteraction extends Component {
   renderViewport(width: number, height: number): readonly string[];
@@ -73,15 +74,20 @@ export class TuiInlinePanelHost implements Component {
     this.activeComponent?.invalidate();
   }
 
+  /** What the panel drew last, to tell which row a click hit. */
+  private drawn: readonly string[] = [];
+
   render(width: number): string[] {
-    return this.activeComponent ? [...this.activeComponent.render(width)] : [];
+    this.drawn = this.activeComponent ? [...this.activeComponent.render(width)] : [];
+    return [...this.drawn];
   }
 
   renderViewport(width: number, height: number): string[] {
     if (!this.activeComponent) return [];
-    return isViewportInteraction(this.activeComponent)
+    this.drawn = isViewportInteraction(this.activeComponent)
       ? [...this.activeComponent.renderViewport(width, height)]
       : clipInteractionViewport(this.activeComponent.render(width), height);
+    return [...this.drawn];
   }
 
   scrollByRows(delta: number): number | undefined {
@@ -97,9 +103,11 @@ export class TuiInlinePanelHost implements Component {
   }
 
   handleMouse(event: TuiMouseEvent): boolean {
-    return isMouseInteraction(this.activeComponent)
-      ? this.activeComponent.handleMouse(event)
-      : false;
+    const component = this.activeComponent;
+    if (!component) return false;
+    if (isMouseInteraction(component) && component.handleMouse(event)) return true;
+    if (event.action !== 'press' || event.button !== 'primary') return false;
+    return clickChoice(component, this.drawn, event.y);
   }
 
   /** Returns false when the current interaction has no full view to toggle. */

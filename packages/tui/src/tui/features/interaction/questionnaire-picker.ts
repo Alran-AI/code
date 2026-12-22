@@ -31,6 +31,7 @@ const GOAL_AUTO_REPLY_COUNTDOWN_TICK_MS = 1_000;
 const SECONDS_PER_MINUTE = 60;
 
 export class TuiQuestionnairePicker implements Component, Focusable {
+  readonly clickableNumbers = true;
   private stepIndex: number;
   private mode: QuestionnairePickerMode;
   private readonly input = new Input();

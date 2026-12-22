@@ -1,5 +1,6 @@
 import type { Component } from '../rendering/component.js';
 import type { Editor } from '../widgets/editor/editor.js';
+import type { TuiMouseEvent } from '../engine/public.js';
 import { sliceByColumn, stripAnsi, truncateToWidth, visibleWidth } from '../rendering/text.js';
 import { renderTuiActionHint, tuiChalk as chalk, tuiColors as colors } from '../theme/runtime.js';
 import { sanitizeTerminalText } from '../rendering/terminal-text.js';
@@ -75,6 +76,20 @@ export class TuiComposer implements Component {
     return this.state.promptSuggestion;
   }
 
+  /** Rows above the editor and columns before it in the last render. */
+  private editorOrigin = { x: 0, y: 0 };
+
+  handleMouse(event: TuiMouseEvent): boolean {
+    const editor = this.editor as Partial<Pick<Editor, 'handleMouse'>>;
+    return (
+      editor.handleMouse?.call(this.editor, {
+        ...event,
+        x: event.x - this.editorOrigin.x,
+        y: event.y - this.editorOrigin.y,
+      }) ?? false
+    );
+  }
+
   invalidate(): void {
     this.editor.invalidate();
     this.options.imagePreview?.invalidate();
@@ -88,6 +103,7 @@ export class TuiComposer implements Component {
         ? undefined
         : sanitizeTerminalText(this.state.placeholder);
     if (safeWidth < COMPOSER_PROMPT_MIN_WIDTH) {
+      this.editorOrigin = { x: 0, y: 0 };
       return [...this.editor.render(safeWidth, placeholder)];
     }
 
@@ -138,8 +154,10 @@ export class TuiComposer implements Component {
       return truncateToWidth(`${prefix}${content}`, safeWidth, chalk.hex(colors.dim)('…'));
     });
     const contextLabel = this.state.contextLabel?.trim();
+    const preview = this.options.imagePreview?.render(safeWidth) ?? [];
+    this.editorOrigin = { x: 2, y: preview.length + rendered.length };
     return [
-      ...(this.options.imagePreview?.render(safeWidth) ?? []),
+      ...preview,
       ...rendered,
       ...renderedBody,
       ...(contextLabel
