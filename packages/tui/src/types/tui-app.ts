@@ -32,6 +32,11 @@ import type { FindRecentCodexSession } from '../host/recent-codex-session.js';
 export interface CreateTuiAppOptions extends TuiUpdateOptions {
   runtime: TuiRuntime;
   dataDir?: string;
+  /** Prompts of earlier runs to recall, oldest first, and where new ones go. */
+  promptHistory?: {
+    readonly entries: readonly string[];
+    readonly append: (text: string) => void;
+  };
   /** Quiet time a blocking prompt asks for before a key can answer it. Default: none. */
   promptQuietMs?: number;
   workspaceDir: string;

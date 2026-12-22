@@ -391,6 +391,10 @@ The mouse also places the cursor in the prompt, takes an entry from the `/` and 
 menus, chooses a row in pickers, questions and permission prompts, and switches sessions
 in `/sessions`. Everything stays reachable by keyboard.
 
+The last 100 prompts are kept in `tui/prompt-history.json` in the data directory
+(owner-readable only), so `Up` and `Ctrl+R` also find what was sent before a restart.
+`?` on an empty prompt lists the keyboard shortcuts.
+
 A permission prompt, question or plan confirmation can appear while you are typing.
 It accepts an answer once the keyboard has been quiet for 0.6 seconds. Until then,
 `Enter` and the number keys do nothing and what you type stays in the prompt draft.

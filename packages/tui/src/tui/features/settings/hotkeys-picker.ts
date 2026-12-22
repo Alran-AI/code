@@ -110,7 +110,7 @@ export class TuiHotkeysPicker implements Component {
     const items: SelectItem[] = definitions.map((definition) => ({
       value: definition.id,
       label: this.formatKeys(definition.id),
-      description: `${definition.id} · ${definition.description}`,
+      description: definition.description,
     }));
     const list = new SelectList(items, Math.min(Math.max(items.length, 1), 12), theme, {
       minPrimaryColumnWidth: 14,

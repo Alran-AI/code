@@ -119,6 +119,10 @@ export function createTuiApp(options: CreateTuiAppOptions): TuiApp {
     requestRender: () => (started && !stopped ? tui.requestRender() : undefined),
   });
   const editor = createEditor(tui, workspaceRoots, options.runtime);
+  if (options.promptHistory) {
+    editor.restoreHistory(options.promptHistory.entries);
+    editor.onHistoryAdd = options.promptHistory.append;
+  }
   let draftLifecycle: TuiDraftLifecycle | undefined;
   let draftStopPromise: Promise<void> | undefined;
   let chromeFlow: TuiChromeFlow | undefined;

@@ -19,8 +19,8 @@ Every screen, fullscreen mode unless said otherwise. **S** is the stage that fix
 | 9 | After "deny", the same internal text appears again as an error block. | 5 |
 | 10 | "Completed in 0s · ⚡ 208 tok/s" follows every answer. It also counts the time you spent reading a prompt. | 5 |
 | 11 | The hint line above the prompt changes its advertisement ("Tip: …") between turns. | 4 |
-| 12 | `?` types a question mark. There is no key help. | 3 |
-| 13 | Ctrl+R says "No prompt history yet" after a restart: earlier sessions are not searched. | 3 |
+| 12 | `?` typed a question mark instead of showing key help (fixed). | 3 |
+| 13 | Ctrl+R said "No prompt history yet" after a restart (fixed: the last 100 prompts are kept). | 3 |
 | 14 | Resizing while reading moves the reading position (top line went from part 17 to part 14). | 1 |
 | 15 | A long history makes resize and first frame slow (0.75 s at 600 turns). | 1 |
 | 16 | Prose uses the full width: 150 characters per line at 160 columns. | 5 |

@@ -9,7 +9,12 @@ import {
   getDefaultTuiKeybindingRegistry,
   type TuiKeybindingRegistry,
 } from '../../shell/keybindings.js';
-import { getKeybindings, isKeyRelease, matchesKey } from '../../engine/public.js';
+import {
+  decodePrintableKey,
+  getKeybindings,
+  isKeyRelease,
+  matchesKey,
+} from '../../engine/public.js';
 import type { TUI } from '../../engine/public.js';
 import type { EditTuiDraftInExternalEditor } from '../../../host/external-editor.js';
 import { TuiExternalEditorFlow } from './external-editor-flow.js';
@@ -364,6 +369,18 @@ export class TuiInputFlow {
           this.options.onChanged();
         })
         .finally(() => this.options.onSubmissionSettled?.(submissionToken));
+      return { consume: true };
+    }
+    // `?` on an empty prompt lists the keys; anywhere else it is a question mark.
+    if (
+      (decodePrintableKey(data) ?? data) === '?' &&
+      this.options.editor.getText().length === 0 &&
+      !this.options.composerDraft.hasContent() &&
+      !this.options.liveRunId()
+    ) {
+      if (!isKeyRelease(data)) {
+        void this.options.commandFlow.submit('/hotkeys').then(() => this.options.onChanged());
+      }
       return { consume: true };
     }
     if (keyAction === 'paste-image') {
