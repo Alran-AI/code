@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it } from 'vitest';
-import { diagnose, Gateway, type GatewayOptions } from '../../src/node/index.js';
+import { ASSUMED_PRICE, diagnose, Gateway, type GatewayOptions } from '../../src/node/index.js';
 import { endpoint, json, said, used } from './fake-endpoint.js';
 
 const running: Gateway[] = [];
@@ -49,6 +49,16 @@ describe('the model gateway', () => {
     await (await ask()).text();
     expect(gateway.usage.tokens).toBeGreaterThan(1_000);
     expect(gateway.usage.usd).toBeGreaterThan(0);
+  });
+
+  it('never takes an unknown price for no price', async () => {
+    const { baseURL } = await endpoint((response) => json(response, 200, said('hi', used(1_000_000, 1_000_000))));
+    const unknown = await open(baseURL);
+    await (await unknown.ask()).text();
+    expect(unknown.gateway.usage.usd).toBe(ASSUMED_PRICE.input + ASSUMED_PRICE.output);
+    const free = await open(baseURL, { price: { input: 0, output: 0 } });
+    await (await free.ask()).text();
+    expect(free.gateway.usage).toEqual({ usd: 0, tokens: 2_000_000, requests: 1 });
   });
 
   it('stops an agent at its cap without asking the endpoint again', async () => {

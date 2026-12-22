@@ -24,9 +24,16 @@ export interface Upstream {
   readonly baseURL: string;
   readonly apiKey?: string;
   readonly model: string;
-  /** Used when the endpoint does not report what a call cost. */
+  /** Used when the endpoint does not report what a call cost. Free is a price too: 0 and 0. */
   readonly price?: Price;
 }
+
+/**
+ * Counted when neither the endpoint nor the user says what a call costs. It is
+ * high on purpose: a budget that ends a run too early is a nuisance, a budget
+ * that counts unknown costs as nothing is no budget.
+ */
+export const ASSUMED_PRICE: Price = { input: 5, output: 25 };
 
 export interface Trouble {
   readonly status: 'throttled' | 'outage' | 'unusable';
@@ -192,7 +199,7 @@ export class Gateway {
 class Meter {
   private rest = '';
   private received = 0;
-  private reported: { tokens: number; usd: number | undefined } | undefined;
+  private reported: { tokens: number; usd: number } | undefined;
   private trouble: string | undefined;
 
   constructor(
@@ -233,13 +240,13 @@ class Meter {
   }
 
   private price(input: number, output: number): number {
-    const { price } = this.upstream;
-    return price ? (input * price.input + output * price.output) / 1e6 : 0;
+    const { price = ASSUMED_PRICE } = this.upstream;
+    return (input * price.input + output * price.output) / 1e6;
   }
 
   usage(): Usage {
     if (this.rest) this.read(this.rest);
-    if (this.reported) return { usd: this.reported.usd ?? 0, tokens: this.reported.tokens, requests: 1 };
+    if (this.reported) return { usd: this.reported.usd, tokens: this.reported.tokens, requests: 1 };
     // Four characters per token is the usual rule of thumb. The stream's own
     // framing makes this too high, which is the safe side for a limit.
     const input = Math.ceil(this.sent / 4);

@@ -106,6 +106,9 @@ The sections are `Contract`, `Checks`, `Plan`, `Work` and `Review`; all of them 
   network but the model. Where no sandbox exists, the report says "not isolated".
 - Keys never reach a worker, and secrets are masked in the log.
 - Limits hold across crashes: what a call may cost is reserved before it starts.
+- The budget counts what the provider reports, else the `cost` of the model in your config (dollars per
+  million tokens). A model whose name ends in `:free` or that runs on this machine costs nothing. When
+  nobody knows the price, Ultra says so at the start and counts $5 in and $25 out per million tokens.
 - What a run learns about your project is proposed in the report. It never writes it into your
   instruction files.
 

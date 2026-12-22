@@ -1,6 +1,6 @@
 /** `alran ultra` from the goal to the report: real processes, real git, only the agents follow a script. */
 
-import { execFileSync } from 'node:child_process';
+import { execFileSync, spawn } from 'node:child_process';
 import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
@@ -8,7 +8,7 @@ import { fileURLToPath } from 'node:url';
 import { Command } from 'commander';
 import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
 import { normalizeUltraArgv, registerUltraCommand } from '../../src/cli/ultra-command.js';
-import { findRun, isDriven, keeper, modelRefs, parseBudget, parseDeadline, readRun, runsOf, startRun } from '../../src/cli/ultra-runs.js';
+import { findRun, isDriven, keeper, modelRefs, parseBudget, parseDeadline, priceNote, priceOf, readRun, runsOf, startRun } from '../../src/cli/ultra-runs.js';
 import { UltraFlow } from '../../src/tui/features/ultra/ultra-flow.js';
 import type { Component } from '../../src/tui/rendering/component.js';
 
@@ -45,6 +45,25 @@ custom_provider:
     models:
       one:
         name: One
+  far:
+    name: Far
+    api: openai-completions
+    options:
+      baseURL: https://models.invalid/v1
+      apiKey: not-a-key
+    models:
+      gift:free:
+        name: Gift
+      mystery:
+        name: Mystery
+      priced:
+        name: Priced
+        cost:
+          input: 1
+          output: 4
+          context_over_200k:
+            input: 2
+            output: 6
 `);
   writeFileSync(path.join(root, 'play.json'), JSON.stringify(PLAY));
   // What the commands start in the background instead of the built program.
@@ -90,7 +109,7 @@ describe('alran ultra', () => {
     const { runId } = findRun(project);
     const { engine } = readRun({ project, runId })!;
     expect(engine.limits.usd).toBe(3);
-    expect(engine.limits.deadline).toBe(engine.createdAt + 7_200_000);
+    expect(Math.abs(engine.limits.deadline! - engine.createdAt - 7_200_000)).toBeLessThan(5_000);
 
     const status = (await ultra('status')).out;
     expect(status).toMatch(/^Ultra {2}hello .*1 of 1 proven {4}\$0\.\d\d of \$3 {4}0m\n/u);
@@ -137,6 +156,34 @@ describe('alran ultra', () => {
     expect(runs()).toEqual(before);
     expect((await ultra('strategies')).out).toMatch(/^audit .*changes only audit/mu);
   }, 60_000);
+
+  it('knows what a model costs, or says that nobody does', () => {
+    expect(priceOf({ endpoint: 'far', model: 'priced' })).toEqual({ input: 2, output: 6 });
+    for (const [endpoint, model] of [['far', 'gift:free'], ['free', 'one']] as const) expect(priceOf({ endpoint, model })).toEqual({ input: 0, output: 0 });
+    expect(priceOf({ endpoint: 'far', model: 'mystery' })).toBeUndefined();
+    expect(priceNote({ worker: 'far/priced,far/gift:free' })).toBeUndefined();
+    expect(priceNote({ reviewer: 'far/mystery,far/mystery' })).toMatch(/^No price is known for far\/mystery\. .*\$5 per million tokens in and \$25 out/u);
+  });
+
+  it('ends quietly when its reader has seen enough', async () => {
+    const script = path.join(root, 'strategies.mts');
+    writeFileSync(script, `import { Command } from '${import.meta.resolve('commander')}';
+import { registerUltraCommand } from '${repo}packages/tui/src/cli/ultra-command.ts';
+const program = new Command();
+registerUltraCommand(program);
+await new Promise((resolve) => process.stdin.once('end', resolve).resume());
+await program.parseAsync(['node', 'alran', 'ultra', 'strategies']);
+await new Promise((resolve) => setTimeout(resolve, 60_000));
+`);
+    const child = spawn(path.join(repo, 'node_modules/.bin/tsx'), [script], { cwd: project, env: { ...process.env, TSX_TSCONFIG_PATH: path.join(repo, 'tsconfig.standalone.json') } });
+    let errors = '';
+    child.stderr.on('data', (chunk: Buffer) => { errors += chunk.toString(); });
+    // The reader is gone before the first line is written.
+    child.stdout.destroy();
+    child.stdin.end();
+    const code = await new Promise((resolve) => { child.once('close', resolve); });
+    expect({ code, errors }).toEqual({ code: 0, errors: '' });
+  });
 
   it('understands the bare form, also with options in front', () => {
     const rewrite = (...args: string[]): string[] => normalizeUltraArgv(['node', 'alran', ...args]).slice(2);

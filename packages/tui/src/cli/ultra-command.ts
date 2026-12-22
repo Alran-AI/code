@@ -10,7 +10,7 @@ import { spawnSync } from 'node:child_process';
 import { createInterface } from 'node:readline/promises';
 import { getTuiDataDirPath } from '../runtime/data-dir.js';
 import {
-  alranCommandFor, askRun, drive, findRun, isDriven, keeper, openRuns, readRun, resumeRun, reviveRuns, runsOf, startRun, strategiesFor, tellRun, ultraProviders,
+  alranCommandFor, askRun, drive, findRun, isDriven, keeper, openRuns, priceNote, priceOf, readRun, resumeRun, reviveRuns, runsOf, startRun, strategiesFor, tellRun, ultraProviders,
   type Run, type RunView, type StartOptions,
 } from './ultra-runs.js';
 
@@ -32,13 +32,27 @@ export function normalizeUltraArgv(argv: readonly string[]): string[] {
   return [...argv.slice(0, 3), 'run', ...argv.slice(3)];
 }
 
+let listening = false;
+
+/** A reader that has seen enough, like `| head`, ends the command, and not with a stack trace. The run goes on. */
+function toStdout(text: string): void {
+  if (!listening) {
+    listening = true;
+    process.stdout.on('error', (error: NodeJS.ErrnoException) => {
+      if (error.code === 'EPIPE') process.exit(0);
+      throw error;
+    });
+  }
+  process.stdout.write(text);
+}
+
 interface Look {
   readonly screenReader?: boolean;
 }
 
 export function registerUltraCommand(program: Command, options: UltraCommandOptions = {}): void {
   const cwd = options.cwd ?? process.cwd();
-  const write = options.write ?? ((text: string) => void process.stdout.write(text));
+  const write = options.write ?? toStdout;
   const exit = options.exit ?? ((code: number) => { process.exitCode = code; });
   const interactive = options.interactive ?? (process.stdin.isTTY === true && process.stdout.isTTY === true);
   const columns = options.columns ?? (() => process.stdout.columns ?? 80);
@@ -89,6 +103,8 @@ Commands without a run id mean the run of this project.`);
   const start = (planOnly: boolean) => safely(async (goal: string, { yes, detach, screenReader, ...rest }: Starting) => {
     const run = await startRun(cwd, { ...rest, goal, ask: !yes && interactive, planOnly });
     say(`Run ${run.runId} works in the background. Closing this terminal does not stop it.`);
+    const note = priceNote(rest);
+    if (note) say(note);
     if (!detach) await follow(run, { ...(screenReader ? { screenReader } : {}) });
   });
   starting('run', 'Start a run (the word "run" can be left out)').action(start(false));
@@ -253,7 +269,8 @@ Commands without a run id mean the run of this project.`);
       upstream: ({ endpoint, model }) => {
         const provider = known[endpoint]?.options;
         if (!provider?.baseURL) throw new Error(`the provider ${endpoint} is not in the config any more`);
-        return { baseURL: provider.baseURL, model, ...(provider.apiKey ? { apiKey: provider.apiKey } : {}) };
+        const price = priceOf({ endpoint, model });
+        return { baseURL: provider.baseURL, model, ...(provider.apiKey ? { apiKey: provider.apiKey } : {}), ...(price ? { price } : {}) };
       },
       modelConfig: ({ endpoint, model }) => known[endpoint]?.models?.[model],
       permissionFile: path.join(getTuiDataDirPath(), 'permission.json'),

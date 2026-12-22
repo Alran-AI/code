@@ -56,6 +56,35 @@ export function modelRefs(list: string | undefined): readonly ModelRef[] {
   });
 }
 
+/**
+ * What a model costs, as far as this machine can know: from `cost` in the config,
+ * or nothing when it is marked as free or runs here. Otherwise nobody knows, and
+ * the gateway counts a high price unless the endpoint itself says what a call cost.
+ */
+export function priceOf({ endpoint, model }: ModelRef): node.Price | undefined {
+  const provider = ultraProviders().custom_provider?.[endpoint];
+  const cost = provider?.models?.[model]?.cost;
+  if (cost) {
+    const long = cost.context_over_200k;
+    const price = { input: Math.max(cost.input, long?.input ?? 0), output: Math.max(cost.output, long?.output ?? 0) };
+    if (Number.isFinite(price.input) && Number.isFinite(price.output)) return price;
+  }
+  return model.endsWith(':free') || isLocal(provider?.options?.baseURL) ? { input: 0, output: 0 } : undefined;
+}
+
+function isLocal(url: string | undefined): boolean {
+  return ['localhost', '127.0.0.1', '[::1]'].includes(URL.parse(url ?? '')?.hostname ?? '');
+}
+
+/** Tells the user when the budget has to work with a guess. */
+export function priceNote({ worker, reviewer }: Pick<StartOptions, 'worker' | 'reviewer'>): string | undefined {
+  const refs = [...modelRefs(worker ?? ultraProviders().defaultModel), ...(reviewer ? modelRefs(reviewer) : [])];
+  const unknown = [...new Set(refs.filter((ref) => !priceOf(ref)).map(({ endpoint, model }) => `${endpoint}/${model}`))];
+  if (unknown.length === 0) return undefined;
+  const { input, output } = node.ASSUMED_PRICE;
+  return `No price is known for ${unknown.join(', ')}. Unless the provider reports what a call cost, the budget counts $${String(input)} per million tokens in and $${String(output)} out. To correct that, set the real prices at the model in your config, for example cost: { input: 0.5, output: 2 }`;
+}
+
 /* ----------------------------------------------------------------- start -- */
 
 export interface StartOptions {

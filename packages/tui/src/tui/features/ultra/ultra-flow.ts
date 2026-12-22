@@ -87,6 +87,8 @@ export class UltraFlow {
   private async start(goal: string, planOnly: boolean): Promise<void> {
     const run = await this.runs.startRun(this.options.workspaceDir, { goal, planOnly, ask: true });
     this.options.appendNotice(`Ultra run ${run.runId} works in the background, for at most $5. You can close the TUI; it goes on.`);
+    const note = this.runs.priceNote({});
+    if (note) this.options.appendNotice(note);
     this.board(run);
   }
 
