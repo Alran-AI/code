@@ -98,6 +98,8 @@ export interface StartOptions {
   readonly when?: string;
   readonly network?: boolean;
   readonly planOnly?: boolean;
+  /** Parts of Ultra to leave out, with commas. Only for `ultra-bench`. */
+  readonly without?: string;
   /** Somebody is there to answer questions. */
   readonly ask: boolean;
 }
@@ -109,6 +111,14 @@ export function parseBudget(text: string): number {
   const usd = Number(text.trim().replace(/^\$|\$$/gu, ''));
   if (text.trim() === '' || !Number.isFinite(usd) || usd <= 0) throw new Error('The budget is an amount in dollars above 0, for example 5');
   return usd;
+}
+
+function parseOmissions(text: string): readonly policy.Omission[] {
+  return text.split(',').map((entry) => {
+    const part = policy.OMISSIONS.find((name) => name === entry.trim());
+    if (!part) throw new Error(`"${entry.trim()}" cannot be left out. Possible are: ${policy.OMISSIONS.join(', ')}`);
+    return part;
+  });
 }
 
 /** `24h`, `90m`, `2d`, or a date. */
@@ -161,6 +171,7 @@ export async function startRun(cwd: string, options: StartOptions): Promise<Run>
       approach: { main, known },
       ...(options.planOnly ? { planOnly: true } : {}),
       ...(options.when ? { when: options.when } : {}),
+      ...(options.without ? { without: parseOmissions(options.without) } : {}),
     },
   });
   await drive(run);

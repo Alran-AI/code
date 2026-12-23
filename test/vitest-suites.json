@@ -456,7 +456,9 @@
       "packages/ultra/test/node/strategy-files.test.ts",
       "packages/ultra/test/policy/board.test.ts",
       "packages/ultra/test/policy/steer.test.ts",
-      "packages/ultra/test/policy/strategies.test.ts"
+      "packages/ultra/test/policy/strategies.test.ts",
+      "packages/ultra/test/policy/without.test.ts",
+      "test/ultra-bench.test.mjs"
     ],
     "status-contract": [
       "packages/tui/test/unit/tui-build-mode-contract.test.ts"

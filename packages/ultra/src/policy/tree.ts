@@ -16,7 +16,7 @@ import { leafActions, provenCommit, reduceLeaf, resumeLeaf, startLeaf, type Esti
 import { overlap, parsePlan, PLANNER, planPrompt, ROOT, type PlanChange, type PlanDecision, type Task } from './plan.js';
 import { OUTSIDER, parseInsight, rethinkPrompt, statements, type Amendment, type Insight } from './rethink.js';
 import { writesOf, type Approach } from './strategies.js';
-import type { CheckReport, LeafSpec, ProofCommand } from './types.js';
+import type { CheckReport, LeafSpec, Omission, ProofCommand } from './types.js';
 
 export interface CombineInput {
   /** The result has this commit as its only parent. */
@@ -88,6 +88,7 @@ export interface Tree {
   readonly touched: readonly string[];
   /** What workers noticed about the project. */
   readonly notes: readonly string[];
+  readonly without?: readonly Omission[];
   /** Proven leaves, in the order they were finished. */
   readonly queue: readonly string[];
   /** Tasks that nobody could solve. Somebody from outside looks at one after the other. */
@@ -141,7 +142,7 @@ const RIVAL = '+';
 const MERGE = 'merge/';
 const RETHINK = 'rethink/';
 
-export function startTree(base: string, gates: readonly ProofCommand[]): Tree {
+export function startTree(base: string, gates: readonly ProofCommand[], without: readonly Omission[] = []): Tree {
   return {
     areas: [{ id: ROOT, asked: 0, idle: 0, news: [], state: { at: 'new' } }],
     leaves: [],
@@ -155,6 +156,7 @@ export function startTree(base: string, gates: readonly ProofCommand[]): Tree {
     riddles: [],
     solved: 0,
     amendments: [],
+    ...(without.length > 0 ? { without } : {}),
   };
 }
 
@@ -177,7 +179,10 @@ export function planning(tree: Tree): boolean {
   return tree.riddles.length > 0 || tree.areas.some(({ state, task }) => state.at === 'asking' || (state.at === 'new' && (!task || canStart(tree, task))));
 }
 
-const wonder = (tree: Tree, riddle: Omit<Riddle, 'tries'>): Tree => ({ ...tree, riddles: [...tree.riddles, { ...riddle, tries: 0 }] });
+const wonder = (tree: Tree, riddle: Omit<Riddle, 'tries'>): Tree =>
+  tree.without?.includes('step-back')
+    ? tell(tree, riddle.area, { text: riddle.story, urgent: true, ...(riddle.must ? { must: true } : {}) })
+    : { ...tree, riddles: [...tree.riddles, { ...riddle, tries: 0 }] };
 
 /** The strategy named for this task or area, or for the closest part around it. */
 export function strategyOf(tree: Tree, id: string): string | undefined {
@@ -328,7 +333,8 @@ function specOf(tree: Tree, node: LeafNode, { contract, must, checks, judge, app
     judge,
     // Where no machine decides, more eyes have to.
     risk: unseen ? 'high' : task.risk,
-    ...(tree.notes.length > 0 ? { notes: `Earlier workers noticed (check it before you rely on it):\n${tree.notes.map((text) => `- ${text}`).join('\n')}` } : {}),
+    ...(tree.without?.includes('reviews') ? { unreviewed: true } : {}),
+    ...(tree.notes.length > 0 && !tree.without?.includes('notes') ? { notes: `Earlier workers noticed (check it before you rely on it):\n${tree.notes.map((text) => `- ${text}`).join('\n')}` } : {}),
   };
 }
 

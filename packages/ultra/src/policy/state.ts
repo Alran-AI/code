@@ -9,7 +9,7 @@ import type { Estimates, WrongCheck } from './leaf.js';
 import { amended } from './rethink.js';
 import type { Approach } from './strategies.js';
 import { leavesOf, type Tree } from './tree.js';
-import type { ProofCommand } from './types.js';
+import type { Omission, ProofCommand } from './types.js';
 
 export interface RunInput {
   /** What the user typed. */
@@ -26,6 +26,8 @@ export interface RunInput {
   readonly approach?: Approach;
   /** Nothing starts before this command of the user succeeds. */
   readonly when?: string;
+  /** Parts to leave out, to measure what they are worth. Never for real work. */
+  readonly without?: readonly Omission[];
 }
 
 /** Waits for `command`, and says where the project stands then. */

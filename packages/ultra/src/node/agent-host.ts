@@ -19,7 +19,8 @@ export interface AgentJob {
   readonly dir: string;
   /** `read`: look but not touch. `scratch`: no tools to edit, but commands may write. */
   readonly access: 'write' | 'read' | 'scratch';
-  readonly system: string;
+  /** Without it, the agent is a normal session of Alran Code. */
+  readonly system?: string;
   readonly prompt: string;
   readonly model: ModelChoice;
   readonly cap?: Usage;
@@ -77,6 +78,7 @@ export async function hostAgent(job: AgentJob, options: AgentHostOptions): Promi
   const gateway = new Gateway({
     upstream: options.upstream(job.model),
     tools: TOOLS[job.access],
+    timeMs: job.timeoutMs,
     ...(job.cap ? { cap: job.cap } : {}),
     ...(options.patienceMs === undefined ? {} : { patienceMs: options.patienceMs }),
   });
@@ -111,7 +113,6 @@ export async function hostAgent(job: AgentJob, options: AgentHostOptions): Promi
         },
       },
     }));
-    const system = file('system.md', job.system);
     if (options.permissionFile && existsSync(options.permissionFile)) {
       copyFileSync(options.permissionFile, path.join(data, 'permission.json'));
     }
@@ -121,7 +122,7 @@ export async function hostAgent(job: AgentJob, options: AgentHostOptions): Promi
       '--output-format', 'json',
       '--config', config,
       '--model', reference,
-      '--system-prompt-file', system,
+      ...(job.system === undefined ? [] : ['--system-prompt-file', file('system.md', job.system)]),
       '--cwd', job.dir,
       // The box is the boundary. Without one, every action has to pass the reviewer.
       '--permission', kind === 'none' ? 'smart' : 'full',

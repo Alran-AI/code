@@ -22,7 +22,7 @@ describe.concurrent('strategies', () => {
     expect(jobs('contract')[0]!.system).toContain(contract);
     expect(jobs('judge')[0]!.system).toContain(checks);
     expect(jobs('plan')[0]!.system).toContain('- audit: something is examined');
-    const system = (goal: string): string => jobs('work').find(({ prompt }) => prompt.includes(`${goal}\n`))!.system;
+    const system = (goal: string): string => jobs('work').find(({ prompt }) => prompt.includes(`${goal}\n`))!.system!;
     expect(system('the function')).toContain(work);
     expect(system('the command')).toContain('A change without a measurable gain is taken back');
     expect(system('the command')).not.toContain(work);

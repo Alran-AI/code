@@ -33,6 +33,9 @@ export function nextMove(tried: readonly Tried[]): Exclude<Move, 'first'> | 'stu
   const repairs = tried.length - 1 - start;
   // The same failure as any time before: this path leads nowhere, or in a circle.
   const known = tried.slice(0, -1).some((entry) => entry.failure.signature === last.failure.signature);
+  // A reviewer's finding is about work that passes its checks. Starting over would
+  // throw that away, so it is always repaired; the leaf limits these rounds itself.
+  if (last.failure.kind === 'review') return 'repair';
   if (!known && repairs < REPAIRS) return 'repair';
   if (tried.some(({ move }) => move === 'switch')) return 'stuck';
   return tried.some(({ move }) => move === 'fresh') ? 'switch' : 'fresh';

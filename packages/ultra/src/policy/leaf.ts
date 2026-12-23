@@ -94,7 +94,8 @@ export function authorsOf(leaf: LeafState): readonly string[] {
 
 /** Risky or suspicious work is looked at from more sides. */
 function angles(leaf: LeafState): readonly Angle[] {
-  const { risk } = leaf.spec;
+  const { risk, unreviewed } = leaf.spec;
+  if (unreviewed) return [];
   if (risk === 'high') return ['diff', 'behaviour'];
   return risk === 'normal' || (current(leaf).hints?.length ?? 0) > 0 ? ['diff'] : [];
 }
@@ -209,6 +210,13 @@ export function reduceLeaf(leaf: LeafState, { action, outcome, model }: Settled)
     }
     const noted = { ...leaf, remarks: [...leaf.remarks, ...exam.remarks], evidence: exam.evidence };
     if (result.at === 'passed') return { ...noted, stage: { at: 'proven' } };
+    // The checks pass and reviewers still object after several rounds: more rounds
+    // rarely end that. The work is taken, and what is open is said out loud.
+    const rejected = leaf.attempts.filter((attempt) => attempt.failure?.kind === 'review').length;
+    if (result.at === 'failed' && result.failure.kind === 'review' && rejected >= REVIEW_ROUNDS) {
+      const open = `Accepted with open review findings: ${result.failure.text.split('\n')[0]!}`;
+      return { ...noted, remarks: [...noted.remarks, open], stage: { at: 'proven' } };
+    }
     if (result.at === 'unjudged') return { ...noted, stage: { at: 'stuck', reason: result.reason } };
     // Two workers, or one worker twice, fail at the same check of the judge. It
     // may be the check: judges make mistakes too.
@@ -245,6 +253,9 @@ export function resumeLeaf(leaf: LeafState, judge: string, proof: readonly Proof
   if (leaf.stage.at !== 'waiting') return leaf;
   return { ...leaf, spec: { ...leaf.spec, judge, proof }, stage: { at: 'exam', round: leaf.stage.round + 1, exam: NEW_EXAM } };
 }
+
+/** How often reviewers may send back work whose checks all pass. */
+const REVIEW_ROUNDS = 2;
 
 function update(leaf: LeafState, change: Partial<Attempt>): LeafState {
   return { ...leaf, attempts: [...leaf.attempts.slice(0, -1), { ...current(leaf), ...change }] };

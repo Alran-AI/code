@@ -2,7 +2,7 @@
 
 import * as node from '@alran/ultra/node';
 import * as policy from '@alran/ultra/policy';
-import type { Command } from 'commander';
+import { Option, type Command } from 'commander';
 import { mkdirSync, rmSync } from 'node:fs';
 import { homedir } from 'node:os';
 import path from 'node:path';
@@ -92,6 +92,7 @@ Commands without a run id mean the run of this project.`);
     .option('--workers <n>', 'agents that may work at the same time; machine and providers may allow fewer', 'auto')
     .option('--strategy <name>', 'the kind of work; see them with: alran ultra strategies')
     .option('--when <command>', 'wait until this command succeeds, then start')
+    .addOption(new Option('--without <parts>', 'leave out parts of Ultra, for ultra-bench').hideHelp())
     .option('--worker <models>', 'models that build, as <provider>/<model>, separated by commas (default: your default model)')
     .option('--reviewer <models>', 'models that plan, check and review (default: the same)')
     .option('--network', 'let workers and checks use the network')

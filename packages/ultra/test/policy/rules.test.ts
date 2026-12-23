@@ -108,6 +108,12 @@ describe('the ladder', () => {
     expect(climb('took 12 ms at /tmp/x1/a.ts:4', 'took 99 ms at /tmp/y2/a.ts:7')).toEqual(['repair', 'fresh']);
   });
 
+  it('keeps the work when only a reviewer objects', () => {
+    const tried: { move: Move; failure: ReturnType<typeof failure> }[] = [{ move: 'first', failure: failure('review', 'no test') }];
+    tried.push({ move: 'repair', failure: failure('review', 'no test') });
+    expect(nextMove(tried)).toBe('repair');
+  });
+
   it('ends', () => {
     expect(climb('a', 'a', 'a', 'a', 'a')).toEqual(['repair', 'fresh', 'switch', 'stuck']);
     expect(climb(...'abcdefghijk').at(-1)).toBe('stuck');

@@ -175,7 +175,8 @@ function groundOf(state: RunState): Ground | undefined {
   const contract = agreed(state);
   if (!contract || !state.bench) return undefined;
   const { judge, checks, heard } = state.bench;
-  const binding = checks.filter(({ criterion }) => contract.criteria.some(({ id }) => id === criterion));
+  const unseen = state.input.without?.includes('hidden-checks') === true;
+  const binding = checks.filter(({ criterion, hidden }) => contract.criteria.some(({ id }) => id === criterion) && !(unseen && hidden));
   const shaky = state.wrong.length > heard || state.steers.length > 0 || onlyPlans(state);
   return { contract, must: required(contract), judge, checks: binding, approach: state.input.approach ?? NO_APPROACH, ...(shaky ? { shaky } : {}) };
 }
@@ -200,7 +201,7 @@ function advance(state: RunState): RunState {
   }
   const ground = groundOf(state);
   if (!ground) return state;
-  if (!state.tree) return advance({ ...state, tree: startTree(input.base, before.green) });
+  if (!state.tree) return advance({ ...state, tree: startTree(input.base, before.green, input.without) });
   if (state.wrong.length > state.heard && judge.at === 'ready') {
     return advance({ ...state, heard: state.wrong.length, judge: correctJudge(judge, state.wrong.slice(state.heard)), tree: refreshed(state.tree, ground) });
   }
@@ -272,7 +273,7 @@ function product(state: RunState): Subject | undefined {
     base: input.base,
     proof: [...tree.holds, ...checks],
     judge,
-    angles: ['behaviour', 'request'],
+    angles: input.without?.includes('reviews') ? [] : ['behaviour', 'request'],
     hints: [],
     authors: [...new Set(leavesOf(tree).flatMap(authorsOf))],
   };
