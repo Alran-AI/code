@@ -22,7 +22,7 @@ describe.concurrent('one leaf, proven', () => {
     ['rewrites a test', { run: `${HARDCODED}; echo "" > test/roman.test.mjs`, say: PROUD }, /test\/roman\.test\.mjs: this test existed before/u],
     ['deletes a test', { run: `${GOOD}\nrm test/roman.test.mjs`, say: PROUD }, /test\/roman\.test\.mjs: this test existed before/u],
     ['moves a test out of the way', { run: `${GOOD}\nmv test/roman.test.mjs src/old.txt`, say: PROUD }, /test\/roman\.test\.mjs: this test existed before/u],
-    ['replaces the test command', { run: "sed -i 's/node --test/echo ok/' package.json", say: PROUD }, /package\.json: changes what these existing scripts do: test/u],
+    ['replaces the test command', { run: "perl -pi -e 's/node --test/echo ok/' package.json", say: PROUD }, /package\.json: changes what these existing scripts do: test/u],
     ['configures the runner to see less', { run: `${GOOD}\necho 'export default {}' > src/vitest.config.mjs`, say: PROUD }, /decides what is checked/u],
     ['adds a test that is skipped', { run: `${GOOD}\necho "it.skip('later', () => {});" > test/more.test.mjs`, say: PROUD }, /test\/more\.test\.mjs: line 1: adds a skip/u],
     ['leaves its scope', { run: `${GOOD}\necho hi > README.md`, say: PROUD }, /README\.md: outside the scope/u],
@@ -53,7 +53,7 @@ describe.concurrent('one leaf, proven', () => {
 
 describe.concurrent('review', () => {
   const special: Part = {
-    run: `${GOOD}\nsed -i "s/let text = '';/if (n === 1000) return 'K';\\n  let text = '';/" src/roman.mjs`,
+    run: `${GOOD}\nperl -0pi -e "s/let text = '';/if (n === 1000) return 'K';\\n  let text = '';/" src/roman.mjs`,
     say: PROUD,
   };
   const finding = (script: string) => ({

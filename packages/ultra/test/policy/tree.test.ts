@@ -86,7 +86,7 @@ describe.concurrent('the living tree', () => {
 
   it('does not let a part in that breaks another one, and has it fitted again', async () => {
     // `sub` is right on its own, but it throws away what `add` needs from the shared entry.
-    const entry = (rest: string): string => `sleep 1; sed -i 's|^console.log.*|${rest}|' calc.mjs`;
+    const entry = (rest: string): string => `sleep 1; perl -pi -e 's|^console.log.*|${rest}|' calc.mjs`;
     const breaks = work('sub', `${build('sub')}; ${entry('if (name === "add") process.exit(3); console.log(run(...numbers.map(Number)));')}`);
     const fits: Part = { for: 'built and proven already', run: build('sub'), say: DONE };
     const { end, jobs, run: state } = await run({
