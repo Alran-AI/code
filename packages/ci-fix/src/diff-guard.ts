@@ -60,6 +60,11 @@ interface DiffFile {
 const TEST_PATH =
   /(^|\/)(test|tests|__tests__|spec|specs)(\/|$)|\.(test|spec)\.[a-z]+$|_test\.go$|_test\.py$|_spec\.rb$|Test\.java$|_test\.exs$|Tests?\.swift$|\.test\.cs$/iu;
 
+/** Whether a path belongs to a test suite, going by the usual names. */
+export function isTestPath(file: string): boolean {
+  return TEST_PATH.test(file);
+}
+
 const SKIP_MARKER =
   /\.(?:skip|only)\s*\(|\b(?:xit|xdescribe|fdescribe|fit)\s*\(|@pytest\.mark\.(?:skip|skipif|xfail)|@Ignore\b|QSKIP\b|pytest\.skip\s*\(|skipTest\s*\(|@Test\s*\([^)]*enabled\s*=\s*false|\bskip\s*\(\s*\)/iu;
 
