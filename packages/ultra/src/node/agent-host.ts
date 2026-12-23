@@ -10,7 +10,7 @@ import { spawn } from 'node:child_process';
 import { copyFileSync, existsSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { homedir, tmpdir } from 'node:os';
 import path from 'node:path';
-import type { EffectReport, ModelChoice, Usage } from '../engine/index.js';
+import type { EffectReport, Loan, ModelChoice, Usage } from '../engine/index.js';
 import { Gateway, type Trouble, type Upstream } from './gateway.js';
 import { boxed, isolation, relayed, RELAY_PORT, type Isolation } from './sandbox.js';
 
@@ -28,6 +28,7 @@ export interface AgentJob {
   readonly readable?: readonly string[];
   readonly hidden?: readonly string[];
   readonly masked?: readonly string[];
+  readonly lent?: readonly Loan[];
   readonly network?: boolean;
 }
 
@@ -138,6 +139,7 @@ export async function hostAgent(job: AgentJob, options: AgentHostOptions): Promi
         readable: [job.dir, ...options.alran.filter((part) => path.isAbsolute(part)).map(packageRoot), ...(job.readable ?? [])],
         ...(job.hidden ? { hidden: job.hidden } : {}),
         ...(job.masked ? { masked: job.masked } : {}),
+        ...(job.lent ? { lent: job.lent } : {}),
         ...(job.network ? { network: true } : {}),
       }, kind),
       {

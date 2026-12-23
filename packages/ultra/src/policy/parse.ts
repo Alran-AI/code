@@ -95,7 +95,7 @@ function line(value: unknown): string {
   return value === undefined || value === null ? '' : JSON.stringify(value).slice(0, MAX_TEXT);
 }
 
-function lines(value: unknown): readonly string[] {
+export function lines(value: unknown): readonly string[] {
   const list = Array.isArray(value) ? value : value === undefined || value === null ? [] : [value];
   return list.map(line).filter((entry) => entry !== '' && !/^(?:none|n\/a|-)\.?$/iu.test(entry)).slice(0, 20);
 }

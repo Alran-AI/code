@@ -6,6 +6,7 @@
  * leave behind, and the user's checkout is not involved.
  */
 
+import type { CombineResult } from '../policy/index.js';
 import { Git } from './git.js';
 
 export type MergeResult =
@@ -40,6 +41,25 @@ export class Integrator {
     return code === 0 || (await this.git.resolve(ref)) === to;
   }
 
+  /**
+   * Puts a commit on top of `head`, as one commit with one parent. Nothing points
+   * to the result yet: it becomes part of the product by being used.
+   */
+  async combine(head: string, commit: string, message: string): Promise<CombineResult> {
+    const merged = await this.mergeTree(head, commit);
+    if ('conflicts' in merged) return { status: 'conflict', files: merged.conflicts };
+    const files = await this.git.changedFiles(head, merged.tree);
+    if (files.length === 0) return { status: 'combined', commit: head, files };
+    return { status: 'combined', commit: await this.git.run(['commit-tree', merged.tree, '-p', head, '-m', message]), files };
+  }
+
+  private async mergeTree(head: string, commit: string): Promise<{ readonly tree: string } | { readonly conflicts: readonly string[] }> {
+    const result = await this.git.try(['merge-tree', '--write-tree', '--name-only', '-z', '--no-messages', head, commit]);
+    if (result.code > 1) throw new Error(`git merge-tree failed: ${result.stderr.trim()}`);
+    const [tree = '', ...conflicts] = result.stdout.split('\0').filter((part) => part.length > 0);
+    return result.code === 1 ? { conflicts: [...new Set(conflicts)] } : { tree };
+  }
+
   async merge(input: {
     readonly ref: string;
     readonly commit: string;
@@ -55,17 +75,12 @@ export class Integrator {
       if ((await this.git.try(['merge-base', '--is-ancestor', input.commit, head])).code === 0) {
         return { status: 'unchanged', commit: head };
       }
-      const result = await this.git.try([
-        'merge-tree', '--write-tree', '--name-only', '-z', '--no-messages', head, input.commit,
-      ]);
-      if (result.code > 1) throw new Error(`git merge-tree failed: ${result.stderr.trim()}`);
-      const [tree = '', ...conflicts] = result.stdout.split('\0').filter((part) => part.length > 0);
-      if (result.code === 1) {
-        const files = [...new Set(conflicts)];
-        return { status: 'conflict', files, detail: `conflicts in ${files.join(', ')}` };
+      const merged = await this.mergeTree(head, input.commit);
+      if ('conflicts' in merged) {
+        return { status: 'conflict', files: merged.conflicts, detail: `conflicts in ${merged.conflicts.join(', ')}` };
       }
       const commit = await this.git.run([
-        'commit-tree', tree, '-p', head, '-p', input.commit,
+        'commit-tree', merged.tree, '-p', head, '-p', input.commit,
         '-m', input.message, '-m', `${TRAILER}: ${input.key}`,
       ]);
       if (await this.moveRef(input.ref, commit, head)) {

@@ -1,7 +1,7 @@
 // Stands in for the agent host: takes a job, plays the next part of a script.
 // Usage: fake-agent.mjs <play.json> <directory for notes>
 import { execSync } from 'node:child_process';
-import { readdirSync, readFileSync, writeFileSync } from 'node:fs';
+import { linkSync, readdirSync, readFileSync, unlinkSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
 
 const [play, notes] = process.argv.slice(2);
@@ -17,12 +17,28 @@ const ROLES = [
   ['diff', /the change itself/u],
   ['request', /the original request/u],
   ['behaviour', /the running product/u],
+  ['plan', /You are a planner/u],
   ['work', /You are a worker/u],
 ];
 const role = ROLES.find(([, phrase]) => phrase.test(job.system))?.[0] ?? (job.access === 'write' ? 'work' : 'behaviour');
-const turn = readdirSync(notes).filter((name) => name.startsWith(`${role}-`)).length;
-writeFileSync(path.join(notes, `${role}-${String(turn)}.json`), JSON.stringify(job));
-const parts = JSON.parse(readFileSync(play, 'utf8'))[role] ?? [];
+const all = JSON.parse(readFileSync(play, 'utf8'))[role] ?? [];
+// A part can be meant for one task only: `for` is a text in its prompt.
+const mine = all.filter((entry) => entry.for && job.prompt.includes(entry.for));
+const parts = mine.length > 0 ? mine : all.filter((entry) => !entry.for);
+const jobs = readdirSync(notes).filter((name) => name.startsWith(`${role}-`)).map((name) => JSON.parse(readFileSync(path.join(notes, name), 'utf8')));
+const turn = mine.length > 0 ? jobs.filter(({ prompt }) => prompt.includes(mine[0].for)).length : jobs.length;
+for (let number = jobs.length; ; number += 1) {
+  try {
+    // Others may be writing theirs at the same time, so it appears complete or not at all.
+    const file = path.join(notes, `.${String(process.pid)}`);
+    writeFileSync(file, JSON.stringify({ ...job, started: Date.now() }));
+    linkSync(file, path.join(notes, `${role}-${String(number)}.json`));
+    unlinkSync(file);
+    break;
+  } catch (error) {
+    if (error.code !== 'EEXIST') throw error;
+  }
+}
 const part = parts[Math.min(turn, parts.length - 1)] ?? {};
 if (part.run) execSync(part.run, { cwd: job.dir, stdio: 'ignore', shell: '/bin/bash' });
 const text = typeof part.say === 'string' ? part.say : `Here you go.\n\`\`\`json\n${JSON.stringify(part.say ?? {})}\n\`\`\``;

@@ -26,6 +26,8 @@ export type Risk = 'low' | 'normal' | 'high';
 /** What everybody who works on something or judges it has to know. */
 export interface Brief {
   readonly goal: string;
+  /** What this is a part of. Only `goal` and `criteria` count here. */
+  readonly context?: string;
   readonly criteria: readonly Criterion[];
   /** Globs the worker may change. An exact path also grants a test or a check configuration. */
   readonly scope: readonly string[];
@@ -43,6 +45,8 @@ export interface LeafSpec extends Brief {
   readonly risk: Risk;
   /** Normally tests that exist are read-only for the worker. */
   readonly mayChangeTests?: boolean;
+  /** Existing tests it may change. Without this list, those that `scope` names exactly. */
+  readonly tests?: readonly string[];
   /** What earlier workers learned about this project. */
   readonly notes?: string;
 }
@@ -68,6 +72,8 @@ export interface Violation {
 
 export interface WorkReport {
   readonly commit: string;
+  /** The commit the work really started from, which can be older than the one asked for. */
+  readonly base: string;
   readonly files: readonly string[];
   readonly end: 'done' | 'timeout' | 'steps' | 'budget';
   readonly handoff: Handoff;

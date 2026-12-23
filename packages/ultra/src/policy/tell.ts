@@ -2,6 +2,7 @@
 
 import { NO_USAGE, addUsage, type EngineEvent } from '../engine/index.js';
 import { agreed, standing, type RunState } from './run.js';
+import { leavesOf } from './tree.js';
 
 const STEPS: readonly (readonly [RegExp, (match: RegExpExecArray) => string])[] = [
   [/^before\//u, () => 'running the checks of the project as it is now'],
@@ -11,9 +12,13 @@ const STEPS: readonly (readonly [RegExp, (match: RegExpExecArray) => string])[] 
   [/^judge\/v(\d+)\/write-1$/u, () => 'correcting the checks'],
   [/^judge\/v\d+\/trial$/u, () => 'running the checks without the product: they have to fail now'],
   [/^judge\/v\d+\/critic-1$/u, () => 'another model looks for mistakes in the checks'],
-  [/^build-\d+\/(\d+)\/work$/u, ([, n]) => `building, attempt ${n!}`],
-  [/^build-\d+\/[\d.]+\/check-1$/u, () => 'checking the result in a clean copy'],
-  [/^(?:build-\d+\/[\d.]+|accept\/\d+)\/review-(\w+)-1$/u, ([, angle]) => `reviewing: ${ANGLES[angle!] ?? angle!}`],
+  [/^plan\/root-1$/u, () => 'dividing the work into parts'],
+  [/^plan\/(.+)-(\d+)$/u, ([, area, n]) => `${area === 'root' ? 'changing the plan' : `${area!}: planning this part`}${n === '1' ? '' : `, question ${n!}`}`],
+  [/^build\/([^/~]+)(?:~(\d+))?\/(\d+)\/work$/u, ([, id, start, n]) => `${id!}: building, attempt ${n!}${start ? ` after start ${start}` : ''}`],
+  [/^build\/([^/~]+)[^/]*\/[\d.]+\/check-1$/u, ([, id]) => `${id!}: checking the result in a clean copy`],
+  [/^build\/([^/~]+)[^/]*\/[\d.]+\/review-(\w+)-1$/u, ([, id, angle]) => `${id!}: reviewing ${ANGLES[angle!] ?? angle!}`],
+  [/^accept\/\d+\/review-(\w+)-1$/u, ([, angle]) => `reviewing: ${ANGLES[angle!] ?? angle!}`],
+  [/^merge\/([^/~]+)[^/]*\/check-1$/u, ([, id]) => `${id!}: checking it together with everything else`],
   [/\/reproduce(?:-again)?$/u, () => 'repeating the reported defects'],
   [/\/refute-1$/u, () => 'another model tries to refute the reported defects'],
   [/\/dispute-1$/u, () => 'the same check fails again: is the check wrong?'],
@@ -75,7 +80,7 @@ export function tellEnd(state: RunState, events: readonly EngineEvent[]): readon
   const last = events.at(-1);
   if (last?.type !== 'run.finished') return [];
   const spent = events.reduce((sum, event) => (event.type === 'effect.result' || event.type === 'effect.lost' ? addUsage(sum, event.usage) : sum), NO_USAGE);
-  const remarks = [...new Set([...state.leaves.flatMap((leaf) => leaf.remarks), ...(state.acceptance?.remarks ?? [])])];
+  const remarks = [...new Set([...(state.tree ? leavesOf(state.tree) : []).flatMap((leaf) => leaf.remarks), ...(state.acceptance?.remarks ?? [])])];
   const { delivered, before } = state;
   return [
     '', `${last.status.toUpperCase()}: ${last.reason}`, '',

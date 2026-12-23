@@ -227,7 +227,8 @@ export function notPassed(proof: readonly ProofCommand[], results: readonly Chec
   });
 }
 
-function checkFailure({ brief, proof }: Subject, red: readonly CheckResult[]): Failure {
+/** What is red, in words for a builder: hidden checks give away only what they are about. */
+export function checkFailure({ brief, proof }: Pick<Subject, 'brief' | 'proof'>, red: readonly CheckResult[]): Failure {
   const text = red.map(({ id, reason, excerpt }) => {
     const command = proof.find((entry) => entry.id === id)!;
     if (!command.hidden) return `$ ${command.command}\n${reason}\n${excerpt}`.trim();

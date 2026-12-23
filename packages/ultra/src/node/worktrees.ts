@@ -1,9 +1,9 @@
 /** Workspaces as git worktrees. */
 
-import { existsSync, mkdtempSync, readdirSync, readFileSync, realpathSync, rmSync, mkdirSync } from 'node:fs';
+import { existsSync, mkdtempSync, readdirSync, readFileSync, realpathSync, rmSync, mkdirSync, statSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
-import type { CommandResult, CommandSpec, Snapshot, Workspace, Workspaces } from '../engine/index.js';
+import type { CommandResult, CommandSpec, Loan, Snapshot, Workspace, Workspaces } from '../engine/index.js';
 import { Git } from './git.js';
 import { Processes } from './processes.js';
 import { fileNameFor, writeAtomic } from './run-dir.js';
@@ -17,9 +17,10 @@ export interface WorktreesOptions {
   /** Directory for this run's workspaces, outside the repository. */
   readonly root: string;
   readonly processes: Processes;
-  /** Prepares a fresh workspace, e.g. installs dependencies. */
-  readonly prepare?: (workspace: Workspace) => Promise<void>;
 }
+
+/** Installed, not built, and therefore not in git. */
+const DEPENDENCIES = new Set(['node_modules', '.venv', 'venv', 'vendor']);
 
 /** The worker left something that cannot become a commit. */
 export class UnusableWorkspace extends Error {}
@@ -64,8 +65,7 @@ export class Worktrees implements Workspaces {
     const dir = this.dirFor(input.id);
     await this.destroy(input.id);
     await this.inTurn(() => this.git.run(['worktree', 'add', '--quiet', '--detach', dir, base]));
-    const workspace = { id: input.id, dir, base, ...(await this.history(dir)) };
-    await this.options.prepare?.(workspace);
+    const workspace = { id: input.id, dir, base, ...(await this.surroundings(dir)) };
     // Written last, so a workspace that can be opened is one that is complete.
     writeAtomic(path.join(await this.adminDir(dir), BASE_FILE), base);
     return workspace;
@@ -76,7 +76,7 @@ export class Worktrees implements Workspaces {
     const dir = this.dirFor(id);
     try {
       const head = readFileSync(path.join(await this.adminDir(dir), BASE_FILE), 'utf8').trim();
-      return { id, dir, base: head, ...(await this.history(dir)) };
+      return { id, dir, base: head, ...(await this.surroundings(dir)) };
     } catch {
       return undefined;
     }
@@ -139,13 +139,33 @@ export class Worktrees implements Workspaces {
     });
   }
 
+  /**
+   * What the user has installed, so that a workspace can build and test without
+   * a network and without a copy of its own.
+   */
+  private async dependencies(dir: string): Promise<readonly Loan[]> {
+    const ignored = await this.git.run(['ls-files', '--others', '--ignored', '--exclude-standard', '--directory', '-z']);
+    return ignored
+      .split('\0')
+      .map((name) => name.replace(/\/$/u, ''))
+      .filter((name) => DEPENDENCIES.has(path.basename(name)))
+      .flatMap((name) => {
+        const [from, to] = [path.join(this.options.repository, name), path.join(dir, name)];
+        // Only where the workspace has the package as well. An empty directory is nothing to git.
+        if (!statSync(from, { throwIfNoEntry: false })?.isDirectory() || !existsSync(path.dirname(to))) return [];
+        mkdirSync(to, { recursive: true });
+        return [{ from: realpathSync(from), to }];
+      });
+  }
+
   /** Enough of the repository for `git diff` and `git log`; its settings may hold access tokens. */
-  private async history(dir: string): Promise<Pick<Workspace, 'needs' | 'secrets'>> {
+  private async surroundings(dir: string): Promise<Pick<Workspace, 'needs' | 'secrets' | 'lent'>> {
     const admin = await this.adminDir(dir);
     const common = path.dirname(path.dirname(admin));
     return {
       needs: [admin, ...['HEAD', 'objects', 'refs', 'packed-refs'].map((name) => path.join(common, name))],
       secrets: [path.join(common, 'config')],
+      lent: await this.dependencies(dir),
     };
   }
 
