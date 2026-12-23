@@ -18,6 +18,7 @@ const ROLES = [
   ['request', /the original request/u],
   ['behaviour', /the running product/u],
   ['plan', /You are a planner/u],
+  ['outsider', /Work has stopped/u],
   ['work', /You are a worker/u],
 ];
 const role = ROLES.find(([, phrase]) => phrase.test(job.system))?.[0] ?? (job.access === 'write' ? 'work' : 'behaviour');

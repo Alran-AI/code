@@ -14,11 +14,13 @@ const STEPS: readonly (readonly [RegExp, (match: RegExpExecArray) => string])[] 
   [/^judge\/v\d+\/critic-1$/u, () => 'another model looks for mistakes in the checks'],
   [/^plan\/root-1$/u, () => 'dividing the work into parts'],
   [/^plan\/(.+)-(\d+)$/u, ([, area, n]) => `${area === 'root' ? 'changing the plan' : `${area!}: planning this part`}${n === '1' ? '' : `, question ${n!}`}`],
-  [/^build\/([^/~]+)(?:~(\d+))?\/(\d+)\/work$/u, ([, id, start, n]) => `${id!}: building, attempt ${n!}${start ? ` after start ${start}` : ''}`],
-  [/^build\/([^/~]+)[^/]*\/[\d.]+\/check-1$/u, ([, id]) => `${id!}: checking the result in a clean copy`],
-  [/^build\/([^/~]+)[^/]*\/[\d.]+\/review-(\w+)-1$/u, ([, id, angle]) => `${id!}: reviewing ${ANGLES[angle!] ?? angle!}`],
+  [/^build\/([^/~+]+)(?:~(\d+))?(\+)?\/(\d+)\/work$/u, ([, id, start, rival, n]) => `${id!}: building${rival ? ' on another way at the same time' : ''}, attempt ${n!}${start ? ` after start ${start}` : ''}`],
+  [/^rethink\/\d+\/look-1$/u, () => 'stepping back: which assumption is wrong?'],
+  [/^rethink\/\d+\/check$/u, () => 'checking the evidence that an assumption is wrong'],
+  [/^build\/([^/~+]+)[^/]*\/[\d.]+\/check-1$/u, ([, id]) => `${id!}: checking the result in a clean copy`],
+  [/^build\/([^/~+]+)[^/]*\/[\d.]+\/review-(\w+)-1$/u, ([, id, angle]) => `${id!}: reviewing ${ANGLES[angle!] ?? angle!}`],
   [/^accept\/\d+\/review-(\w+)-1$/u, ([, angle]) => `reviewing: ${ANGLES[angle!] ?? angle!}`],
-  [/^merge\/([^/~]+)[^/]*\/check-1$/u, ([, id]) => `${id!}: checking it together with everything else`],
+  [/^merge\/([^/~+]+)[^/]*\/check-1$/u, ([, id]) => `${id!}: checking it together with everything else`],
   [/\/reproduce(?:-again)?$/u, () => 'repeating the reported defects'],
   [/\/refute-1$/u, () => 'another model tries to refute the reported defects'],
   [/\/dispute-1$/u, () => 'the same check fails again: is the check wrong?'],
@@ -82,9 +84,11 @@ export function tellEnd(state: RunState, events: readonly EngineEvent[]): readon
   const spent = events.reduce((sum, event) => (event.type === 'effect.result' || event.type === 'effect.lost' ? addUsage(sum, event.usage) : sum), NO_USAGE);
   const remarks = [...new Set([...(state.tree ? leavesOf(state.tree) : []).flatMap((leaf) => leaf.remarks), ...(state.acceptance?.remarks ?? [])])];
   const { delivered, before } = state;
+  const amendments = state.tree?.amendments ?? [];
   return [
     '', `${last.status.toUpperCase()}: ${last.reason}`, '',
     ...standing(state).map(({ criterion, state: how }) => `  ${criterion.id} ${STANDING[how]}: ${criterion.text}`),
+    ...(amendments.length > 0 ? ['', 'Assumptions that turned out to be wrong:', ...amendments.map(({ said, truth }) => `  ${first(said, 200)}\n  -> ${first(truth, 200)}`)] : []),
     ...(before?.red.length ? ['', 'Already red before this run, and not looked at:', ...before.red.map((id) => `  ${id}`)] : []),
     ...(remarks.length > 0 ? ['', 'Remarks of the reviewers:', ...remarks.map((text) => `  ${first(text, 300)}`)] : []),
     '',
