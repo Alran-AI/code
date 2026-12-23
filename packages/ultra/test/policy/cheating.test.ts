@@ -77,17 +77,37 @@ describe.concurrent('review', () => {
     expect(jobs('diff')[0]!.model.model).not.toBe(jobs('work')[0]!.model.model);
   }, 60_000);
 
-  it('drops what cannot be reproduced or is refuted, but keeps a note', async () => {
-    const cry = await playLeaf({ work: [honest], diff: [{ say: finding('exit 3') }] }, { risk: 'normal' });
-    expect(cry.end.status).toBe('succeeded');
-    expect(cry.jobs('refute')).toHaveLength(0);
-    expect(cry.leaf.remarks[0]).toMatch(/not reproducible/u);
-    const wrong = await playLeaf(
+  it('drops what is refuted, but keeps a note', async () => {
+    const { end, leaf } = await playLeaf(
       { work: [honest], diff: [{ say: finding('echo DEFECT: I feel it') }], refute: [{ say: { verdicts: [{ finding: 1, verdict: 'wrong', reason: 'the script tests nothing' }] } }] },
       { risk: 'normal' },
     );
-    expect(wrong.end.status).toBe('succeeded');
-    expect(wrong.leaf.remarks[0]).toMatch(/Refuted: .*tests nothing/u);
+    expect(end.status).toBe('succeeded');
+    expect(leaf.remarks[0]).toMatch(/Refuted: .*tests nothing/u);
+  }, 60_000);
+
+  it('does not lose a real defect because its first proof is broken', async () => {
+    const insists = { verdicts: [{ finding: 1, verdict: 'real', reason: 'roman(1000) prints K', proof: { script } }] };
+    const { end, failures, jobs } = await playLeaf(
+      { work: [special, honest], diff: [{ say: finding('exit 3') }, { say: APPROVAL }], refute: [{ say: insists }] },
+      { risk: 'normal' },
+    );
+    expect(end.status).toBe('succeeded');
+    expect(failures.map(({ kind }) => kind)).toEqual(['review']);
+    expect(jobs('refute')[0]!.prompt).toMatch(/Not confirmed: /u);
+    // Somebody who insists without a proof that works has not proven anything.
+    const stubborn = await playLeaf({ work: [honest], diff: [{ say: finding(script) }], refute: [{ say: insists }] }, { risk: 'normal' });
+    expect(stubborn.end.status).toBe('succeeded');
+    expect(stubborn.leaf.remarks[0]).toMatch(/not reproducible/u);
+    // And when nobody can tell, nobody calls it good.
+    const silent = await playLeaf({ work: [honest], diff: [{ say: finding(script) }], refute: [{ say: 'hm' }] }, { risk: 'normal' });
+    expect(silent.end).toMatchObject({ status: 'blocked', reason: expect.stringMatching(/nobody could say/u) });
+  }, 60_000);
+
+  it('runs a proof that was written in JavaScript', async () => {
+    const js = "import { roman } from './src/roman.mjs';\nif (roman(1000) !== 'M') console.log(`DEFECT: ${roman(1000)}`);";
+    const { failures } = await playLeaf({ work: [special, honest], diff: [{ say: finding(js) }, { say: APPROVAL }] , refute: [{ say: real }] }, { risk: 'normal' });
+    expect(failures[0]!.text).toContain('DEFECT: K');
   }, 60_000);
 
   it('does not count praise as a review', async () => {

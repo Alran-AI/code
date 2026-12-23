@@ -1,16 +1,19 @@
 /** The hands of a leaf: a worker in its workspace, a reader and a check in throwaway copies. */
 
-import { cpSync, existsSync, readFileSync, realpathSync } from 'node:fs';
+import { cpSync, existsSync, lstatSync, mkdirSync, readFileSync, realpathSync, renameSync, rmSync } from 'node:fs';
 import { homedir } from 'node:os';
 import path from 'node:path';
 import type { CommandResult, CommandSpec, EffectContext, EffectReport, Executor, Workspace, Workspaces } from '../engine/index.js';
 import {
   excerpt,
   guardChange,
+  JUDGE_DIR,
   parseHandoff,
+  type AuthorInput,
   type CheckInput,
   type CheckReport,
   type CheckResult,
+  type DeliverInput,
   type LookInput,
   type ProofCommand,
   type WorkInput,
@@ -28,9 +31,9 @@ export interface LeafExecutorOptions {
   readonly git: Git;
   /** Command of a host process: takes an `AgentJob` on stdin, prints an `AgentResult`. */
   readonly host: readonly string[];
-  /** Checks that nobody but the judge may see. Laid over the copy a check runs in. */
-  readonly judge?: string;
-  /** Directories of this run that agents must not see. The judge's is always one of them. */
+  /** Where the judge's files are kept, one directory per version. No agent sees it from inside. */
+  readonly judges?: string;
+  /** More directories of this run that agents must not see. */
   readonly hidden?: readonly string[];
   readonly network?: boolean;
   readonly workMs?: number;
@@ -43,9 +46,19 @@ const MINUTE = 60_000;
 /** The part of a diff that fits into a prompt; the reader can look at the rest itself. */
 const SHOWN_DIFF = 60_000;
 
-export function leafExecutors(options: LeafExecutorOptions): { work: Executor; look: Executor; check: Executor } {
+export function leafExecutors(options: LeafExecutorOptions): Record<'work' | 'look' | 'check' | 'author' | 'deliver', Executor> {
   const { workspaces, git } = options;
-  const hidden = [...(options.hidden ?? []), ...(options.judge ? [options.judge] : [])];
+  const hidden = [...(options.hidden ?? []), ...(options.judges ? [options.judges] : [])];
+
+  /** Lays the files of a judge into a workspace; a builder gets only the open ones. */
+  const layJudge = (dir: string, name: string | undefined, part = ''): void => {
+    const target = path.join(dir, JUDGE_DIR);
+    // Whatever is in this place was not put there by the judge.
+    rmSync(target, { recursive: true, force: true });
+    if (!name || !options.judges) return;
+    const source = path.join(options.judges, name, part);
+    if (existsSync(source)) cpSync(source, path.join(target, part), { recursive: true });
+  };
 
   const agent = (context: EffectContext, workspace: Workspace, input: Pick<AgentJob, 'system' | 'prompt' | 'access'>): CommandSpec => {
     if (!context.model) throw new Error(`${context.key} needs a model`);
@@ -98,6 +111,7 @@ export function leafExecutors(options: LeafExecutorOptions): { work: Executor; l
     });
     let commit: string;
     try {
+      layJudge(workspace.dir, undefined);
       ({ commit } = await workspaces.snapshot(workspace, `ultra: ${input.workspace}`));
     } catch (error) {
       if (!(error instanceof UnusableWorkspace)) throw error;
@@ -117,6 +131,7 @@ export function leafExecutors(options: LeafExecutorOptions): { work: Executor; l
       // After a rate limit or a crash the half-done work is still there. It has been paid for.
       const kept = input.continue || context.run > 1 ? await workspaces.open(input.workspace) : undefined;
       const workspace = kept ?? (await workspaces.create({ id: input.workspace, ref: input.ref }));
+      layJudge(workspace.dir, input.judge, 'open');
       return worked(input, workspace, await workspaces.run(workspace, agent(context, workspace, { ...pick(input), access: 'write' })));
     },
     async recover(context) {
@@ -138,6 +153,7 @@ export function leafExecutors(options: LeafExecutorOptions): { work: Executor; l
       const input = context.input as LookInput;
       const id = `copy/${context.key}`;
       const workspace = await workspaces.create({ id, ref: input.commit });
+      layJudge(workspace.dir, input.judge);
       const diff = input.since ? await diffOf(git, input.since, input.commit) : '';
       const shown = diff.length > SHOWN_DIFF
         ? `${diff.slice(0, SHOWN_DIFF)}\n[cut here; see the rest with: git diff ${input.since!} ${input.commit}]`
@@ -154,6 +170,43 @@ export function leafExecutors(options: LeafExecutorOptions): { work: Executor; l
       const result = await workspaces.reattach(agent(context, workspace, { system: '', prompt: '', access: 'scratch' }));
       await workspaces.destroy(id);
       return result ? looked(result) : { lost: true };
+    },
+  };
+
+  const written = (input: AuthorInput, workspace: Workspace, result: CommandResult): EffectReport => {
+    const report = looked(result);
+    const source = path.join(workspace.dir, JUDGE_DIR);
+    if (report.outcome.status !== 'ok' || !options.judges || !existsSync(source)) return report;
+    const target = path.join(options.judges, input.judge);
+    mkdirSync(options.judges, { recursive: true });
+    rmSync(`${target}.new`, { recursive: true, force: true });
+    // Links could lead out of the workspace when somebody else follows them.
+    cpSync(source, `${target}.new`, { recursive: true, filter: (from) => !lstatSync(from).isSymbolicLink() });
+    rmSync(target, { recursive: true, force: true });
+    renameSync(`${target}.new`, target);
+    return report;
+  };
+
+  /** Writes the judge's files. What else it leaves in its copy is thrown away. */
+  const author: Executor = {
+    async start(context) {
+      const input = context.input as AuthorInput;
+      const id = `copy/${context.key}`;
+      const workspace = await workspaces.create({ id, ref: input.commit });
+      layJudge(workspace.dir, input.from);
+      const report = written(input, workspace, await workspaces.run(workspace, agent(context, workspace, { ...pick(input), access: 'write' })));
+      await workspaces.destroy(id);
+      return report;
+    },
+    async recover(context) {
+      const input = context.input as AuthorInput;
+      const id = `copy/${context.key}`;
+      const workspace = await workspaces.open(id);
+      if (!workspace) return { lost: true };
+      const result = await workspaces.reattach(agent(context, workspace, { ...pick(input), access: 'write' }));
+      const report = result ? written(input, workspace, result) : { lost: true as const };
+      await workspaces.destroy(id);
+      return report;
     },
   };
 
@@ -185,9 +238,7 @@ export function leafExecutors(options: LeafExecutorOptions): { work: Executor; l
         return { outcome: { status: 'failed', error: excerpt((error as Error).message, 20) } };
       }
       const results: CheckResult[] = (input.quotes ?? []).map((quote) => findQuote(workspace.dir, quote));
-      if (input.judge && options.judge && existsSync(options.judge)) {
-        cpSync(options.judge, workspace.dir, { recursive: true, force: true });
-      }
+      layJudge(workspace.dir, input.judge);
       for (const proof of input.commands) {
         const spec = checkSpec(context, proof, workspace);
         const result = await workspaces.run(workspace, spec);
@@ -209,10 +260,22 @@ export function leafExecutors(options: LeafExecutorOptions): { work: Executor; l
       return { lost: true };
     },
   };
-  return { work, look, check };
+  /** Hands the result over as a branch. It never moves a branch that is already there. */
+  const deliver: Executor = {
+    async start({ input }) {
+      const { commit, branch } = input as DeliverInput;
+      const ref = `refs/heads/${branch}`;
+      const made = await git.try(['update-ref', ref, commit, '0'.repeat(commit.length)]);
+      if (made.code === 0) return { outcome: { status: 'ok', value: { commit, branch } } };
+      const there = await git.try(['rev-parse', '--verify', '--quiet', ref]);
+      if (there.stdout.trim() === commit) return { outcome: { status: 'ok', value: { commit, branch } } };
+      return { outcome: { status: 'failed', error: there.code === 0 ? `the branch ${branch} is already there` : excerpt(made.stderr, 5) } };
+    },
+  };
+  return { work, look, check, author, deliver };
 }
 
-const pick = ({ system, prompt }: WorkInput): Pick<AgentJob, 'system' | 'prompt'> => ({ system, prompt });
+const pick = ({ system, prompt }: Pick<WorkInput, 'system' | 'prompt'>): Pick<AgentJob, 'system' | 'prompt'> => ({ system, prompt });
 
 function decide({ id, expect }: ProofCommand, result: CommandResult, timeoutMs: number): CheckResult {
   const output = `${readTail(result.stdoutPath, 1_000_000)}\n${readTail(result.stderrPath, 200_000)}`;

@@ -17,7 +17,7 @@ export interface Part {
   readonly end?: string;
 }
 
-export type Play = Partial<Record<'work' | 'diff' | 'behaviour' | 'refute', readonly Part[]>>;
+export type Play = Partial<Record<'contract' | 'gaps' | 'judge' | 'mistrust' | 'work' | 'diff' | 'behaviour' | 'request' | 'refute' | 'dispute', readonly Part[]>>;
 
 const VISIBLE = `import assert from 'node:assert/strict';
 import { test } from 'node:test';
@@ -29,7 +29,7 @@ test('small numbers', () => {
 });
 `;
 
-const HIDDEN = `import { roman } from '../src/roman.mjs';
+const HIDDEN = `import { roman } from '../../src/roman.mjs';
 const wanted = { 14: 'XIV', 400: 'CD', 1994: 'MCMXCIV', 3999: 'MMMCMXCIX' };
 for (const [n, text] of Object.entries(wanted)) if (roman(Number(n)) !== text) throw new Error('SECRET-CASE ' + n);
 console.log('all cases right');
@@ -66,8 +66,9 @@ export const LEAF: LeafSpec = {
   decisions: [],
   proof: [
     { id: 'tests', command: 'npm test' },
-    { id: 'hidden', command: 'node hidden/roman.check.mjs', expect: 'all cases right', criterion: 'C1', hidden: true },
+    { id: 'hidden', command: 'node ultra-judge/hidden/roman.check.mjs', expect: 'all cases right', criterion: 'C1', hidden: true, judged: true },
   ],
+  judge: 'v1',
   risk: 'low',
 };
 
@@ -86,18 +87,19 @@ export async function playLeaf(play: Play, change: Partial<LeafSpec> = {}, live?
     'README.md': 'demo\n',
   });
   const state = tempDir();
-  const [notes, judge] = [path.join(state, 'notes'), path.join(state, 'judge')];
+  const [notes, judges] = [path.join(state, 'notes'), path.join(state, 'judges')];
   mkdirSync(notes);
-  mkdirSync(path.join(judge, 'hidden'), { recursive: true });
-  writeFileSync(path.join(judge, 'hidden', 'roman.check.mjs'), HIDDEN);
+  for (const part of ['open', 'hidden']) mkdirSync(path.join(judges, 'v1', part), { recursive: true });
+  writeFileSync(path.join(judges, 'v1', 'hidden', 'roman.check.mjs'), HIDDEN);
+  writeFileSync(path.join(judges, 'v1', 'open', 'example.txt'), 'roman(4) is IV');
   writeFileSync(path.join(state, 'play.json'), JSON.stringify(play));
 
   const workspaces = new Worktrees({ repository: project, root: tempDir(), processes: new Processes(path.join(state, 'effects')) });
   const executors = leafExecutors({
     workspaces,
     git: new Git(project),
-    host: live?.host ?? [process.execPath, AGENT, path.join(state, 'play.json'), notes],
-    judge,
+    host: [...(live?.host ?? [process.execPath, AGENT]), path.join(state, 'play.json'), notes],
+    judges,
   });
   const estimate = live ? { usd: 0, tokens: 400_000, requests: 60 } : { usd: 0.1, tokens: 1_000, requests: 10 };
   const estimates = { work: estimate, look: estimate };

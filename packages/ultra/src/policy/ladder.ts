@@ -32,7 +32,7 @@ export function nextMove(tried: readonly Tried[]): Exclude<Move, 'first'> | 'stu
   while (start > 0 && tried[start]!.move === 'repair') start -= 1;
   const repairs = tried.length - 1 - start;
   // The same failure as any time before: this path leads nowhere, or in a circle.
-  const known = tried.slice(0, -1).some(({ failure }) => failure.signature === last.failure.signature);
+  const known = tried.slice(0, -1).some((entry) => entry.failure.signature === last.failure.signature);
   if (!known && repairs < REPAIRS) return 'repair';
   if (tried.some(({ move }) => move === 'switch')) return 'stuck';
   return tried.some(({ move }) => move === 'fresh') ? 'switch' : 'fresh';

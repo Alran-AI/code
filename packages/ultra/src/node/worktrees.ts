@@ -119,15 +119,23 @@ export class Worktrees implements Workspaces {
     return this.create({ id, ref: commit });
   }
 
-  async destroy(id: string): Promise<void> {
-    const dir = this.dirFor(id);
-    await this.inTurn(async () => {
-      if (existsSync(dir)) {
-        await this.git.try(['worktree', 'remove', '--force', '--force', dir]);
-        // What git left behind is inside our own root; `fileNameFor` cannot leave it.
-        rmSync(dir, { recursive: true, force: true });
-      }
-      await this.git.try(['worktree', 'prune']);
+  destroy(id: string): Promise<void> {
+    return this.remove(this.dirFor(id));
+  }
+
+  /** Destroys every workspace below this root, at the end of a run. */
+  async clear(): Promise<void> {
+    const root = realpathSync(this.options.root);
+    for (const name of readdirSync(root)) await this.remove(path.join(root, name));
+  }
+
+  private remove(dir: string): Promise<void> {
+    return this.inTurn(async () => {
+      // Also forgets a workspace whose directory is gone. Never `worktree prune`: the
+      // user may have worktrees of their own on a disk that is not there right now.
+      await this.git.try(['worktree', 'remove', '--force', '--force', dir]);
+      // What git left behind is inside our own root; `fileNameFor` cannot leave it.
+      rmSync(dir, { recursive: true, force: true });
     });
   }
 

@@ -48,6 +48,8 @@ export class SystemWaker implements Waker {
       cleanups.push(() => clearInterval(timer));
     };
     switch (wake.kind) {
+      case 'answer':
+        return;
       case 'time':
       case 'probe': {
         let timer: NodeJS.Timeout;

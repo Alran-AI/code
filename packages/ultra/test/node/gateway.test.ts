@@ -110,6 +110,26 @@ describe('the model gateway', () => {
     expect(broken.gateway.usage.requests).toBe(1);
   });
 
+  it('sees an endpoint that breaks off politely, inside a well-formed stream', async () => {
+    const endings = ['{"choices":[{"delta":{},"finish_reason":"error"}]}', '{"error":{"message":"overloaded"}}', ''];
+    const { baseURL } = await endpoint((response, call) => {
+      response.writeHead(200, { 'content-type': 'text/event-stream' });
+      response.write('data: {"choices":[{"delta":{"content":"an \\"error\\" in words"}}]}\n\n');
+      response.end(`data: ${endings[call - 1] ?? ''}\n\ndata: [DONE]\n\n`);
+    });
+    const { gateway, ask } = await open(baseURL);
+    const troubles: (string | undefined)[] = [];
+    for (const _ of endings) {
+      await (await ask()).text();
+      troubles.push(gateway.trouble?.error);
+    }
+    expect(troubles).toEqual([
+      'the endpoint broke off its answer: no reason given',
+      'the endpoint broke off its answer: overloaded',
+      undefined,
+    ]);
+  });
+
   it('tells what waiting can fix from what it cannot', () => {
     const none = new Headers();
     expect(diagnose(401, '{"error":"bad key"}', none)).toEqual({ status: 'unusable', error: '401: bad key' });

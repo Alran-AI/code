@@ -350,3 +350,15 @@ function deadEnd(blocked: readonly Blocked[]): string {
   const reasons = [...new Set(blocked.map((entry) => entry.detail))];
   return reasons.length > 0 ? reasons.join('; ') : 'there is nothing left that could be done';
 }
+
+/** The state of a policy after these events, for whoever only reads the log. */
+export function replay<S>(policy: Policy<S>, events: readonly EngineEvent[]): { readonly engine: EngineState; readonly policy: S } {
+  let engine = initialState();
+  let state = policy.initial;
+  for (const event of events) {
+    const seen = translate(engine, event);
+    engine = fold(engine, event);
+    if (seen) state = policy.reduce(state, seen);
+  }
+  return { engine, policy: state };
+}

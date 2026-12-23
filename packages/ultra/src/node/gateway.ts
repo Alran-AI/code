@@ -161,7 +161,9 @@ export class Gateway {
         response.write(chunk);
       }
       if (!started) return { code: 502, trouble: { status: 'outage', error: 'the endpoint sent an empty answer' } };
-      this.trouble = undefined;
+      // An endpoint can also break off politely, inside a well-formed stream.
+      const broken = meter.broken();
+      this.trouble = broken ? { status: 'outage', error: broken } : undefined;
       response.end();
       return 'done';
     } catch (error) {
@@ -185,6 +187,7 @@ class Meter {
   private rest = '';
   private received = 0;
   private reported: { tokens: number; usd: number | undefined } | undefined;
+  private trouble: string | undefined;
 
   constructor(
     private readonly sent: number,
@@ -199,9 +202,21 @@ class Meter {
     for (const line of lines) this.read(line);
   }
 
+  /** Why the endpoint gave up in the middle of its answer, if it did. */
+  broken(): string | undefined {
+    if (this.rest) this.read(this.rest);
+    return this.trouble;
+  }
+
   private read(line: string): void {
-    if (!line.includes('"usage"')) return;
-    const usage = (parse(line.replace(/^data:\s*/u, '')) as { usage?: Record<string, unknown> } | undefined)?.usage;
+    if (!line.includes('"usage"') && !line.includes('"error"')) return;
+    const chunk = parse(line.replace(/^data:\s*/u, '')) as
+      | { usage?: Record<string, unknown>; error?: { message?: unknown }; choices?: { finish_reason?: unknown }[] }
+      | undefined;
+    if (chunk?.error || chunk?.choices?.[0]?.finish_reason === 'error') {
+      this.trouble = `the endpoint broke off its answer: ${String(chunk.error?.message ?? 'no reason given').slice(0, 300)}`;
+    }
+    const usage = chunk?.usage;
     if (!usage) return;
     const input = Number(usage.prompt_tokens) || 0;
     const output = Number(usage.completion_tokens) || 0;
