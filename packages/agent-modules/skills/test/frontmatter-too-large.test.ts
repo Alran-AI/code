@@ -1,4 +1,4 @@
-import { mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises';
+import { mkdir, mkdtemp, realpath, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 
@@ -33,7 +33,10 @@ describe('SkillRegistry frontmatter 64KB guard', () => {
   it('blocks oversized, loads at-limit and no-frontmatter siblings', async () => {
     const root = await mkdtemp(path.join(tmpdir(), 'skill-fm-'));
     roots.push(root);
-    const bigFile = await writeSkill(root, 'big', skillWithFrontmatterBytes(MAX_FRONTMATTER_BYTES + 1));
+    // The registry reports the resolved path; on macOS the tmp dir is a symlink (/var -> /private/var).
+    const bigFile = await realpath(
+      await writeSkill(root, 'big', skillWithFrontmatterBytes(MAX_FRONTMATTER_BYTES + 1)),
+    );
     await writeSkill(root, 'atlimit', skillWithFrontmatterBytes(MAX_FRONTMATTER_BYTES, 'atlimit'));
     await writeSkill(root, 'plain', '# Plain\n\nA skill without frontmatter.\n');
 
