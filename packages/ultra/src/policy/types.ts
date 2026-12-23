@@ -40,6 +40,8 @@ export interface LeafSpec extends Brief {
   readonly id: string;
   readonly forbidden: readonly string[];
   readonly proof: readonly ProofCommand[];
+  /** Every changed file also has to be in each of these sets of globs. They come from the strategy, not from a planner. */
+  readonly within?: readonly (readonly string[])[];
   /** Name of the set of files the judge's commands need. */
   readonly judge?: string;
   readonly risk: Risk;

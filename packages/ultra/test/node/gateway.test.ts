@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it } from 'vitest';
-import { diagnose, Gateway, type GatewayOptions } from '../../src/node/index.js';
+import { ASSUMED_PRICE, diagnose, Gateway, type GatewayOptions } from '../../src/node/index.js';
 import { endpoint, json, said, used } from './fake-endpoint.js';
 
 const running: Gateway[] = [];
@@ -51,12 +51,40 @@ describe('the model gateway', () => {
     expect(gateway.usage.usd).toBeGreaterThan(0);
   });
 
+  it('never takes an unknown price for no price', async () => {
+    const { baseURL } = await endpoint((response) => json(response, 200, said('hi', used(1_000_000, 1_000_000))));
+    const unknown = await open(baseURL);
+    await (await unknown.ask()).text();
+    expect(unknown.gateway.usage.usd).toBe(ASSUMED_PRICE.input + ASSUMED_PRICE.output);
+    const free = await open(baseURL, { price: { input: 0, output: 0 } });
+    await (await free.ask()).text();
+    expect(free.gateway.usage).toEqual({ usd: 0, tokens: 2_000_000, requests: 1 });
+  });
+
   it('stops an agent at its cap without asking the endpoint again', async () => {
     const { baseURL, seen } = await endpoint((response) => json(response, 200, said('hi', used(90, 10))));
     const { gateway, ask } = await open(baseURL, { cap: { usd: 0, tokens: 150, requests: 9 } });
     expect([(await ask()).status, (await ask()).status, (await ask()).status]).toEqual([200, 200, 403]);
     expect(seen).toHaveLength(2);
     expect(gateway.capped).toBe(true);
+  });
+
+  it('tells an agent in time that its room ends, and makes the last request an answer', async () => {
+    const { baseURL, seen } = await endpoint((response) => json(response, 200, said('hi', used(90, 10))));
+    const { gateway, ask } = await open(baseURL, { cap: { usd: 0, tokens: 480, requests: 9 } });
+    const tools = [{ type: 'function', function: { name: 'bash' } }];
+    for (let call = 0; call < 5; call += 1) await ask({ tools, messages: [{ role: 'user', content: 'work' }] });
+    const texts = seen.map(({ body }) => (body.messages as { content: string }[]).map(({ content }) => content).slice(1).join());
+    expect(texts.map((text) => (/last message/u.test(text) ? 'last' : /nearly/u.test(text) ? 'nearly' : ''))).toEqual(['', '', '', 'last', 'last']);
+    expect(seen.map(({ body }) => body.tool_choice)).toEqual([undefined, undefined, undefined, 'none', 'none']);
+    expect(gateway.capped).toBe(false);
+  });
+
+  it('gives the warning early when the requests are small', async () => {
+    const { baseURL, seen } = await endpoint((response) => json(response, 200, said('hi', used(9, 1))));
+    const { ask } = await open(baseURL, { cap: { usd: 0, tokens: 100, requests: 90 } });
+    for (let call = 0; call < 9; call += 1) await ask({ messages: [{ role: 'user', content: 'work' }] });
+    expect(seen.map(({ body }) => (body.messages as unknown[]).length)).toEqual([1, 1, 1, 1, 1, 1, 1, 1, 2]);
   });
 
   it('shows an agent only the tools of its role', async () => {

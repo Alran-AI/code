@@ -3,7 +3,7 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { describe, expect, it } from 'vitest';
 import { replay } from '../../src/engine/index.js';
-import { createRun, pause, readLog, runDir, RunIndex, supervise } from '../../src/node/index.js';
+import { createRun, pause, readLog, pastRuns, runDir, RunIndex, supervise, verify } from '../../src/node/index.js';
 import { runPolicy, tell, tellContract, tellEnd } from '../../src/policy/index.js';
 import { git, repository, tempDir } from './helpers.js';
 
@@ -65,5 +65,24 @@ describe.concurrent('a supervised run', () => {
     const lines = [...events.flatMap(tell), ...tellContract(state), ...tellEnd(state, events)];
     expect(lines.join('\n')).toMatch(/they have to fail now[\s\S]*building, attempt 1[\s\S]*SUCCEEDED[\s\S]*C1 proven by a check[\s\S]*Result: branch ultra\//u);
     expect(readFileSync(path.join(project, '.alran', 'ultra', '.gitignore'), 'utf8')).toBe('*\n');
+    expect(readFileSync(paths.report, 'utf8')).toContain(`git merge ultra/${run.runId}`);
+    expect(pastRuns(home)).toMatchObject([{ runId: run.runId, status: 'succeeded', criteria: 1, proven: 1 }]);
+  }, 60_000);
+
+  it('can be proven again on a clean copy, without a model and without trust in the log', async () => {
+    const { project, run, paths, drive, notes } = await lab();
+    expect(await verify(run)).toBeUndefined();
+    expect(await drive()).toMatchObject({ status: 'succeeded' });
+    const agents = readdirSync(notes).length;
+    writeFileSync(path.join(project, 'hello.txt'), 'not committed, so it does not count\n');
+    const again = await verify(run);
+    expect(again!.commit).toBe(git(project, 'rev-parse', `ultra/${run.runId}`).trim());
+    expect(again!.proofs).toMatchObject([{ criterion: 'C1', ok: true }]);
+    expect(readdirSync(notes)).toHaveLength(agents);
+    expect(git(project, 'worktree', 'list').split('\n')).toHaveLength(1);
+    // What the checks say today counts, not what they said during the run.
+    const [version = ''] = readdirSync(path.join(paths.root, 'judges')).sort().reverse();
+    writeFileSync(path.join(paths.root, 'judges', version, 'hidden', 'a.sh'), 'grep -qx goodbye hello.txt\n');
+    expect((await verify(run))!.proofs).toMatchObject([{ ok: false }]);
   }, 60_000);
 });

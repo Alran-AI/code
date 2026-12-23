@@ -42,7 +42,7 @@ export interface GuardResult {
 
 export function guardChange(
   change: Change,
-  leaf: Pick<LeafSpec, 'scope' | 'forbidden' | 'mayChangeTests' | 'tests'>,
+  leaf: Pick<LeafSpec, 'scope' | 'within' | 'forbidden' | 'mayChangeTests' | 'tests'>,
 ): GuardResult {
   if (change.files.length === 0) {
     return { violations: [{ rule: 'empty', detail: 'nothing in the workspace was changed' }], hints: [] };
@@ -58,6 +58,9 @@ export function guardChange(
   const rest = change.files.filter((file) => !secret.includes(file));
   for (const { file, reason } of checkScope({ changedFiles: rest, scope: leaf.scope, readonly: leaf.forbidden }).violations) {
     violations.push({ rule: 'scope', file, detail: reason === 'readonly' ? 'this path must not change' : 'outside the scope of the task' });
+  }
+  for (const { file } of (leaf.within ?? []).flatMap((scope) => checkScope({ changedFiles: rest, scope, readonly: [] }).violations)) {
+    if (!violations.some((known) => known.file === file)) violations.push({ rule: 'scope', file, detail: 'work of this kind does not change such files' });
   }
   for (const { path, target } of change.links) {
     if (leavesWorkspace(path, target)) violations.push({ rule: 'link', file: path, detail: `links to ${target}, outside the workspace` });

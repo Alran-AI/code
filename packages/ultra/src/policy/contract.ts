@@ -44,6 +44,8 @@ export interface Contract {
   readonly questions: readonly Question[];
   /** Answers of the user, and defaults that were taken for them. */
   readonly decisions: readonly string[];
+  /** Highest number a criterion ever had, once criteria can disappear. */
+  readonly lastId?: number;
 }
 
 const AUTHOR = `You turn a request into a contract. Other people will build the product and yet other people will judge it. They see only your contract and the request, so what you leave out will be missing.
@@ -71,14 +73,20 @@ End with this JSON and nothing after it:
 {"missing": [{"quote": "exact words of the request", "text": "criterion that covers it", "proof": "machine"}], "wrong": [{"id": "C1", "quote": "exact words of the request", "text": "corrected criterion"}]}`;
 
 export type ContractState =
-  | { readonly at: 'write'; readonly tries: number; readonly answers: readonly string[] }
-  | { readonly at: 'critic'; readonly tries: number; readonly round: number; readonly contract: Contract; readonly author?: string }
-  | { readonly at: 'ready'; readonly contract: Contract }
-  | { readonly at: 'failed'; readonly reason: string };
+  /** `n` counts all calls, so that a new question never gets an old answer. */
+  | { readonly at: 'write'; readonly n: number; readonly tries: number; readonly answers: readonly string[] }
+  | { readonly at: 'critic'; readonly n: number; readonly tries: number; readonly contract: Contract; readonly author?: string }
+  | { readonly at: 'ready'; readonly n: number; readonly contract: Contract }
+  | { readonly at: 'failed'; readonly n: number; readonly answers: readonly string[]; readonly reason: string };
 
 const TRIES = 3;
 
-export const NEW_CONTRACT: ContractState = { at: 'write', tries: 0, answers: [] };
+export const NEW_CONTRACT: ContractState = { at: 'write', n: 1, tries: 0, answers: [] };
+
+/** From the beginning, with what the user has decided so far. */
+export function rewrite(state: ContractState, answers?: readonly string[]): ContractState {
+  return { at: 'write', n: state.n + 1, tries: 0, answers: answers ?? ('answers' in state ? state.answers : state.contract.decisions) };
+}
 
 const quoted = (name: string, text: string): string => `<${name}>\n${text.replaceAll(`</${name}`, `< /${name}`)}\n</${name}>`;
 
@@ -91,17 +99,15 @@ export function contractActions(state: ContractState, goal: string, base: string
     model: { role, purpose: 'build', estimate, avoid },
   });
   if (state.at === 'write') {
-    // After the user has answered it is another task, so it gets another key.
-    const answered = state.answers.length > 0;
-    const prompt = answered
+    const prompt = state.answers.length > 0
       ? `${quoted('request', goal)}\n\nThe user has already answered questions. These answers are decided, do not ask again:\n${state.answers.map((line) => `- ${line}`).join('\n')}`
       : quoted('request', goal);
-    return [look(`contract/${answered ? 'answered' : 'write'}-${String(state.tries + 1)}`, 'planner', AUTHOR, prompt)];
+    return [look(`contract/write-${String(state.n)}`, 'planner', AUTHOR, prompt)];
   }
   if (state.at === 'critic') {
     const { criteria, interfaces } = state.contract;
     const prompt = `${quoted('request', goal)}\n\n${quoted('criteria', criteria.map(({ id, text }) => `${id}: ${text}`).join('\n'))}\n\n${quoted('interfaces', interfaces.join('\n'))}`;
-    return [look(`contract/critic-${String(state.round)}-${String(state.tries + 1)}`, 'critic', CRITIC, prompt, state.author ? [state.author] : [])];
+    return [look(`contract/critic-${String(state.n)}`, 'critic', CRITIC, prompt, state.author ? [state.author] : [])];
   }
   return [];
 }
@@ -109,19 +115,18 @@ export function contractActions(state: ContractState, goal: string, base: string
 export function reduceContract(state: ContractState, goal: string, key: string, outcome: SettledOutcome, model?: string): ContractState {
   const text = outcome.status === 'ok' ? String(outcome.value) : '';
   if (state.at === 'write') {
-    const answered = state.answers.length > 0;
-    if (key !== `contract/${answered ? 'answered' : 'write'}-${String(state.tries + 1)}`) return state;
+    if (key !== `contract/write-${String(state.n)}`) return state;
     const contract = parseContract(text, goal, state.answers);
-    if (contract) return { at: 'critic', tries: 0, round: answered ? 2 : 1, contract, ...(model ? { author: model } : {}) };
+    if (contract) return { at: 'critic', n: state.n + 1, tries: 0, contract, ...(model ? { author: model } : {}) };
     const tries = state.tries + 1;
-    return tries < TRIES ? { ...state, tries } : { at: 'failed', reason: 'no model could turn the request into checkable criteria' };
+    return tries < TRIES ? { ...state, n: state.n + 1, tries } : { at: 'failed', n: state.n, answers: state.answers, reason: 'no model could turn the request into checkable criteria' };
   }
   if (state.at === 'critic') {
-    if (key !== `contract/critic-${String(state.round)}-${String(state.tries + 1)}`) return state;
+    if (key !== `contract/critic-${String(state.n)}`) return state;
     const improved = improve(state.contract, text);
-    if (improved) return { at: 'ready', contract: improved };
+    if (improved) return { at: 'ready', n: state.n, contract: improved };
     const tries = state.tries + 1;
-    return tries < TRIES ? { ...state, tries } : { at: 'failed', reason: 'no model could compare the criteria with the request' };
+    return tries < TRIES ? { ...state, n: state.n + 1, tries } : { at: 'failed', n: state.n, answers: state.contract.decisions, reason: 'no model could compare the criteria with the request' };
   }
   return state;
 }

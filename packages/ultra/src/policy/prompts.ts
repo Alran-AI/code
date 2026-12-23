@@ -93,6 +93,7 @@ export function workPrompt(leaf: LeafSpec, base: string, tried: readonly Attempt
   return join(
     contract(leaf),
     section('Scope: you may change', list(leaf.scope)),
+    ...(leaf.within ?? []).map((globs) => section('And of these only files that match one of', list(globs))),
     section('Must not change', list(leaf.forbidden)),
     section('Proof commands', list(visible.map(({ command, expect }) => `\`${command}\`${expect ? ` must print a match of /${expect}/` : ''}`))),
     section('About this project', leaf.notes ?? ''),

@@ -18,6 +18,8 @@ const ROLES = [
   ['request', /the original request/u],
   ['behaviour', /the running product/u],
   ['plan', /You are a planner/u],
+  ['clerk', /You decide what this changes in the contract/u],
+  ['narrator', /the person it is done for asks/u],
   ['outsider', /Work has stopped/u],
   ['work', /You are a worker/u],
 ];

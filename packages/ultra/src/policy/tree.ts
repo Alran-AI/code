@@ -15,6 +15,7 @@ import type { JudgeCheck } from './judge.js';
 import { leafActions, provenCommit, reduceLeaf, resumeLeaf, startLeaf, type Estimates, type LeafState, type Settled, type WrongCheck } from './leaf.js';
 import { overlap, parsePlan, PLANNER, planPrompt, ROOT, type PlanChange, type PlanDecision, type Task } from './plan.js';
 import { OUTSIDER, parseInsight, rethinkPrompt, statements, type Amendment, type Insight } from './rethink.js';
+import { writesOf, type Approach } from './strategies.js';
 import type { CheckReport, LeafSpec, ProofCommand } from './types.js';
 
 export interface CombineInput {
@@ -116,6 +117,8 @@ export interface Ground {
   readonly must: readonly ContractCriterion[];
   readonly checks: readonly JudgeCheck[];
   readonly judge: string;
+  /** How the work is done. */
+  readonly approach: Approach;
   /** The judge corrects its checks after a wrong statement. New work would be measured with the old ones. */
   readonly shaky?: boolean;
 }
@@ -164,7 +167,25 @@ export function reopen(tree: Tree, text: string, again: boolean): Tree {
   return again ? wonder(open, { area: ROOT, story: text, must: true }) : tell(open, ROOT, { text, urgent: true, must: true });
 }
 
+/** Something the user said, or that they want to go on. */
+export function hear(tree: Tree, text: string, must: boolean): Tree {
+  return setArea(tell(tree, ROOT, { text, urgent: true, ...(must ? { must } : {}) }), ROOT, (root) => ({ ...root, idle: 0 }));
+}
+
+/** Whether somebody still thinks about the plan. */
+export function planning(tree: Tree): boolean {
+  return tree.riddles.length > 0 || tree.areas.some(({ state, task }) => state.at === 'asking' || (state.at === 'new' && (!task || canStart(tree, task))));
+}
+
 const wonder = (tree: Tree, riddle: Omit<Riddle, 'tries'>): Tree => ({ ...tree, riddles: [...tree.riddles, { ...riddle, tries: 0 }] });
+
+/** The strategy named for this task or area, or for the closest part around it. */
+export function strategyOf(tree: Tree, id: string): string | undefined {
+  const leaf = tree.leaves.find(({ task }) => task.id === id);
+  const area = tree.areas.find((entry) => entry.id === id);
+  const around = leaf?.area ?? area?.parent;
+  return (leaf ?? area)?.task?.strategy ?? (around ? strategyOf(tree, around) : undefined);
+}
 
 const keyOf = ({ task, generation }: LeafNode): string => `${task.id}${generation === 1 ? '' : `~${String(generation)}`}`;
 const isOpen = ({ state }: LeafNode): boolean => state.at === 'waiting' || state.at === 'building';
@@ -276,30 +297,32 @@ function brief(tree: Tree, { contract, checks }: Ground, area: AreaNode, news: r
 }
 
 /** Everything a worker gets for this task. */
-function specOf(tree: Tree, node: LeafNode, { contract, must, checks, judge }: Ground): LeafSpec {
+function specOf(tree: Tree, node: LeafNode, { contract, must, checks, judge, approach }: Ground): LeafSpec {
   const { task, state } = node;
-  const whole = isWhole(task);
-  const completes = whole ? must : must.filter(({ id }) => task.completes.includes(id));
+  const entire = isWhole(task);
+  const completes = entire ? must : must.filter(({ id }) => task.completes.includes(id));
   const own = task.criteria.map((text, index) => ({ id: `T${String(index + 1)}`, text }));
   const criteria = [...completes.map(({ id, text }) => ({ id, text })), ...own];
   const mine = checks.filter(({ criterion, keeps }) => keeps || completes.some(({ id }) => id === criterion));
   const unseen = completes.some(({ id, proof }) => proof === 'machine' && !checks.some(({ criterion }) => criterion === id));
   const carry = state.at === 'waiting' ? state.carry : undefined;
+  const within = writesOf(approach, strategyOf(tree, task.id));
   return {
     id: `${BUILD}${keyOf(node)}`,
     goal: carry ? `${task.goal}\n\n${carry}` : task.goal,
     ...(task.goal.startsWith(contract.goal) ? {} : { context: contract.goal }),
     criteria: criteria.length > 0 ? criteria : [{ id: 'T1', text: 'the task above is done completely' }],
-    scope: [...task.scope, ...(whole ? contract.tests : [])],
+    scope: [...task.scope, ...(entire ? contract.tests : [])],
     // A planner cannot open tests the project had before; those of this run it can.
     tests: [...contract.tests, ...task.scope.filter((file) => tree.touched.includes(file))],
+    ...(within.length > 0 ? { within } : {}),
     forbidden: contract.forbidden,
     interfaces: [...new Set([...contract.interfaces, ...task.interfaces])],
     decisions: [
       ...contract.decisions,
       ...tree.decisions.map(({ id, text }) => `${id}: ${text}`),
       ...contract.outOfScope.map((text) => `Not part of this: ${text}`),
-      ...(whole ? contract.criteria.filter(({ priority }) => priority === 'could').map(({ text }) => `Optional, only if it is cheap: ${text}`) : []),
+      ...(entire ? contract.criteria.filter(({ priority }) => priority === 'could').map(({ text }) => `Optional, only if it is cheap: ${text}`) : []),
     ],
     proof: [...tree.holds.filter(({ id }) => ownerOf(id) === undefined), ...proofOf(task), ...mine],
     judge,
@@ -352,7 +375,7 @@ function race({ at, leaf, rival }: Extract<NodeState, { at: 'building' }>): Extr
 function rethinking(tree: Tree, key: string, outcome: SettledOutcome, ground: Ground): Tree {
   const { contract } = ground;
   const [riddle, ...rest] = tree.riddles;
-  const step = key.slice(`${RETHINK}${String(tree.solved + 1)}/`.length);
+  const stage = key.slice(`${RETHINK}${String(tree.solved + 1)}/`.length);
   if (!riddle || !key.startsWith(`${RETHINK}${String(tree.solved + 1)}/`)) return tree;
   const { question: _, ...before } = tree;
   const done: Tree = { ...before, riddles: rest, solved: tree.solved + 1, ...(riddle.insight?.question ? { question: riddle.insight.question } : {}) };
@@ -361,14 +384,14 @@ function rethinking(tree: Tree, key: string, outcome: SettledOutcome, ground: Gr
   const said = statements(contract, tree.decisions);
 
   if (!riddle.insight) {
-    if (step !== `look-${String(riddle.tries + 1)}`) return tree;
+    if (stage !== `look-${String(riddle.tries + 1)}`) return tree;
     const insight = outcome.status === 'ok' ? parseInsight(String(outcome.value), said) : undefined;
     if (!insight) return riddle.tries + 1 < RETHINK_TRIES ? { ...tree, riddles: [{ ...riddle, tries: riddle.tries + 1 }, ...rest] } : close(done, '');
     if (insight.corrections.length > 0) return { ...tree, riddles: [{ ...riddle, insight }, ...rest] };
     return close({ ...done, ...(insight.question ? { question: insight.question } : {}) }, advise(insight));
   }
 
-  if (step !== 'check') return tree;
+  if (stage !== 'check') return tree;
   const { insight } = riddle;
   const results = outcome.status === 'ok' ? (outcome.value as CheckReport).results : [];
   const [right, open] = [true, false].map((want) => insight.corrections.filter(({ evidence }) => (notPassed(evidence, results).length === 0) === want));
@@ -498,11 +521,11 @@ function add(tree: Tree, area: string, task: Task): Tree {
 /** A criterion that no task completes would only be missed at the very end. */
 function complete(tree: Tree, area: AreaNode, { must }: Ground): Tree {
   if (area.id !== ROOT) return tree;
-  const planned = new Set([
+  const covered = new Set([
     ...tree.leaves.filter(({ state }) => state.at !== 'dropped').flatMap(({ task }) => (isWhole(task) ? must.map(({ id }) => id) : task.completes)),
     ...tree.areas.flatMap(({ task }) => task?.completes ?? []),
   ]);
-  const missing = must.filter(({ id, proof }) => proof !== 'human' && !planned.has(id));
+  const missing = must.filter(({ id, proof }) => proof !== 'human' && !covered.has(id));
   if (missing.length === 0) return tree;
   return tell(tree, ROOT, { urgent: true, text: `No task has these under "completes": ${missing.map(({ id }) => id).join(', ')}. Add what is missing, or list the task that completes them again.` });
 }
@@ -511,9 +534,9 @@ function merging(tree: Tree, key: string, outcome: SettledOutcome, ground: Groun
   const { merge, ...rest } = tree;
   const node = tree.leaves.find(({ task }) => task.id === merge?.id);
   if (!merge || node?.state.at !== 'building') return tree;
-  const step = key.slice(`${MERGE}${keyOf(node)}/`.length);
+  const stage = key.slice(`${MERGE}${keyOf(node)}/`.length);
   const { leaf } = node.state;
-  if (step !== `${merge.commit ? 'check' : 'combine'}-${String(merge.tries + 1)}`) return tree;
+  if (stage !== `${merge.commit ? 'check' : 'combine'}-${String(merge.tries + 1)}`) return tree;
   if (outcome.status !== 'ok') {
     const error = outcome.status === 'failed' ? outcome.error : 'cancelled';
     return merge.tries === 0 ? { ...tree, merge: { ...merge, tries: 1 } } : clash(rest, node, leaf, `It could not be put together with the rest: ${error}`);

@@ -24,9 +24,16 @@ export interface Upstream {
   readonly baseURL: string;
   readonly apiKey?: string;
   readonly model: string;
-  /** Used when the endpoint does not report what a call cost. */
+  /** Used when the endpoint does not report what a call cost. Free is a price too: 0 and 0. */
   readonly price?: Price;
 }
+
+/**
+ * Counted when neither the endpoint nor the user says what a call costs. It is
+ * high on purpose: a budget that ends a run too early is a nuisance, a budget
+ * that counts unknown costs as nothing is no budget.
+ */
+export const ASSUMED_PRICE: Price = { input: 5, output: 25 };
 
 export interface Trouble {
   readonly status: 'throttled' | 'outage' | 'unusable';
@@ -52,6 +59,8 @@ const MAX_BODY = 64 * 1024 * 1024;
 export class Gateway {
   private readonly server: Server;
   private spent: Usage = NO_USAGE;
+  /** What the latest request used: the next one will hardly be smaller. */
+  private latest: Usage = NO_USAGE;
   /** What the last request ran into; a success clears it. */
   trouble: Trouble | undefined;
   /** True when the cap stopped the agent. */
@@ -100,6 +109,7 @@ export class Gateway {
       body.tools = body.tools.filter((tool) => this.options.tools!.includes(toolName(tool)));
       if (!this.options.tools.includes('skill')) withoutSkills(body.messages);
     }
+    if (cap && Array.isArray(body.messages)) land(body, cap, this.spent, this.latest);
     const payload = JSON.stringify(body);
 
     const gone = new AbortController();
@@ -177,7 +187,10 @@ export class Gateway {
       return 'done';
     } finally {
       clearTimeout(timer);
-      if (started) this.spent = add(this.spent, meter.usage());
+      if (started) {
+        this.latest = meter.usage();
+        this.spent = add(this.spent, this.latest);
+      }
     }
   }
 }
@@ -186,7 +199,7 @@ export class Gateway {
 class Meter {
   private rest = '';
   private received = 0;
-  private reported: { tokens: number; usd: number | undefined } | undefined;
+  private reported: { tokens: number; usd: number } | undefined;
   private trouble: string | undefined;
 
   constructor(
@@ -227,19 +240,36 @@ class Meter {
   }
 
   private price(input: number, output: number): number {
-    const { price } = this.upstream;
-    return price ? (input * price.input + output * price.output) / 1e6 : 0;
+    const { price = ASSUMED_PRICE } = this.upstream;
+    return (input * price.input + output * price.output) / 1e6;
   }
 
   usage(): Usage {
     if (this.rest) this.read(this.rest);
-    if (this.reported) return { usd: this.reported.usd ?? 0, tokens: this.reported.tokens, requests: 1 };
+    if (this.reported) return { usd: this.reported.usd, tokens: this.reported.tokens, requests: 1 };
     // Four characters per token is the usual rule of thumb. The stream's own
     // framing makes this too high, which is the safe side for a limit.
     const input = Math.ceil(this.sent / 4);
     const output = Math.ceil(this.received / 4);
     return { usd: this.price(input, output), tokens: input + output, requests: 1 };
   }
+}
+
+const LANDING = 0.75;
+
+/**
+ * An agent that is cut off in the middle has cost everything and says nothing.
+ * So it is told in time that its room ends, and its last request can only be an answer.
+ */
+function land(body: Record<string, unknown>, cap: Usage, spent: Usage, latest: Usage): void {
+  const kinds = (['usd', 'tokens', 'requests'] as const).filter((kind) => cap[kind] > 0);
+  const last = spent.requests > 0 && kinds.some((kind) => spent[kind] + 2 * latest[kind] > cap[kind]);
+  if (!last && !kinds.some((kind) => spent[kind] >= LANDING * cap[kind])) return;
+  const text = last
+    ? 'Your room for this task is used up. This is your last message and you cannot use tools any more. Give your final answer now, in the form your task asks for, from what you know. Say honestly what is unfinished or unchecked.'
+    : 'Your room for this task is nearly used up. Start nothing new. Bring what you have into a usable state with as few steps as possible, then give your final answer in the form your task asks for.';
+  body.messages = [...(body.messages as unknown[]), { role: 'user', content: text }];
+  if (last && Array.isArray(body.tools) && body.tools.length > 0) body.tool_choice = 'none';
 }
 
 function overspent(spent: Usage, cap: Usage): boolean {

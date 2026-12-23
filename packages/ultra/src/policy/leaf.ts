@@ -24,7 +24,7 @@ export interface WorkInput {
   readonly judge?: string;
   readonly system: string;
   readonly prompt: string;
-  readonly rules: Pick<LeafSpec, 'scope' | 'forbidden' | 'mayChangeTests' | 'tests'>;
+  readonly rules: Pick<LeafSpec, 'scope' | 'within' | 'forbidden' | 'mayChangeTests' | 'tests'>;
 }
 
 export interface Attempt {
@@ -135,6 +135,7 @@ export function leafActions(leaf: LeafState, estimates: Estimates): readonly Act
         rules: {
           scope: spec.scope,
           forbidden: spec.forbidden,
+          ...(spec.within ? { within: spec.within } : {}),
           ...(spec.mayChangeTests ? { mayChangeTests: true } : {}),
           ...(spec.tests ? { tests: spec.tests } : {}),
         },

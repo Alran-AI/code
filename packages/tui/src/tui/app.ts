@@ -29,11 +29,6 @@ import { createTuiState, TuiEffectRunner, TuiStateStore } from './state/index.js
 import { FeedbackFlow as Feedback } from './controller/product/feedback-flow.js';
 import { CiFlow as Ci } from './features/ci/ci-flow.js';
 import { UltraFlow } from './features/ultra/ultra-flow.js';
-import { DEFAULT_ROLE_MODEL, executeUltraPlan } from '../cli/ultra-command.js';
-import { alranCommandFor } from '../cli/ultra-headless.js';
-import { reviewUltraRun } from '../cli/ultra-review.js';
-import { startUltraRunInBackground } from '../cli/ultra-launch.js';
-import * as ultra from '@alran/ultra';
 import { TranscriptStore } from './transcript/store.js';
 import { TranscriptVisibilityProjection } from './transcript/presentation/visibility.js';
 import { createLocalTranscriptAppender } from './transcript/local-appender.js';
@@ -407,68 +402,6 @@ export function createTuiApp(options: CreateTuiAppOptions): TuiApp {
     showPanel: (panel) => interactionSurface.show(panel),
     closePanel: (panel) => interactionSurface.close(panel),
     requestRender: requestInteractionRender,
-    // Starting a run detaches it: the TUI must not block on a plan that can
-    // take minutes, and the run must survive the TUI closing.
-    start: async (request) => {
-      // Refuse a dirty tree here rather than letting the child fail a minute
-      // later with the reason buried in its log.
-      // No --stash in the wizard: a background run that stashed the tree would
-      // leave the user's changes hidden in a detached process.
-      const guard = ultra.evaluateStartGuard({
-        ...ultra.probeWorkingTree(options.workspaceDir),
-        stash: false,
-      });
-      if (!guard.ok) throw new Error(guard.problems.join(' '));
-      const launched = startUltraRunInBackground(
-        { ...request, maxRepairs: 2 },
-        { cwd: options.workspaceDir, env: process.env },
-      );
-      return {
-        runId: launched.runId,
-        detail:
-          `Ultra run ${launched.runId} started in the background (pid ${String(launched.pid)}). ` +
-          `You can close the TUI; it keeps running. Log: ${launched.logPath}`,
-      };
-    },
-    // Resume runs the CLI's own execute-and-merge path, so the board and
-    // `alran ultra resume` cannot drift apart.
-    resume: async ({ store }) => {
-      // The plan is read through the shared reader, so a plan that was edited
-      // into an invalid state is refused with its reasons instead of a parse
-      // error — and the CLI refuses the same plan.
-      const read = ultra.readPlanFile(store.paths.plan);
-      if (!read.ok) {
-        throw new Error(
-          `the plan of run ${store.state.runId} cannot be used: ${read.problems.join(' ')}`,
-        );
-      }
-      const runStatus = await executeUltraPlan({
-        cwd: options.workspaceDir,
-        env: process.env,
-        store,
-        plan: read.plan,
-        write: (text) => appendLocalCell(text.trimEnd()),
-        workers: store.state.workers ?? 4,
-        maxRepairs: 2,
-      });
-      return `Resumed ${store.state.runId}: ${runStatus}. Report: ${store.paths.report}`;
-    },
-    // The review fleet runs the same code the CLI's `alran ultra review` runs,
-    // so the board and the shell produce the same report.
-    review: async ({ store }) => {
-      const { result, reportPath } = await reviewUltraRun({
-        cwd: options.workspaceDir,
-        env: process.env,
-        store,
-        // The same binary as the rest of the TUI's Ultra actions.
-        alranCommand: alranCommandFor(),
-        reviewers: 3,
-        budgetUsd: 2,
-        model: DEFAULT_ROLE_MODEL,
-        onProgress: (message) => appendLocalCell(message),
-      });
-      return `${ultra.formatReviewSummary(result)}\n\nReview: ${reportPath}`;
-    },
   });
   const admitUpdate = createTuiUpdateAdmission({
     runtime: options.runtime,

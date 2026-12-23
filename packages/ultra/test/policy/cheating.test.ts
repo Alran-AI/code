@@ -105,6 +105,7 @@ describe.concurrent('review', () => {
   }, 60_000);
 
   it('runs a proof that was written in JavaScript', async () => {
+    // eslint-disable-next-line no-template-curly-in-string
     const js = "import { roman } from './src/roman.mjs';\nif (roman(1000) !== 'M') console.log(`DEFECT: ${roman(1000)}`);";
     const { failures } = await playLeaf({ work: [special, honest], diff: [{ say: finding(js) }, { say: APPROVAL }] , refute: [{ say: real }] }, { risk: 'normal' });
     expect(failures[0]!.text).toContain('DEFECT: K');

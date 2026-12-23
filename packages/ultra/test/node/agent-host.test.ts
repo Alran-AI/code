@@ -54,10 +54,18 @@ describe('the agent host', () => {
     try {
       const { said: answer } = await host({ script: 'true' });
       expect(answer?.env).toContain('PATH');
+      expect(answer?.env).toContain('ALRAN_LINK_OFF');
       expect(answer?.env).not.toContain('ULTRA_TEST_TOKEN');
     } finally {
       delete process.env.ULTRA_TEST_TOKEN;
     }
+  });
+
+  it.runIf(isolation() === 'bwrap')('shows an agent nothing of other projects', async () => {
+    const other = fileURLToPath(new URL('../../../../pnpm-workspace.yaml', import.meta.url));
+    expect(existsSync(other)).toBe(true);
+    const { said: answer } = await host({ script: `cat ${other} >/dev/null 2>&1 && echo seen || echo hidden; node --version >/dev/null && echo tools` });
+    expect(answer?.output).toBe('hidden\ntools\n');
   });
 
   it('treats limits as an end and trouble of the endpoint as weather', async () => {

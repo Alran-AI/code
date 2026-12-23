@@ -1,8 +1,10 @@
 /** The hands of a leaf: a worker in its workspace, a reader and a check in throwaway copies. */
 
+import { spawn } from 'node:child_process';
 import { cpSync, existsSync, lstatSync, mkdirSync, readFileSync, realpathSync, renameSync, rmSync } from 'node:fs';
 import { homedir } from 'node:os';
 import path from 'node:path';
+import { setTimeout as sleep } from 'node:timers/promises';
 import type { CommandResult, CommandSpec, EffectContext, EffectReport, Executor, Workspace, Workspaces } from '../engine/index.js';
 import {
   excerpt,
@@ -10,6 +12,7 @@ import {
   JUDGE_DIR,
   parseHandoff,
   type AuthorInput,
+  type AwaitInput,
   type CheckInput,
   type CheckReport,
   type CheckResult,
@@ -48,7 +51,7 @@ const MINUTE = 60_000;
 /** The part of a diff that fits into a prompt; the reader can look at the rest itself. */
 const SHOWN_DIFF = 60_000;
 
-export function leafExecutors(options: LeafExecutorOptions): Record<'work' | 'look' | 'check' | 'author' | 'combine' | 'deliver', Executor> {
+export function leafExecutors(options: LeafExecutorOptions): Record<'work' | 'look' | 'check' | 'author' | 'combine' | 'deliver' | 'await', Executor> {
   const { workspaces, git } = options;
   const hidden = [...(options.hidden ?? []), ...(options.judges ? [options.judges] : [])];
 
@@ -92,9 +95,9 @@ export function leafExecutors(options: LeafExecutorOptions): Record<'work' | 'lo
   const answer = (result: CommandResult): EffectReport | { readonly agent: AgentResult } => {
     if (result.cancelled) return { outcome: { status: 'cancelled' } };
     try {
-      const agent = JSON.parse(readFileSync(result.stdoutPath, 'utf8')) as AgentResult;
-      const report = agentReport(agent);
-      return report.outcome.status === 'ok' ? { agent } : report;
+      const given = JSON.parse(readFileSync(result.stdoutPath, 'utf8')) as AgentResult;
+      const report = agentReport(given);
+      return report.outcome.status === 'ok' ? { agent: given } : report;
     } catch {
       const why = result.timedOut ? 'it ran out of time' : excerpt(readTail(result.stderrPath), 10);
       return { outcome: { status: 'failed', error: `the agent process gave no result: ${why}` } };
@@ -104,14 +107,14 @@ export function leafExecutors(options: LeafExecutorOptions): Record<'work' | 'lo
   const worked = async (input: WorkInput, workspace: Workspace, result: CommandResult): Promise<EffectReport> => {
     const got = answer(result);
     if (!('agent' in got)) return got;
-    const { agent } = got;
+    const { agent: given } = got;
     // A workspace that survived a rate limit may be older than the commit asked for now.
     const base = input.ref === input.base ? workspace.base : input.base;
     const report = (rest: Pick<WorkReport, 'commit' | 'files' | 'violations' | 'hints'>): EffectReport => ({
-      usage: agent.usage,
+      usage: given.usage,
       outcome: {
         status: 'ok',
-        value: { ...rest, base, end: agent.end as WorkReport['end'], handoff: parseHandoff(agent.text) } satisfies WorkReport,
+        value: { ...rest, base, end: given.end as WorkReport['end'], handoff: parseHandoff(given.text) } satisfies WorkReport,
       },
     });
     let commit: string;
@@ -198,7 +201,8 @@ export function leafExecutors(options: LeafExecutorOptions): Record<'work' | 'lo
       const input = context.input as AuthorInput;
       const id = `copy/${context.key}`;
       const workspace = await workspaces.create({ id, ref: input.commit });
-      layJudge(workspace.dir, input.from);
+      // Files of an earlier attempt at the same version are better than those of the version before.
+      layJudge(workspace.dir, options.judges && existsSync(path.join(options.judges, input.judge)) ? input.judge : input.from);
       const report = written(input, workspace, await workspaces.run(workspace, agent(context, workspace, { ...pick(input), access: 'write' })));
       await workspaces.destroy(id);
       return report;
@@ -279,16 +283,45 @@ export function leafExecutors(options: LeafExecutorOptions): Record<'work' | 'lo
   /** Hands the result over as a branch. It never moves a branch that is already there. */
   const deliver: Executor = {
     async start({ input }) {
-      const { commit, branch } = input as DeliverInput;
-      const ref = `refs/heads/${branch}`;
-      const made = await git.try(['update-ref', ref, commit, '0'.repeat(commit.length)]);
-      if (made.code === 0) return { outcome: { status: 'ok', value: { commit, branch } } };
-      const there = await git.try(['rev-parse', '--verify', '--quiet', ref]);
-      if (there.stdout.trim() === commit) return { outcome: { status: 'ok', value: { commit, branch } } };
-      return { outcome: { status: 'failed', error: there.code === 0 ? `the branch ${branch} is already there` : excerpt(made.stderr, 5) } };
+      const { commit, branch: name } = input as DeliverInput;
+      let error = '';
+      for (let n = 1; n <= 9; n += 1) {
+        const branch = n === 1 ? name : `${name}-${String(n)}`;
+        const ref = `refs/heads/${branch}`;
+        const there = (await git.try(['rev-parse', '--verify', '--quiet', ref])).stdout.trim();
+        const done = { outcome: { status: 'ok' as const, value: { commit, branch } } };
+        if (there === commit) return done;
+        // An earlier result of this run moves on. Commits or a checkout of the user stay as they are.
+        if (there !== '') {
+          const ours = (await git.try(['merge-base', '--is-ancestor', there, commit])).code === 0;
+          const used = (await git.try(['worktree', 'list', '--porcelain'])).stdout.split('\n').includes(`branch ${ref}`);
+          if (!ours || used) continue;
+        }
+        const made = await git.try(['update-ref', ref, commit, there === '' ? '0'.repeat(commit.length) : there]);
+        if (made.code === 0) return done;
+        error = excerpt(made.stderr, 5);
+        if (there === '') break;
+      }
+      return { outcome: { status: 'failed', error: error || `the names ${name} to ${name}-9 are all taken` } };
     },
   };
-  return { work, look, check, author, combine, deliver };
+  /** The user's own command, so it runs like in their terminal: in the project, with network. */
+  const awaiting: Executor = {
+    async start({ input, signal }) {
+      const { command, everyMs } = input as AwaitInput;
+      while (!signal.aborted) {
+        const code = await new Promise<number | null>((resolve) => {
+          const child = spawn('/bin/sh', ['-c', command], { cwd: git.cwd, stdio: 'ignore', timeout: Math.max(everyMs, MINUTE), signal });
+          child.once('error', () => resolve(null));
+          child.once('close', resolve);
+        });
+        if (code === 0) return { outcome: { status: 'ok', value: { commit: await git.run(['rev-parse', '--verify', 'HEAD^{commit}']) } } };
+        await sleep(everyMs, undefined, { signal }).catch(() => {});
+      }
+      return { outcome: { status: 'cancelled' } };
+    },
+  };
+  return { work, look, check, author, combine, deliver, await: awaiting };
 }
 
 const pick = ({ system, prompt }: Pick<WorkInput, 'system' | 'prompt'>): Pick<AgentJob, 'system' | 'prompt'> => ({ system, prompt });
