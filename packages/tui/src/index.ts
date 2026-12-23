@@ -38,18 +38,31 @@ async function main(): Promise<void> {
     return;
   }
 
+  // The smallest modules load first so the compile cache can be enabled
+  // before the heavier startup modules; everything imported afterwards comes
+  // out of the cache instead of compiling anew on every start.
+  const [
+    { getTuiDataDirPath },
+    { enableTuiCompileCache },
+    { ALRAN_CODE_VERSION },
+  ] = await Promise.all([
+    import('./runtime/data-dir.js'),
+    import('./cli/compile-cache.js'),
+    import('./build-info.js'),
+  ]);
+  const dataDir = getTuiDataDirPath();
+  enableTuiCompileCache(dataDir, ALRAN_CODE_VERSION);
+
   // These modules are independent. Load them together so the regular `exec`
   // path does not pay a sequence of dynamic-import round trips before the
   // first model request. The proxy is injected into runTuiCli, avoiding a
   // second lazy import inside command startup.
   const [
     { configureTuiRuntimeEnvironment, resolveTuiStartupEnvironmentOption },
-    { getTuiDataDirPath },
     { prepareAlranPrefixProcess },
     { configureTuiNetworkProxy },
   ] = await Promise.all([
     import('./cli/environment.js'),
-    import('./runtime/data-dir.js'),
     import('./update/prefix-update.js'),
     import('./cli/network-proxy.js'),
   ]);
@@ -62,14 +75,6 @@ async function main(): Promise<void> {
     process.exitCode = 1;
     return;
   }
-
-  const dataDir = getTuiDataDirPath();
-  const [{ enableTuiCompileCache }, { ALRAN_CODE_VERSION }] = await Promise.all([
-    import('./cli/compile-cache.js'),
-    import('./build-info.js'),
-  ]);
-  // Before the program itself is imported, so that it comes out of the cache.
-  enableTuiCompileCache(dataDir, ALRAN_CODE_VERSION);
 
   configureTuiRuntimeEnvironment({
     dataDir,

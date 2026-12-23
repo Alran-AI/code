@@ -410,7 +410,12 @@ function isSameDbIdentity(
 
 function readLatestV2LayoutMigrationManifest(dataDir: string): V2MigrationManifest | undefined {
   const root = resolveV2DirectoryContract(dataDir).migrationManifests;
-  const manifestPath = collectV2LayoutMigrationManifestPaths(root).sort().at(-1);
+  // The manifest directory grows by one file per start, so the targeted
+  // descent replaces the full scan on the normal layout; the full scan stays
+  // as the fallback for anything that does not fit it.
+  const manifestPath =
+    findLatestV2LayoutMigrationManifestPath(root) ??
+    collectV2LayoutMigrationManifestPaths(root).sort().at(-1);
   if (!manifestPath) return undefined;
   try {
     const parsed = JSON.parse(fs.readFileSync(manifestPath, 'utf8')) as unknown;
@@ -434,6 +439,70 @@ function collectV2LayoutMigrationManifestPaths(directory: string, depth = 0): st
   } catch {
     return [];
   }
+}
+
+/**
+ * Locate the lexicographically largest manifest path without reading every
+ * manifest directory.
+ *
+ * `writeMigrationManifest` writes `root/YYYY/MM/DD/<migrationId>.json` with
+ * zero-padded components, and `migrationId` starts with the same timestamp,
+ * so at every level the largest path is in the largest child directory:
+ * fixed-width components dominate file names in a path sort. The search
+ * collects matching files at each visited level (strays the full scan would
+ * also see), descends into the largest child first, and backtracks to the
+ * next-largest sibling when a branch holds no manifest at any depth. Any
+ * directory entry that does not fit the date shape at a date level makes the
+ * shortcut unsound and returns undefined so the caller falls back to the full
+ * scan. Subdirectories below the day level are ignored here exactly as
+ * `collectV2LayoutMigrationManifestPaths` ignores them past its depth limit.
+ *
+ * @internal Exported for the unit test that checks it against the full scan.
+ */
+export function findLatestV2LayoutMigrationManifestPath(root: string): string | undefined {
+  if (!fs.existsSync(root)) return undefined;
+  return findLatestManifestInDirectory(root, 0);
+}
+
+function findLatestManifestInDirectory(directory: string, level: number): string | undefined {
+  let entries: fs.Dirent[];
+  try {
+    entries = fs.readdirSync(directory, { withFileTypes: true });
+  } catch {
+    return undefined;
+  }
+  let bestFile: string | undefined;
+  const childDirs: { name: string; path: string }[] = [];
+  for (const entry of entries) {
+    if (entry.isSymbolicLink()) continue;
+    const entryPath = path.join(directory, entry.name);
+    if (entry.isFile()) {
+      if (isV2LayoutMigrationManifestFile(entry.name)) {
+        if (bestFile === undefined || entryPath > bestFile) bestFile = entryPath;
+      }
+    } else if (entry.isDirectory()) {
+      // The full scan stops collecting below the day level (depth limit).
+      if (level >= 3) continue;
+      if (!isV2DateComponent(entry.name, level)) return undefined;
+      childDirs.push({ name: entry.name, path: entryPath });
+    }
+  }
+  if (childDirs.length === 0) return bestFile;
+  childDirs.sort((a, b) => (a.name < b.name ? 1 : a.name > b.name ? -1 : 0));
+  for (const child of childDirs) {
+    const deeper = findLatestManifestInDirectory(child.path, level + 1);
+    if (deeper !== undefined) {
+      // Every path under a larger child sorts above every path under smaller
+      // siblings (fixed-width, conforming names), so the first non-empty
+      // branch holds the branch winner; compare it against this level's strays.
+      return bestFile !== undefined && bestFile > deeper ? bestFile : deeper;
+    }
+  }
+  return bestFile;
+}
+
+function isV2DateComponent(name: string, level: number): boolean {
+  return level === 0 ? /^\d{4}$/u.test(name) : /^\d{2}$/u.test(name);
 }
 
 function isV2LayoutMigrationManifestFile(fileName: string): boolean {

@@ -74,11 +74,7 @@ export function dedupeRootSessionsSync(input: RootSessionDedupInput): RootSessio
     return { deduped, errors };
   }
 
-  const rows = db
-    .prepare(
-      'SELECT session_id AS sessionId, record_json AS recordJson FROM local_runtime_sessions',
-    )
-    .all() as Array<{ sessionId: string; recordJson: string }>;
+  const { rows, scan } = selectRootCandidateRows(db);
 
   // Candidate set: pi-agent roots only, grouped by agent. Archived and hidden
   // roots stay in the candidate set on purpose — the IM route resolver lists
@@ -115,6 +111,7 @@ export function dedupeRootSessionsSync(input: RootSessionDedupInput): RootSessio
 
   log('scan', {
     sessionsScanned: rows.length,
+    scan,
     agentsWithRoot: groups.size,
     multiRootAgents: multiRootAgents.length,
   });
@@ -217,6 +214,84 @@ export function dedupeRootSessionsSync(input: RootSessionDedupInput): RootSessio
   }
 
   return { deduped, errors };
+}
+
+interface SessionRow {
+  sessionId: string;
+  recordJson: string;
+  runtimeColumn: string | null;
+}
+
+type RootCandidateScan = 'column-filtered' | 'full';
+
+/**
+ * Rows that can become root-session candidates.
+ *
+ * Fast path: when the denormalized `runtime`/`session_type` columns exist and
+ * no row carries NULL in either of them, SQLite filters the candidate set and
+ * only root rows have their `record_json` fetched and parsed. The full scan
+ * that reads and classifies every row stays the fallback: it is the only
+ * correct choice before the v2 session-storage backfill has caught up, and
+ * for databases whose rows were written by the v1 session store, which does
+ * not populate the columns.
+ *
+ * The fast path trusts the columns only when they are complete (no NULLs).
+ * A row whose columns disagree with its record_json without being NULL would
+ * be missed here; the v2 session-storage writers update columns and record
+ * together, and the NULL guard covers the backfill window, so the accepted
+ * residual risk is a writer bug outside the dedup step's own reach.
+ */
+function selectRootCandidateRows(db: DatabaseLike): {
+  rows: Array<{ sessionId: string; recordJson: string }>;
+  scan: RootCandidateScan;
+} {
+  if (hasSessionStorageColumns(db)) {
+    try {
+      const rows = db
+        .prepare(
+          `SELECT session_id AS sessionId, record_json AS recordJson,
+                  runtime AS runtimeColumn
+             FROM local_runtime_sessions
+            WHERE runtime IS NULL
+               OR session_type IS NULL
+               OR (runtime = 'pi-agent' AND session_type = 'root')`,
+        )
+        .all() as SessionRow[];
+      // Any NULL-column row means the column set cannot be trusted yet; fall
+      // back to the full scan that classifies every record_json.
+      if (!rows.some((row) => row.runtimeColumn === null)) {
+        return {
+          rows: rows.map(({ sessionId, recordJson }) => ({ sessionId, recordJson })),
+          scan: 'column-filtered',
+        };
+      }
+    } catch {
+      // Fall through to the full scan.
+    }
+  }
+  return {
+    rows: db
+      .prepare(
+        'SELECT session_id AS sessionId, record_json AS recordJson FROM local_runtime_sessions',
+      )
+      .all() as Array<{ sessionId: string; recordJson: string }>,
+    scan: 'full',
+  };
+}
+
+function hasSessionStorageColumns(db: DatabaseLike): boolean {
+  try {
+    const columns = db
+      .prepare('PRAGMA table_info(local_runtime_sessions)')
+      .all()
+      .flatMap((row) => {
+        if (typeof row !== 'object' || row === null || !('name' in row)) return [];
+        return typeof row.name === 'string' ? [row.name] : [];
+      });
+    return columns.includes('runtime') && columns.includes('session_type');
+  } catch {
+    return false;
+  }
 }
 
 function pickKeeper(

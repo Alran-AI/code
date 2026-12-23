@@ -263,6 +263,8 @@
       "packages/local-runtime/test/unit/turn-file-changes-symlink.test.ts",
       "packages/local-runtime/test/unit/turn-reminder-context.test.ts",
       "packages/local-runtime/test/unit/v2-migration-corrupt-database.test.ts",
+      "packages/local-runtime/test/unit/v2-manifest-latest-lookup.test.ts",
+      "packages/local-runtime/test/unit/v2-root-session-dedup.test.ts",
       "packages/local-runtime/test/web-fetch-redirects.test.ts",
       "packages/oauth-core/test/authorization-code-client.test.ts",
       "packages/oauth-core/test/callback-server.test.ts",
