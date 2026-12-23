@@ -86,6 +86,18 @@ export interface Workspace {
   readonly dir: string;
   /** The commit it was created from. */
   readonly base: string;
+  /** Places outside of `dir` that its tools need to read, such as its history. */
+  readonly needs?: readonly string[];
+  /** Files among or near them that nobody working here may read. */
+  readonly secrets?: readonly string[];
+  /** Installed dependencies of the project. They can be used and even written, but no change lasts. */
+  readonly lent?: readonly Loan[];
+}
+
+export interface Loan {
+  readonly from: string;
+  /** Where it appears inside of the workspace. */
+  readonly to: string;
 }
 
 export interface CommandSpec {

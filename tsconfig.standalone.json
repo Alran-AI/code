@@ -334,6 +334,9 @@
       "@alran/ultra/node": [
         "./packages/ultra/src/node/index.ts"
       ],
+      "@alran/ultra/policy": [
+        "./packages/ultra/src/policy/index.ts"
+      ],
       "@earendil-works/pi-agent-core": [
         "./third_party/pi-mono/packages/agent/src/index.ts"
       ],

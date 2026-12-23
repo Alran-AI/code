@@ -49,6 +49,7 @@ export { parseGitHubRemote, sameGitHubRepo, type GitHubRepoRef } from './detect-
 
 export {
   guardFixDiff,
+  isTestPath,
   parseUnifiedDiff,
   type DiffGuardInput,
   type DiffGuardResult,

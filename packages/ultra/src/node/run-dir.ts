@@ -11,7 +11,7 @@ export interface RunDir {
   readonly lease: string;
   readonly inbox: string;
   readonly effects: string;
-  readonly contract: string;
+  readonly report: string;
   readonly supervisorLog: string;
 }
 
@@ -24,7 +24,7 @@ export function runDir(project: string, runId: string): RunDir {
     lease: path.join(root, 'lease.json'),
     inbox: path.join(root, 'inbox'),
     effects: path.join(root, 'effects'),
-    contract: path.join(root, 'contract.md'),
+    report: path.join(root, 'report.md'),
     supervisorLog: path.join(root, 'supervisor.log'),
   };
 }
