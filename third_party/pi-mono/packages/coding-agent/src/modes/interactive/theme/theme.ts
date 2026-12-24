@@ -13,7 +13,12 @@ import { Compile } from 'typebox/compile';
 import { getCustomThemesDir, getThemesDir } from '../../../config.ts';
 import type { SourceInfo } from '../../../core/source-info.ts';
 import { closeWatcher, watchWithErrorHandler } from '../../../utils/fs-watch.ts';
-import { highlight, supportsLanguage } from '../../../utils/syntax-highlight.ts';
+import {
+  ensureHighlightLibraryLoaded,
+  highlight,
+  isHighlightLibraryLoaded,
+  supportsLanguage,
+} from '../../../utils/syntax-highlight.ts';
 
 // ============================================================================
 // Types & Schema
@@ -1093,6 +1098,11 @@ function getCliHighlightTheme(t: Theme): CliHighlightTheme {
  * Returns array of highlighted lines.
  */
 export function highlightCode(code: string, lang?: string): string[] {
+  // The grammar bundle loads lazily so headless runs never pay for it. While
+  // it loads, supportsLanguage reports false and the first render stays plain.
+  if (lang && !isHighlightLibraryLoaded()) {
+    void ensureHighlightLibraryLoaded().catch(() => undefined);
+  }
   // Validate language before highlighting to avoid stderr spam from cli-highlight
   const validLang = lang && supportsLanguage(lang) ? lang : undefined;
   // Skip highlighting when no valid language is specified. cli-highlight's
@@ -1201,6 +1211,11 @@ export function getMarkdownTheme(): MarkdownTheme {
     underline: (text: string) => theme.underline(text),
     strikethrough: (text: string) => chalk.strikethrough(text),
     highlightCode: (code: string, lang?: string): string[] => {
+      // The grammar bundle loads lazily so headless runs never pay for it.
+      // While it loads, supportsLanguage reports false and this render stays plain.
+      if (lang && !isHighlightLibraryLoaded()) {
+        void ensureHighlightLibraryLoaded().catch(() => undefined);
+      }
       // Validate language before highlighting to avoid stderr spam from cli-highlight
       const validLang = lang && supportsLanguage(lang) ? lang : undefined;
       // Skip highlighting when no valid language is specified. cli-highlight's

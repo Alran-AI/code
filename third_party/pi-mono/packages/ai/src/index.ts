@@ -12,7 +12,7 @@ export type { AnthropicEffort, AnthropicOptions, AnthropicThinkingDisplay } from
 export {
 	DEFAULT_THINKING_MODEL_IDS,
 	isDefaultThinkingModelId,
-} from "./providers/anthropic.ts";
+} from "./providers/anthropic-thinking-models.ts";
 export type { AzureOpenAIResponsesOptions } from "./providers/azure-openai-responses.ts";
 export * from "./providers/faux.ts";
 export type { GoogleOptions } from "./providers/google.ts";

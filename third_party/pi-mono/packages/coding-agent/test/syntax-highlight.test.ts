@@ -1,7 +1,13 @@
 import { resetCapabilitiesCache, setCapabilities } from "@earendil-works/pi-tui";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { highlightCode, initTheme } from "../src/modes/interactive/theme/theme.ts";
-import { highlight, renderHighlightedHtml, supportsLanguage } from "../src/utils/syntax-highlight.ts";
+import {
+	ensureHighlightLibraryLoaded,
+	highlight,
+	isHighlightLibraryLoaded,
+	renderHighlightedHtml,
+	supportsLanguage,
+} from "../src/utils/syntax-highlight.ts";
 
 describe("syntax highlight renderer", () => {
 	it("renders highlighted spans with the provided theme", () => {
@@ -34,7 +40,30 @@ describe("syntax highlight renderer", () => {
 		expect(rendered).toBe("[string:a][string:b][string:c]");
 	});
 
-	it("highlights code through highlight.js", () => {
+	// Must run before any test that loads the grammar bundle: the module keeps
+	// the loaded state for the rest of the file.
+	it("starts unloaded and degrades gracefully until the library loads", async () => {
+		expect(isHighlightLibraryLoaded()).toBe(false);
+		expect(supportsLanguage("typescript")).toBe(false);
+		expect(() =>
+			highlight("const value = 1", { language: "typescript", ignoreIllegals: true }),
+		).toThrow(/ensureHighlightLibraryLoaded/u);
+		// theme.highlightCode must not throw while the bundle is absent; it only
+		// triggers the load and returns theme-colored but unspanned lines.
+		setCapabilities({ images: null, trueColor: true, hyperlinks: false });
+		initTheme("dark");
+		const unloaded = highlightCode("const value = 1", "typescript");
+		expect(unloaded).toHaveLength(1);
+		expect(unloaded[0]).toContain("const value = 1");
+		await ensureHighlightLibraryLoaded();
+		const loaded = highlightCode("const value = 1", "typescript");
+		expect(loaded).not.toEqual(unloaded);
+		resetCapabilitiesCache();
+	});
+
+	it("highlights code through highlight.js once the library is loaded", async () => {
+		await ensureHighlightLibraryLoaded();
+		expect(isHighlightLibraryLoaded()).toBe(true);
 		expect(supportsLanguage("typescript")).toBe(true);
 		const rendered = highlight("const value = 1", {
 			language: "typescript",
@@ -50,9 +79,11 @@ describe("syntax highlight renderer", () => {
 });
 
 describe("theme syntax highlighting", () => {
-	beforeEach(() => {
+	beforeEach(async () => {
 		setCapabilities({ images: null, trueColor: true, hyperlinks: false });
 		initTheme("dark");
+		// The grammar bundle loads lazily; these tests assert highlighted output.
+		await ensureHighlightLibraryLoaded();
 	});
 
 	afterEach(() => {

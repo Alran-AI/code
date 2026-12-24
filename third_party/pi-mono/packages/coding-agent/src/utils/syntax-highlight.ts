@@ -1,5 +1,42 @@
-import hljs from "highlight.js/lib/index.js";
 import { decodeHtmlEntityAt } from "./html.ts";
+
+type HighlightJsModule = typeof import("highlight.js/lib/index.js").default;
+
+let highlightJsModule: HighlightJsModule | undefined;
+let highlightJsLoadPromise: Promise<HighlightJsModule> | undefined;
+
+export function isHighlightLibraryLoaded(): boolean {
+	return highlightJsModule !== undefined;
+}
+
+/**
+ * Loads the highlight.js grammar bundle on demand.
+ *
+ * The bundle carries roughly 1 MB of grammar definitions for every supported
+ * language. Headless runs (exec/acp) never highlight transcript code, so a
+ * static import would make every headless process pay parse time and heap for
+ * grammars that never run. Interactive callers reach the bundle through
+ * theme.highlightCode, which triggers this load; while the bundle is still
+ * parsing, supportsLanguage reports false and code renders plain, then later
+ * renders are highlighted.
+ */
+export function ensureHighlightLibraryLoaded(): Promise<HighlightJsModule> {
+	highlightJsLoadPromise ??= import("highlight.js/lib/index.js").then((module) => {
+		highlightJsModule = (module.default ?? module) as HighlightJsModule;
+		return highlightJsModule;
+	});
+	return highlightJsLoadPromise;
+}
+
+function requireHighlightLibrary(): HighlightJsModule {
+	const module = highlightJsModule;
+	if (!module) {
+		throw new Error(
+			"syntax-highlight: highlight.js is not loaded; call ensureHighlightLibraryLoaded() first",
+		);
+	}
+	return module;
+}
 
 export type HighlightFormatter = (text: string) => string;
 export type HighlightTheme = Partial<Record<string, HighlightFormatter>>;
@@ -132,6 +169,7 @@ export function renderHighlightedHtml(html: string, theme: HighlightTheme = {}):
 }
 
 export function highlight(code: string, options: HighlightOptions = {}): string {
+	const hljs = requireHighlightLibrary();
 	const html = options.language
 		? hljs.highlight(code, {
 				language: options.language,
@@ -142,5 +180,5 @@ export function highlight(code: string, options: HighlightOptions = {}): string 
 }
 
 export function supportsLanguage(name: string): boolean {
-	return hljs.getLanguage(name) !== undefined;
+	return highlightJsModule?.getLanguage(name) !== undefined;
 }
