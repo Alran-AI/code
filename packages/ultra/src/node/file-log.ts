@@ -1,6 +1,6 @@
 /** The event log as a JSONL file. */
 
-import { closeSync, existsSync, fdatasyncSync, ftruncateSync, mkdirSync, openSync, readFileSync, writeSync } from 'node:fs';
+import { closeSync, existsSync, fdatasyncSync, fstatSync, ftruncateSync, mkdirSync, openSync, readFileSync, readSync, writeSync } from 'node:fs';
 import path from 'node:path';
 import { maskSecretAssignments, maskTokenPatterns } from '@alran/ci-fix';
 import type { EngineEvent, EngineEventBody, LogStore } from '../engine/index.js';
@@ -26,7 +26,7 @@ export function maskSecrets<T>(value: T): T {
  * counted; anything else that does not parse means the truth is damaged, and
  * guessing would be worse than stopping.
  */
-export function parseLog(text: string, name = 'event log'): { events: EngineEvent[]; bytes: number } {
+export function parseLog(text: string, name = 'event log', known = 0): { events: EngineEvent[]; bytes: number } {
   const end = text.lastIndexOf('\n') + 1;
   const events: EngineEvent[] = [];
   for (const line of text.slice(0, end).split('\n')) {
@@ -35,10 +35,10 @@ export function parseLog(text: string, name = 'event log'): { events: EngineEven
     try {
       event = JSON.parse(line) as EngineEvent;
     } catch {
-      throw new Error(`${name} is damaged at line ${String(events.length + 1)}`);
+      throw new Error(`${name} is damaged at line ${String(known + events.length + 1)}`);
     }
-    if (event.seq !== events.length + 1) {
-      throw new Error(`${name} has a gap: expected event ${String(events.length + 1)}, found ${String(event.seq)}`);
+    if (event.seq !== known + events.length + 1) {
+      throw new Error(`${name} has a gap: expected event ${String(known + events.length + 1)}, found ${String(event.seq)}`);
     }
     events.push(event);
   }
@@ -47,6 +47,32 @@ export function parseLog(text: string, name = 'event log'): { events: EngineEven
 
 export function readLog(file: string): readonly EngineEvent[] {
   return existsSync(file) ? parseLog(readFileSync(file, 'utf8'), file).events : [];
+}
+
+/** Reads a log that somebody else is writing. Each call reads only what is new. */
+export class LogReader {
+  private bytes = 0;
+  private known = 0;
+
+  constructor(private readonly file: string) {}
+
+  news(): readonly EngineEvent[] {
+    if (!existsSync(this.file)) return [];
+    const fd = openSync(this.file, 'r');
+    try {
+      const size = fstatSync(fd).size - this.bytes;
+      if (size <= 0) return [];
+      const buffer = Buffer.alloc(size);
+      const text = buffer.subarray(0, readSync(fd, buffer, 0, size, this.bytes));
+      // Up to the last complete line: the rest may end in the middle of a character.
+      const { events, bytes } = parseLog(text.subarray(0, text.lastIndexOf(10) + 1).toString('utf8'), this.file, this.known);
+      this.bytes += bytes;
+      this.known += events.length;
+      return events;
+    } finally {
+      closeSync(fd);
+    }
+  }
 }
 
 /** Only the process that holds the run's lease may open the log for writing. */

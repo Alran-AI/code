@@ -218,7 +218,7 @@ export async function runTuiCli(dependencies: RunTuiCliDependencies = {}): Promi
         completedCommandExitMode = 'natural';
       },
       })
-      // `alran ultra "<task>"` is spec 2's primary form. Commander cannot give a
+      // `alran ultra "<task>"` is the primary form. Commander cannot give a
       // subcommand the flags of the command above it without the parent's option
       // defaults leaking into every child, so the bare form is normalised here,
       // before parsing, and then runs through the single `run` path.

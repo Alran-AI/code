@@ -143,7 +143,7 @@ export function admit(
     const block = (reason: BlockReason, detail: string, wake?: Wake): void => {
       blocked.push({ key: action.key, reason, detail, ...(wake ? { wake } : {}) });
     };
-    if (state.control !== 'running') {
+    if (state.control !== 'running' && !(action.urgent && state.control === 'paused')) {
       block('paused', `the run is ${state.control}`);
       continue;
     }

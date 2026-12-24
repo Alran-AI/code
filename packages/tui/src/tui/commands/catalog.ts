@@ -154,9 +154,9 @@ const COMMAND_SOURCES: readonly TuiCommandSource[] = [
   },
   {
     name: 'ultra',
-    description: 'Watch and control an Ultra run',
+    description: 'Give work that is too big for one agent to Ultra, and see where it stands',
     category: 'Application',
-    argumentHint: '[board | status | report | runs | pause | kill | resume] [run-id]',
+    argumentHint: '[<goal> | plan | ask | steer | pause | resume | stop | report | help]',
   },
   {
     name: 'update',

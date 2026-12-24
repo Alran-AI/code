@@ -15,6 +15,11 @@
       "import": "./dist/engine/index.js",
       "default": "./dist/engine/index.js"
     },
+    "./policy": {
+      "types": "./src/policy/index.ts",
+      "import": "./dist/policy/index.js",
+      "default": "./dist/policy/index.js"
+    },
     "./node": {
       "types": "./src/node/index.ts",
       "import": "./dist/node/index.js",

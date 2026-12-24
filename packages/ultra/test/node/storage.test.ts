@@ -8,6 +8,7 @@ import {
   FileLog,
   fileNameFor,
   holderOf,
+  LogReader,
   readLog,
   RunIndex,
   runDir,
@@ -28,6 +29,24 @@ describe('the log file', () => {
     expect(again.read()).toHaveLength(2);
     expect(again.append({ type: 'supervisor.started', pid: 3 }, 40).seq).toBe(3);
     expect(readLog(file).map((event) => event.seq)).toEqual([1, 2, 3]);
+  });
+
+  it('gives a reader only what is new, and never half a line', () => {
+    const file = path.join(tempDir(), 'events.jsonl');
+    const reader = new LogReader(file);
+    expect(reader.news()).toEqual([]);
+    const log = new FileLog(file);
+    log.append({ type: 'supervisor.started', pid: 1 }, 10);
+    expect(reader.news().map(({ seq }) => seq)).toEqual([1]);
+    expect(reader.news()).toEqual([]);
+    log.close();
+    const line = Buffer.from('{"seq":2,"at":20,"type":"inbox.received","message":{"id":"1","kind":"steer","body":"größer"}}\n');
+    // In the middle of the two bytes of one character.
+    const middle = line.indexOf(0xC3) + 1;
+    appendFileSync(file, line.subarray(0, middle));
+    expect(reader.news()).toEqual([]);
+    appendFileSync(file, line.subarray(middle));
+    expect(reader.news()).toMatchObject([{ seq: 2, message: { body: 'größer' } }]);
   });
 
   it('refuses a log that is damaged in the middle', () => {

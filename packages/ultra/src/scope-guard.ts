@@ -1,5 +1,5 @@
 /**
- * Scope enforcement (build step 4, decision layer).
+ * Scope enforcement.
  *
  * The harness — not the worker — decides whether a packet stayed inside its
  * patch. After the worker stops, the scheduler diffs the worktree and hands the
@@ -36,7 +36,7 @@ function expandZeroDepthGlobs(patterns: readonly string[]): readonly string[] {
 export type ScopeViolationReason = 'outside-scope' | 'readonly';
 
 /**
- * Paths no worker may change, whatever its packet scope says (spec 6, "Secrets").
+ * Paths no worker may change, whatever its scope says.
  * A planner can write a broad scope like `src/**`; without a floor, a worker
  * could commit `.env` or a private key and the packet would still pass. These
  * are merged into every packet's readonly set by the scheduler.
@@ -99,15 +99,4 @@ export function checkScope(input: CheckScopeInput): ScopeDecision {
   }
 
   return { ok: violations.length === 0, violations };
-}
-
-/** Renders a violation list as the note a repair attempt starts from. */
-export function describeScopeViolations(violations: readonly ScopeViolation[]): string {
-  return violations
-    .map((violation) =>
-      violation.reason === 'readonly'
-        ? `${violation.file} is read-only and must not be changed`
-        : `${violation.file} is outside the packet scope`,
-    )
-    .join('\n');
 }

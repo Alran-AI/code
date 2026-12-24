@@ -15,8 +15,7 @@ Date: 2026-12-05
   --link-name <name>` (headless), `link.name` in config.yaml, or the session
   title. Explicit `--link-name` / `/link name` wins over config.
 - **Opt-out:** `ALRAN_LINK_OFF=1` disables registration, sending and
-  receiving for a process (used by delegated worker processes, e.g. Ultra
-  workers once that feature merges).
+  receiving for a process (used for the agents of Ultra).
 - **Inbound UX:** a delivered message appears as a one-line local preview
   (`[Link] message from <name>: …`) in the transcript and reaches the model
   via the steering chain; held messages show in `/link held` until the user
@@ -225,15 +224,11 @@ transport limits (16 KB message, 10 msg/min, 60 s repeat window, 50 queue,
   extension (a remote session can be "another user's machine"). Not built.
 - **Windows:** transport interface is ready; no Win32 named-pipe
   implementation in this task.
-- **Ultra:** `packages/ultra` (`@alran/ultra`) is not on `main` yet (branch
-  `feat/ultra-mode`); this branch follows the repository policy and is based
-  on `main`. Link follows the same package shape as Ultra (pure core in
-  `packages/link`, runtime adapters in the CLI). Canonical subagents
-  (`explore`/`worker`/`verifier`) get no Link tools via the canonical tool
-  ceiling. Ultra workers are separate headless child processes started by
-  the Ultra CLI adapter; when both features merge, that adapter must start
-  its workers with `ALRAN_LINK_OFF=1` (provided by Link's config layer),
-  which disables registration, sending and receiving for the process.
+- **Ultra:** the agents of a run have no Link. Their host
+  (`packages/ultra/src/node/agent-host.ts`) starts them with
+  `ALRAN_LINK_OFF=1`, which disables registration, sending and receiving for
+  the process. Canonical subagents (`explore`/`worker`/`verifier`) get no
+  Link tools via the canonical tool ceiling.
 
 ## Verification plan
 
