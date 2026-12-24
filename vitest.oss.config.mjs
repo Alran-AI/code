@@ -39,6 +39,9 @@ export default defineConfig({
   resolve: { alias },
   test: {
     environment: "node",
+    // The macOS runner is loaded by parallel jobs; 5 s timeouts failed on unrelated
+    // tests in CI. Real hangs still fail, just later.
+    testTimeout: 15000,
     include: allSuiteFiles(root),
   },
 });
