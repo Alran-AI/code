@@ -1,0 +1,477 @@
+name: alran-agent-swarm
+# alran-agent-swarm: up to 11 standalone jobs (3 product, 2 bugfix, 2 ux,
+# 1 pull-request maintenance, 1 test/break-agent, 1 issue-agent, 1 repo-specific).
+# Each job is fully standalone (own steps, no needs/dependsOn, no shared composite).
+# Steps per job: checkout -> npm install -g alran (latest) -> fetch a task prompt
+# from https://ai-gateway.kilo.ai/api/v1 (model per Alran Code config: kilo-auto/free)
+# -> run the prompt via `alran exec`.
+# Repo-specific job: code = upstream MiniMax-AI/minimax-code port (file by file);
+# vscode = Alran Code CLI features ported into the extension.
+# Secrets: ALRAN_GATEWAY_TOKEN_1..4 (only _1 is valid).
+
+on:
+  workflow_dispatch:
+  schedule:
+    - cron: "0 4 * * 1"
+
+permissions:
+  contents: write
+  pull-requests: write
+  issues: write
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  product-1:
+    name: "product-1 (Product improvement)"
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    env:
+      GATEWAY_URL: https://ai-gateway.kilo.ai/api/v1
+      GATEWAY_MODEL: kilo-auto/free
+      REPO_NAME: code
+      PROMPT_MANDATE: "Identify one product-level improvement: a missing capability, a behavior that contradicts the documentation, or a performance/consistency problem in the product code. Prepare a task prompt for an autonomous coding agent to implement it."
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: "24"
+      - name: install alran (latest)
+        run: npm install -g alran
+      - name: add npm global bin directory to PATH
+        run: echo "$(npm prefix -g)/bin" >> "$GITHUB_PATH"
+      - name: fetch prompt from gateway
+        env:
+          ALRAN_GATEWAY_TOKEN_1: ${{ secrets.ALRAN_GATEWAY_TOKEN_1 }}
+        run: |
+          set -euo pipefail
+          SYS="You are an autonomous coding agent for the GitHub repository Alran-AI/code. The task prompt will be executed in the workspace ${GITHUB_WORKSPACE}.
+          The task to perform is described below.
+
+          Identify one product-level improvement: a missing capability, a behavior that contradicts the documentation, or a performance/consistency problem in the product code. Prepare a task prompt for an autonomous coding agent to implement it.
+
+          Hard rules for every task:
+          - Work only inside the workspace directory.
+          - For code changes: create a feature branch (feat/... or fix/... naming) and open a pull request; never push directly to main.
+          - PR-Agent rule: merge pull requests only if the PR head branch belongs to this repository (no fork PRs).
+          - Issue-Agent rule: only work on issues whose author is ottilibot/ottilibot_bot, @williott8411, or @ottilione (verify via the GitHub API).
+          "
+          jq -n --arg model "kilo-auto/free" --arg sys "${SYS}" '{model:$model, messages:[{role:"system",content:$sys},{role:"user",content:"Generate a task prompt (plain text) for the autonomous coding agent described above. The prompt will be executed via alran exec --cwd <workspace>. Output only the task prompt."}]}' > "$RUNNER_TEMP/prompt-request.json"
+          curl -sS -X POST "https://ai-gateway.kilo.ai/api/v1/chat/completions" -H "Content-Type: application/json" -H "Authorization: Bearer ${ALRAN_GATEWAY_TOKEN_1}" -d @"$RUNNER_TEMP/prompt-request.json" > "$RUNNER_TEMP/prompt-response.json"
+          jq -r '.choices[0].message.content' "$RUNNER_TEMP/prompt-response.json" > "$RUNNER_TEMP/alran-prompt.txt"
+          test -s "$RUNNER_TEMP/alran-prompt.txt"
+      - name: run agent (alran exec)
+        run: alran exec --cwd "$GITHUB_WORKSPACE" "$(cat "$RUNNER_TEMP/alran-prompt.txt")"
+
+  product-2:
+    name: "product-2 (Product improvement)"
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    env:
+      GATEWAY_URL: https://ai-gateway.kilo.ai/api/v1
+      GATEWAY_MODEL: kilo-auto/free
+      REPO_NAME: code
+      PROMPT_MANDATE: "Identify one product-level improvement: a missing capability, a behavior that contradicts the documentation, or a performance/consistency problem in the product code. Prepare a task prompt for an autonomous coding agent to implement it."
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: "24"
+      - name: install alran (latest)
+        run: npm install -g alran
+      - name: add npm global bin directory to PATH
+        run: echo "$(npm prefix -g)/bin" >> "$GITHUB_PATH"
+      - name: fetch prompt from gateway
+        env:
+          ALRAN_GATEWAY_TOKEN_1: ${{ secrets.ALRAN_GATEWAY_TOKEN_1 }}
+        run: |
+          set -euo pipefail
+          SYS="You are an autonomous coding agent for the GitHub repository Alran-AI/code. The task prompt will be executed in the workspace ${GITHUB_WORKSPACE}.
+          The task to perform is described below.
+
+          Identify one product-level improvement: a missing capability, a behavior that contradicts the documentation, or a performance/consistency problem in the product code. Prepare a task prompt for an autonomous coding agent to implement it.
+
+          Hard rules for every task:
+          - Work only inside the workspace directory.
+          - For code changes: create a feature branch (feat/... or fix/... naming) and open a pull request; never push directly to main.
+          - PR-Agent rule: merge pull requests only if the PR head branch belongs to this repository (no fork PRs).
+          - Issue-Agent rule: only work on issues whose author is ottilibot/ottilibot_bot, @williott8411, or @ottilione (verify via the GitHub API).
+          "
+          jq -n --arg model "kilo-auto/free" --arg sys "${SYS}" '{model:$model, messages:[{role:"system",content:$sys},{role:"user",content:"Generate a task prompt (plain text) for the autonomous coding agent described above. The prompt will be executed via alran exec --cwd <workspace>. Output only the task prompt."}]}' > "$RUNNER_TEMP/prompt-request.json"
+          curl -sS -X POST "https://ai-gateway.kilo.ai/api/v1/chat/completions" -H "Content-Type: application/json" -H "Authorization: Bearer ${ALRAN_GATEWAY_TOKEN_1}" -d @"$RUNNER_TEMP/prompt-request.json" > "$RUNNER_TEMP/prompt-response.json"
+          jq -r '.choices[0].message.content' "$RUNNER_TEMP/prompt-response.json" > "$RUNNER_TEMP/alran-prompt.txt"
+          test -s "$RUNNER_TEMP/alran-prompt.txt"
+      - name: run agent (alran exec)
+        run: alran exec --cwd "$GITHUB_WORKSPACE" "$(cat "$RUNNER_TEMP/alran-prompt.txt")"
+
+  product-3:
+    name: "product-3 (Product improvement)"
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    env:
+      GATEWAY_URL: https://ai-gateway.kilo.ai/api/v1
+      GATEWAY_MODEL: kilo-auto/free
+      REPO_NAME: code
+      PROMPT_MANDATE: "Identify one product-level improvement: a missing capability, a behavior that contradicts the documentation, or a performance/consistency problem in the product code. Prepare a task prompt for an autonomous coding agent to implement it."
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: "24"
+      - name: install alran (latest)
+        run: npm install -g alran
+      - name: add npm global bin directory to PATH
+        run: echo "$(npm prefix -g)/bin" >> "$GITHUB_PATH"
+      - name: fetch prompt from gateway
+        env:
+          ALRAN_GATEWAY_TOKEN_1: ${{ secrets.ALRAN_GATEWAY_TOKEN_1 }}
+        run: |
+          set -euo pipefail
+          SYS="You are an autonomous coding agent for the GitHub repository Alran-AI/code. The task prompt will be executed in the workspace ${GITHUB_WORKSPACE}.
+          The task to perform is described below.
+
+          Identify one product-level improvement: a missing capability, a behavior that contradicts the documentation, or a performance/consistency problem in the product code. Prepare a task prompt for an autonomous coding agent to implement it.
+
+          Hard rules for every task:
+          - Work only inside the workspace directory.
+          - For code changes: create a feature branch (feat/... or fix/... naming) and open a pull request; never push directly to main.
+          - PR-Agent rule: merge pull requests only if the PR head branch belongs to this repository (no fork PRs).
+          - Issue-Agent rule: only work on issues whose author is ottilibot/ottilibot_bot, @williott8411, or @ottilione (verify via the GitHub API).
+          "
+          jq -n --arg model "kilo-auto/free" --arg sys "${SYS}" '{model:$model, messages:[{role:"system",content:$sys},{role:"user",content:"Generate a task prompt (plain text) for the autonomous coding agent described above. The prompt will be executed via alran exec --cwd <workspace>. Output only the task prompt."}]}' > "$RUNNER_TEMP/prompt-request.json"
+          curl -sS -X POST "https://ai-gateway.kilo.ai/api/v1/chat/completions" -H "Content-Type: application/json" -H "Authorization: Bearer ${ALRAN_GATEWAY_TOKEN_1}" -d @"$RUNNER_TEMP/prompt-request.json" > "$RUNNER_TEMP/prompt-response.json"
+          jq -r '.choices[0].message.content' "$RUNNER_TEMP/prompt-response.json" > "$RUNNER_TEMP/alran-prompt.txt"
+          test -s "$RUNNER_TEMP/alran-prompt.txt"
+      - name: run agent (alran exec)
+        run: alran exec --cwd "$GITHUB_WORKSPACE" "$(cat "$RUNNER_TEMP/alran-prompt.txt")"
+
+  bugfix-1:
+    name: "bugfix-1 (Bugfix)"
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    env:
+      GATEWAY_URL: https://ai-gateway.kilo.ai/api/v1
+      GATEWAY_MODEL: kilo-auto/free
+      REPO_NAME: code
+      PROMPT_MANDATE: "Identify one bug: a defect that breaks documented behavior, fails an existing test, or contradicts the documentation. Prepare a task prompt for an autonomous coding agent to fix it."
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: "24"
+      - name: install alran (latest)
+        run: npm install -g alran
+      - name: add npm global bin directory to PATH
+        run: echo "$(npm prefix -g)/bin" >> "$GITHUB_PATH"
+      - name: fetch prompt from gateway
+        env:
+          ALRAN_GATEWAY_TOKEN_1: ${{ secrets.ALRAN_GATEWAY_TOKEN_1 }}
+        run: |
+          set -euo pipefail
+          SYS="You are an autonomous coding agent for the GitHub repository Alran-AI/code. The task prompt will be executed in the workspace ${GITHUB_WORKSPACE}.
+          The task to perform is described below.
+
+          Identify one bug: a defect that breaks documented behavior, fails an existing test, or contradicts the documentation. Prepare a task prompt for an autonomous coding agent to fix it.
+
+          Hard rules for every task:
+          - Work only inside the workspace directory.
+          - For code changes: create a feature branch (feat/... or fix/... naming) and open a pull request; never push directly to main.
+          - PR-Agent rule: merge pull requests only if the PR head branch belongs to this repository (no fork PRs).
+          - Issue-Agent rule: only work on issues whose author is ottilibot/ottilibot_bot, @williott8411, or @ottilione (verify via the GitHub API).
+          "
+          jq -n --arg model "kilo-auto/free" --arg sys "${SYS}" '{model:$model, messages:[{role:"system",content:$sys},{role:"user",content:"Generate a task prompt (plain text) for the autonomous coding agent described above. The prompt will be executed via alran exec --cwd <workspace>. Output only the task prompt."}]}' > "$RUNNER_TEMP/prompt-request.json"
+          curl -sS -X POST "https://ai-gateway.kilo.ai/api/v1/chat/completions" -H "Content-Type: application/json" -H "Authorization: Bearer ${ALRAN_GATEWAY_TOKEN_1}" -d @"$RUNNER_TEMP/prompt-request.json" > "$RUNNER_TEMP/prompt-response.json"
+          jq -r '.choices[0].message.content' "$RUNNER_TEMP/prompt-response.json" > "$RUNNER_TEMP/alran-prompt.txt"
+          test -s "$RUNNER_TEMP/alran-prompt.txt"
+      - name: run agent (alran exec)
+        run: alran exec --cwd "$GITHUB_WORKSPACE" "$(cat "$RUNNER_TEMP/alran-prompt.txt")"
+
+  bugfix-2:
+    name: "bugfix-2 (Bugfix)"
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    env:
+      GATEWAY_URL: https://ai-gateway.kilo.ai/api/v1
+      GATEWAY_MODEL: kilo-auto/free
+      REPO_NAME: code
+      PROMPT_MANDATE: "Identify one bug: a defect that breaks documented behavior, fails an existing test, or contradicts the documentation. Prepare a task prompt for an autonomous coding agent to fix it."
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: "24"
+      - name: install alran (latest)
+        run: npm install -g alran
+      - name: add npm global bin directory to PATH
+        run: echo "$(npm prefix -g)/bin" >> "$GITHUB_PATH"
+      - name: fetch prompt from gateway
+        env:
+          ALRAN_GATEWAY_TOKEN_1: ${{ secrets.ALRAN_GATEWAY_TOKEN_1 }}
+        run: |
+          set -euo pipefail
+          SYS="You are an autonomous coding agent for the GitHub repository Alran-AI/code. The task prompt will be executed in the workspace ${GITHUB_WORKSPACE}.
+          The task to perform is described below.
+
+          Identify one bug: a defect that breaks documented behavior, fails an existing test, or contradicts the documentation. Prepare a task prompt for an autonomous coding agent to fix it.
+
+          Hard rules for every task:
+          - Work only inside the workspace directory.
+          - For code changes: create a feature branch (feat/... or fix/... naming) and open a pull request; never push directly to main.
+          - PR-Agent rule: merge pull requests only if the PR head branch belongs to this repository (no fork PRs).
+          - Issue-Agent rule: only work on issues whose author is ottilibot/ottilibot_bot, @williott8411, or @ottilione (verify via the GitHub API).
+          "
+          jq -n --arg model "kilo-auto/free" --arg sys "${SYS}" '{model:$model, messages:[{role:"system",content:$sys},{role:"user",content:"Generate a task prompt (plain text) for the autonomous coding agent described above. The prompt will be executed via alran exec --cwd <workspace>. Output only the task prompt."}]}' > "$RUNNER_TEMP/prompt-request.json"
+          curl -sS -X POST "https://ai-gateway.kilo.ai/api/v1/chat/completions" -H "Content-Type: application/json" -H "Authorization: Bearer ${ALRAN_GATEWAY_TOKEN_1}" -d @"$RUNNER_TEMP/prompt-request.json" > "$RUNNER_TEMP/prompt-response.json"
+          jq -r '.choices[0].message.content' "$RUNNER_TEMP/prompt-response.json" > "$RUNNER_TEMP/alran-prompt.txt"
+          test -s "$RUNNER_TEMP/alran-prompt.txt"
+      - name: run agent (alran exec)
+        run: alran exec --cwd "$GITHUB_WORKSPACE" "$(cat "$RUNNER_TEMP/alran-prompt.txt")"
+
+  ux-1:
+    name: "ux-1 (UX improvement)"
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    env:
+      GATEWAY_URL: https://ai-gateway.kilo.ai/api/v1
+      GATEWAY_MODEL: kilo-auto/free
+      REPO_NAME: code
+      PROMPT_MANDATE: "Identify one small UX improvement: a rough edge in a command flow, error message, help text, or run cleanliness. Prepare a task prompt for an autonomous coding agent to implement it."
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: "24"
+      - name: install alran (latest)
+        run: npm install -g alran
+      - name: add npm global bin directory to PATH
+        run: echo "$(npm prefix -g)/bin" >> "$GITHUB_PATH"
+      - name: fetch prompt from gateway
+        env:
+          ALRAN_GATEWAY_TOKEN_1: ${{ secrets.ALRAN_GATEWAY_TOKEN_1 }}
+        run: |
+          set -euo pipefail
+          SYS="You are an autonomous coding agent for the GitHub repository Alran-AI/code. The task prompt will be executed in the workspace ${GITHUB_WORKSPACE}.
+          The task to perform is described below.
+
+          Identify one small UX improvement: a rough edge in a command flow, error message, help text, or run cleanliness. Prepare a task prompt for an autonomous coding agent to implement it.
+
+          Hard rules for every task:
+          - Work only inside the workspace directory.
+          - For code changes: create a feature branch (feat/... or fix/... naming) and open a pull request; never push directly to main.
+          - PR-Agent rule: merge pull requests only if the PR head branch belongs to this repository (no fork PRs).
+          - Issue-Agent rule: only work on issues whose author is ottilibot/ottilibot_bot, @williott8411, or @ottilione (verify via the GitHub API).
+          "
+          jq -n --arg model "kilo-auto/free" --arg sys "${SYS}" '{model:$model, messages:[{role:"system",content:$sys},{role:"user",content:"Generate a task prompt (plain text) for the autonomous coding agent described above. The prompt will be executed via alran exec --cwd <workspace>. Output only the task prompt."}]}' > "$RUNNER_TEMP/prompt-request.json"
+          curl -sS -X POST "https://ai-gateway.kilo.ai/api/v1/chat/completions" -H "Content-Type: application/json" -H "Authorization: Bearer ${ALRAN_GATEWAY_TOKEN_1}" -d @"$RUNNER_TEMP/prompt-request.json" > "$RUNNER_TEMP/prompt-response.json"
+          jq -r '.choices[0].message.content' "$RUNNER_TEMP/prompt-response.json" > "$RUNNER_TEMP/alran-prompt.txt"
+          test -s "$RUNNER_TEMP/alran-prompt.txt"
+      - name: run agent (alran exec)
+        run: alran exec --cwd "$GITHUB_WORKSPACE" "$(cat "$RUNNER_TEMP/alran-prompt.txt")"
+
+  ux-2:
+    name: "ux-2 (UX improvement)"
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    env:
+      GATEWAY_URL: https://ai-gateway.kilo.ai/api/v1
+      GATEWAY_MODEL: kilo-auto/free
+      REPO_NAME: code
+      PROMPT_MANDATE: "Identify one small UX improvement: a rough edge in a command flow, error message, help text, or run cleanliness. Prepare a task prompt for an autonomous coding agent to implement it."
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: "24"
+      - name: install alran (latest)
+        run: npm install -g alran
+      - name: add npm global bin directory to PATH
+        run: echo "$(npm prefix -g)/bin" >> "$GITHUB_PATH"
+      - name: fetch prompt from gateway
+        env:
+          ALRAN_GATEWAY_TOKEN_1: ${{ secrets.ALRAN_GATEWAY_TOKEN_1 }}
+        run: |
+          set -euo pipefail
+          SYS="You are an autonomous coding agent for the GitHub repository Alran-AI/code. The task prompt will be executed in the workspace ${GITHUB_WORKSPACE}.
+          The task to perform is described below.
+
+          Identify one small UX improvement: a rough edge in a command flow, error message, help text, or run cleanliness. Prepare a task prompt for an autonomous coding agent to implement it.
+
+          Hard rules for every task:
+          - Work only inside the workspace directory.
+          - For code changes: create a feature branch (feat/... or fix/... naming) and open a pull request; never push directly to main.
+          - PR-Agent rule: merge pull requests only if the PR head branch belongs to this repository (no fork PRs).
+          - Issue-Agent rule: only work on issues whose author is ottilibot/ottilibot_bot, @williott8411, or @ottilione (verify via the GitHub API).
+          "
+          jq -n --arg model "kilo-auto/free" --arg sys "${SYS}" '{model:$model, messages:[{role:"system",content:$sys},{role:"user",content:"Generate a task prompt (plain text) for the autonomous coding agent described above. The prompt will be executed via alran exec --cwd <workspace>. Output only the task prompt."}]}' > "$RUNNER_TEMP/prompt-request.json"
+          curl -sS -X POST "https://ai-gateway.kilo.ai/api/v1/chat/completions" -H "Content-Type: application/json" -H "Authorization: Bearer ${ALRAN_GATEWAY_TOKEN_1}" -d @"$RUNNER_TEMP/prompt-request.json" > "$RUNNER_TEMP/prompt-response.json"
+          jq -r '.choices[0].message.content' "$RUNNER_TEMP/prompt-response.json" > "$RUNNER_TEMP/alran-prompt.txt"
+          test -s "$RUNNER_TEMP/alran-prompt.txt"
+      - name: run agent (alran exec)
+        run: alran exec --cwd "$GITHUB_WORKSPACE" "$(cat "$RUNNER_TEMP/alran-prompt.txt")"
+
+  pr:
+    name: "pr (Pull request maintenance)"
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    env:
+      GATEWAY_URL: https://ai-gateway.kilo.ai/api/v1
+      GATEWAY_MODEL: kilo-auto/free
+      REPO_NAME: code
+      PROMPT_MANDATE: "Inspect the open pull requests of the repository. Merge pull requests that are ready and whose head branch belongs to this repository (never fork PRs). Fix pull requests that are broken (red checks, conflicts). Close stale or invalid pull requests. Prepare a task prompt describing the GitHub operations to perform."
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: "24"
+      - name: install alran (latest)
+        run: npm install -g alran
+      - name: add npm global bin directory to PATH
+        run: echo "$(npm prefix -g)/bin" >> "$GITHUB_PATH"
+      - name: fetch prompt from gateway
+        env:
+          ALRAN_GATEWAY_TOKEN_1: ${{ secrets.ALRAN_GATEWAY_TOKEN_1 }}
+        run: |
+          set -euo pipefail
+          SYS="You are an autonomous coding agent for the GitHub repository Alran-AI/code. The task prompt will be executed in the workspace ${GITHUB_WORKSPACE}.
+          The task to perform is described below.
+
+          Inspect the open pull requests of the repository. Merge pull requests that are ready and whose head branch belongs to this repository (never fork PRs). Fix pull requests that are broken (red checks, conflicts). Close stale or invalid pull requests. Prepare a task prompt describing the GitHub operations to perform.
+
+          Hard rules for every task:
+          - Work only inside the workspace directory.
+          - For code changes: create a feature branch (feat/... or fix/... naming) and open a pull request; never push directly to main.
+          - PR-Agent rule: merge pull requests only if the PR head branch belongs to this repository (no fork PRs).
+          - Issue-Agent rule: only work on issues whose author is ottilibot/ottilibot_bot, @williott8411, or @ottilione (verify via the GitHub API).
+          "
+          jq -n --arg model "kilo-auto/free" --arg sys "${SYS}" '{model:$model, messages:[{role:"system",content:$sys},{role:"user",content:"Generate a task prompt (plain text) for the autonomous coding agent described above. The prompt will be executed via alran exec --cwd <workspace>. Output only the task prompt."}]}' > "$RUNNER_TEMP/prompt-request.json"
+          curl -sS -X POST "https://ai-gateway.kilo.ai/api/v1/chat/completions" -H "Content-Type: application/json" -H "Authorization: Bearer ${ALRAN_GATEWAY_TOKEN_1}" -d @"$RUNNER_TEMP/prompt-request.json" > "$RUNNER_TEMP/prompt-response.json"
+          jq -r '.choices[0].message.content' "$RUNNER_TEMP/prompt-response.json" > "$RUNNER_TEMP/alran-prompt.txt"
+          test -s "$RUNNER_TEMP/alran-prompt.txt"
+      - name: run agent (alran exec)
+        run: alran exec --cwd "$GITHUB_WORKSPACE" "$(cat "$RUNNER_TEMP/alran-prompt.txt")"
+
+  test:
+    name: "test (Test and break attempts)"
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    env:
+      GATEWAY_URL: https://ai-gateway.kilo.ai/api/v1
+      GATEWAY_MODEL: kilo-auto/free
+      REPO_NAME: code
+      PROMPT_MANDATE: "Inspect the test suite. Attempt to break things: verify that key documented behaviors are covered, try small mutations that should make tests fail (without merging them), and create GitHub issues for problems found. Prepare a task prompt describing the checks and issues to create."
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: "24"
+      - name: install alran (latest)
+        run: npm install -g alran
+      - name: add npm global bin directory to PATH
+        run: echo "$(npm prefix -g)/bin" >> "$GITHUB_PATH"
+      - name: fetch prompt from gateway
+        env:
+          ALRAN_GATEWAY_TOKEN_1: ${{ secrets.ALRAN_GATEWAY_TOKEN_1 }}
+        run: |
+          set -euo pipefail
+          SYS="You are an autonomous coding agent for the GitHub repository Alran-AI/code. The task prompt will be executed in the workspace ${GITHUB_WORKSPACE}.
+          The task to perform is described below.
+
+          Inspect the test suite. Attempt to break things: verify that key documented behaviors are covered, try small mutations that should make tests fail (without merging them), and create GitHub issues for problems found. Prepare a task prompt describing the checks and issues to create.
+
+          Hard rules for every task:
+          - Work only inside the workspace directory.
+          - For code changes: create a feature branch (feat/... or fix/... naming) and open a pull request; never push directly to main.
+          - PR-Agent rule: merge pull requests only if the PR head branch belongs to this repository (no fork PRs).
+          - Issue-Agent rule: only work on issues whose author is ottilibot/ottilibot_bot, @williott8411, or @ottilione (verify via the GitHub API).
+          "
+          jq -n --arg model "kilo-auto/free" --arg sys "${SYS}" '{model:$model, messages:[{role:"system",content:$sys},{role:"user",content:"Generate a task prompt (plain text) for the autonomous coding agent described above. The prompt will be executed via alran exec --cwd <workspace>. Output only the task prompt."}]}' > "$RUNNER_TEMP/prompt-request.json"
+          curl -sS -X POST "https://ai-gateway.kilo.ai/api/v1/chat/completions" -H "Content-Type: application/json" -H "Authorization: Bearer ${ALRAN_GATEWAY_TOKEN_1}" -d @"$RUNNER_TEMP/prompt-request.json" > "$RUNNER_TEMP/prompt-response.json"
+          jq -r '.choices[0].message.content' "$RUNNER_TEMP/prompt-response.json" > "$RUNNER_TEMP/alran-prompt.txt"
+          test -s "$RUNNER_TEMP/alran-prompt.txt"
+      - name: run agent (alran exec)
+        run: alran exec --cwd "$GITHUB_WORKSPACE" "$(cat "$RUNNER_TEMP/alran-prompt.txt")"
+
+  issues:
+    name: "issues (Issue work)"
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    env:
+      GATEWAY_URL: https://ai-gateway.kilo.ai/api/v1
+      GATEWAY_MODEL: kilo-auto/free
+      REPO_NAME: code
+      PROMPT_MANDATE: "List the open issues of the repository. Only consider issues whose author is ottilibot/ottilibot_bot, @williott8411, or @ottilione (verify via the GitHub API). Pick one issue and prepare a task prompt for an autonomous coding agent to work on it."
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: "24"
+      - name: install alran (latest)
+        run: npm install -g alran
+      - name: add npm global bin directory to PATH
+        run: echo "$(npm prefix -g)/bin" >> "$GITHUB_PATH"
+      - name: fetch prompt from gateway
+        env:
+          ALRAN_GATEWAY_TOKEN_1: ${{ secrets.ALRAN_GATEWAY_TOKEN_1 }}
+        run: |
+          set -euo pipefail
+          SYS="You are an autonomous coding agent for the GitHub repository Alran-AI/code. The task prompt will be executed in the workspace ${GITHUB_WORKSPACE}.
+          The task to perform is described below.
+
+          List the open issues of the repository. Only consider issues whose author is ottilibot/ottilibot_bot, @williott8411, or @ottilione (verify via the GitHub API). Pick one issue and prepare a task prompt for an autonomous coding agent to work on it.
+
+          Hard rules for every task:
+          - Work only inside the workspace directory.
+          - For code changes: create a feature branch (feat/... or fix/... naming) and open a pull request; never push directly to main.
+          - PR-Agent rule: merge pull requests only if the PR head branch belongs to this repository (no fork PRs).
+          - Issue-Agent rule: only work on issues whose author is ottilibot/ottilibot_bot, @williott8411, or @ottilione (verify via the GitHub API).
+          "
+          jq -n --arg model "kilo-auto/free" --arg sys "${SYS}" '{model:$model, messages:[{role:"system",content:$sys},{role:"user",content:"Generate a task prompt (plain text) for the autonomous coding agent described above. The prompt will be executed via alran exec --cwd <workspace>. Output only the task prompt."}]}' > "$RUNNER_TEMP/prompt-request.json"
+          curl -sS -X POST "https://ai-gateway.kilo.ai/api/v1/chat/completions" -H "Content-Type: application/json" -H "Authorization: Bearer ${ALRAN_GATEWAY_TOKEN_1}" -d @"$RUNNER_TEMP/prompt-request.json" > "$RUNNER_TEMP/prompt-response.json"
+          jq -r '.choices[0].message.content' "$RUNNER_TEMP/prompt-response.json" > "$RUNNER_TEMP/alran-prompt.txt"
+          test -s "$RUNNER_TEMP/alran-prompt.txt"
+      - name: run agent (alran exec)
+        run: alran exec --cwd "$GITHUB_WORKSPACE" "$(cat "$RUNNER_TEMP/alran-prompt.txt")"
+
+  repo:
+    name: "repo (Repo-specific: upstream)"
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    env:
+      GATEWAY_URL: https://ai-gateway.kilo.ai/api/v1
+      GATEWAY_MODEL: kilo-auto/free
+      REPO_NAME: code
+      PROMPT_MANDATE: "Inspect the upstream repository MiniMax-AI/minimax-code. Port the upstream changes into this repository file by file: apply each changed or new upstream file individually (do not merge the upstream history). Prepare a task prompt describing the ported files to create."
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: "24"
+      - name: install alran (latest)
+        run: npm install -g alran
+      - name: add npm global bin directory to PATH
+        run: echo "$(npm prefix -g)/bin" >> "$GITHUB_PATH"
+      - name: fetch prompt from gateway
+        env:
+          ALRAN_GATEWAY_TOKEN_1: ${{ secrets.ALRAN_GATEWAY_TOKEN_1 }}
+        run: |
+          set -euo pipefail
+          SYS="You are an autonomous coding agent for the GitHub repository Alran-AI/code. The task prompt will be executed in the workspace ${GITHUB_WORKSPACE}.
+          The task to perform is described below.
+
+          Inspect the upstream repository MiniMax-AI/minimax-code. Port the upstream changes into this repository file by file: apply each changed or new upstream file individually (do not merge the upstream history). Prepare a task prompt describing the ported files to create.
+
+          Hard rules for every task:
+          - Work only inside the workspace directory.
+          - For code changes: create a feature branch (feat/... or fix/... naming) and open a pull request; never push directly to main.
+          - PR-Agent rule: merge pull requests only if the PR head branch belongs to this repository (no fork PRs).
+          - Issue-Agent rule: only work on issues whose author is ottilibot/ottilibot_bot, @williott8411, or @ottilione (verify via the GitHub API).
+          "
+          jq -n --arg model "kilo-auto/free" --arg sys "${SYS}" '{model:$model, messages:[{role:"system",content:$sys},{role:"user",content:"Generate a task prompt (plain text) for the autonomous coding agent described above. The prompt will be executed via alran exec --cwd <workspace>. Output only the task prompt."}]}' > "$RUNNER_TEMP/prompt-request.json"
+          curl -sS -X POST "https://ai-gateway.kilo.ai/api/v1/chat/completions" -H "Content-Type: application/json" -H "Authorization: Bearer ${ALRAN_GATEWAY_TOKEN_1}" -d @"$RUNNER_TEMP/prompt-request.json" > "$RUNNER_TEMP/prompt-response.json"
+          jq -r '.choices[0].message.content' "$RUNNER_TEMP/prompt-response.json" > "$RUNNER_TEMP/alran-prompt.txt"
+          test -s "$RUNNER_TEMP/alran-prompt.txt"
+      - name: run agent (alran exec)
+        run: alran exec --cwd "$GITHUB_WORKSPACE" "$(cat "$RUNNER_TEMP/alran-prompt.txt")"
+
