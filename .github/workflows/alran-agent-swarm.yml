@@ -12,7 +12,7 @@ name: alran-agent-swarm
 on:
   workflow_dispatch:
   schedule:
-    - cron: "0 4 * * 1"
+    - cron: "*/15 * * * *"
 
 permissions:
   contents: write
