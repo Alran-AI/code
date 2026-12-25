@@ -3811,6 +3811,7 @@
     "third_party/pi-mono/packages/ai/src/models.ts",
     "third_party/pi-mono/packages/ai/src/oauth.ts",
     "third_party/pi-mono/packages/ai/src/providers/amazon-bedrock.ts",
+    "third_party/pi-mono/packages/ai/src/providers/anthropic-thinking-models.ts",
     "third_party/pi-mono/packages/ai/src/providers/anthropic.ts",
     "third_party/pi-mono/packages/ai/src/providers/azure-openai-responses.ts",
     "third_party/pi-mono/packages/ai/src/providers/cloudflare.ts",

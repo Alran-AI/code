@@ -6,6 +6,7 @@ import type {
 	MessageParam,
 	RawMessageStreamEvent,
 } from "@anthropic-ai/sdk/resources/messages.js";
+import { isDefaultThinkingModelId } from "./anthropic-thinking-models.ts";
 import { calculateCost } from "../models.ts";
 import type {
 	AnthropicMessagesCompat,
@@ -161,22 +162,12 @@ export type AnthropicEffort = "low" | "medium" | "high" | "xhigh" | "max";
 
 export type AnthropicThinkingDisplay = "summarized" | "omitted";
 
-export const DEFAULT_THINKING_MODEL_IDS = [
-	"claude-opus-5",
-	"claude-sonnet-5",
-	"claude-fable-5",
-	"claude-mythos-5",
-	"claude-mythos-preview",
-] as const;
-
-export function isDefaultThinkingModelId(value: unknown): boolean {
-	if (typeof value !== "string") return false;
-	const normalizedId = value.trim().toLowerCase();
-	// BYOK owns the model's context configuration. Ignore only the exact [1m]
-	// decoration for default-thinking classification; preserve the wire model id.
-	const baseId = normalizedId.replace(/\[1m\]$/u, "");
-	return (DEFAULT_THINKING_MODEL_IDS as readonly string[]).includes(baseId);
-}
+// The definitions live in a SDK-free module so headless surfaces can import
+// them without loading this provider module; re-exported here for compatibility.
+export {
+	DEFAULT_THINKING_MODEL_IDS,
+	isDefaultThinkingModelId,
+} from "./anthropic-thinking-models.ts";
 
 const FINE_GRAINED_TOOL_STREAMING_BETA = "fine-grained-tool-streaming-2025-05-14";
 const INTERLEAVED_THINKING_BETA = "interleaved-thinking-2025-05-14";
