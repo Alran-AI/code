@@ -3,7 +3,7 @@
  * runs, and the pages that show them. It starts no model and no agent of its own.
  */
 import { createServer, type IncomingMessage, type ServerResponse } from 'node:http';
-import { readdirSync, statSync } from 'node:fs';
+import { readdir, stat } from 'node:fs/promises';
 import { homedir } from 'node:os';
 import path from 'node:path';
 
@@ -33,6 +33,7 @@ import { MetaStore } from './meta.js';
 import { ProcessMonitor, type ProcessContext } from './processes.js';
 import { Runs, type UltraControl } from './runs.js';
 import { Scheduler } from './scheduler.js';
+import { within } from './paths.js';
 import { Conflict, NeedsLogin, NotFound, projectName, Sessions } from './sessions.js';
 import { UsageReader } from './usage.js';
 
@@ -122,7 +123,7 @@ export async function startWebServer(options: WebServerOptions): Promise<WebServ
     onlyOwnData: env.ALRAN_WEB_PROCESS_SCOPE === 'data-dir',
   });
   const processContext = (): ProcessContext => {
-    const working = sessions.summaries().filter((session) => session.status === 'running' && !session.external);
+    const working = sessions.working();
     return {
       selfPid: process.pid,
       acpPid: sessions.agent.pid,
@@ -146,14 +147,14 @@ export async function startWebServer(options: WebServerOptions): Promise<WebServ
     if (typeof value !== 'string' || !value.trim()) throw new HttpError(400, `${name} is missing.`);
     return value;
   };
-  const directory = (value: unknown): string => {
+  const directory = async (value: unknown): Promise<string> => {
     const dir = text(value, 'Folder');
     const full = dir.startsWith('~/') ? path.join(home, dir.slice(2)) : path.resolve(home, dir);
-    try {
-      if (statSync(full).isDirectory()) return full;
-    } catch {
-      // Said below.
-    }
+    const info = await within(stat(full)).catch((error: unknown) => {
+      if (error instanceof HttpError) throw error;
+      return undefined;
+    });
+    if (info?.isDirectory()) return full;
     throw new HttpError(400, `There is no folder ${full}.`);
   };
 
@@ -185,10 +186,16 @@ export async function startWebServer(options: WebServerOptions): Promise<WebServ
     return meta.value.preferences;
   });
 
-  router.get('/api/sessions', () => sessions.list());
+  router.get('/api/sessions', (c) =>
+    sessions.list({
+      limit: Number(c.query.get('limit')) || undefined,
+      search: c.query.get('q') ?? undefined,
+      archived: c.query.get('archived') === '1',
+    }),
+  );
   router.post('/api/sessions', async (c) => {
     const body = (await c.body()) as unknown as NewSessionBody;
-    return { sessionId: await sessions.create({ ...body, cwd: directory(body.cwd) }) };
+    return { sessionId: await sessions.create({ ...body, cwd: await directory(body.cwd) }) };
   });
   router.get('/api/sessions/:id', (c) => sessions.snapshot(c.params.id!));
   router.post('/api/sessions/:id/prompt', async (c) => {
@@ -263,11 +270,11 @@ export async function startWebServer(options: WebServerOptions): Promise<WebServ
     await cli.setPlugin(text(body.id, 'Plugin'), body.enabled === true);
   });
 
-  router.get('/api/folders', (c) => {
-    const at = directory(c.query.get('path') || home);
+  router.get('/api/folders', async (c) => {
+    const at = await directory(c.query.get('path') || home);
     let names: string[] = [];
     try {
-      names = readdirSync(at, { withFileTypes: true })
+      names = (await within(readdir(at, { withFileTypes: true })))
         .filter((entry) => entry.isDirectory() && !entry.name.startsWith('.'))
         .map((entry) => entry.name)
         .sort((a, b) => a.localeCompare(b));
@@ -277,32 +284,35 @@ export async function startWebServer(options: WebServerOptions): Promise<WebServ
     return { path: at, parent: path.dirname(at), folders: names.slice(0, 500) };
   });
 
-  const workspace = (value: unknown): string => directory(value);
+  const workspace = directory;
   router.get('/api/files', async (c) => ({
-    files: matchFiles(await listFiles(workspace(c.query.get('cwd'))), c.query.get('q') ?? ''),
+    files: matchFiles(await listFiles(await workspace(c.query.get('cwd'))), c.query.get('q') ?? ''),
   }));
   router.get('/api/file', async (c) => {
-    const cwd = workspace(c.query.get('cwd'));
+    const cwd = await workspace(c.query.get('cwd'));
     const root = (await repositoryRoot(cwd)) ?? cwd;
-    const content = readText(root, text(c.query.get('path'), 'File'));
+    const content = await readText(root, text(c.query.get('path'), 'File'));
     if (content === undefined) throw new HttpError(404, 'This file cannot be shown: it is missing, binary or larger than 1 MB.');
     return { content };
   });
-  router.get('/api/git', async (c) => ({ status: await gitStatus(workspace(c.query.get('cwd'))) }));
+  router.get('/api/git', async (c) => ({ status: await gitStatus(await workspace(c.query.get('cwd'))) }));
   router.get('/api/git/diff', async (c) => {
-    const cwd = workspace(c.query.get('cwd'));
+    const cwd = await workspace(c.query.get('cwd'));
     const commit = c.query.get('commit');
     return {
       diff: commit ? await commitDiff(cwd, commit) : await gitDiff(cwd, text(c.query.get('path'), 'File')),
     };
   });
 
-  router.get('/api/runs', () => ({ runs: needRuns().list(), schedules: scheduler.list() }));
+  router.get('/api/runs', async () => {
+    await needRuns().discover(sessions.folders());
+    return { runs: needRuns().list(), schedules: scheduler.list() };
+  });
   router.post('/api/runs', async (c) => {
     const body = (await c.body()) as unknown as NewRunBody;
     const run = {
       ...body,
-      cwd: directory(body.cwd),
+      cwd: await directory(body.cwd),
       goal: text(body.goal, 'Goal'),
     };
     meta.seeProjects([run.cwd]);
@@ -325,9 +335,12 @@ export async function startWebServer(options: WebServerOptions): Promise<WebServ
   });
   router.post('/api/runs/:id/:command', async (c) => {
     const body = await c.body();
+    // Ultra says why a command cannot be done now; that is a conflict, not a broken server.
     const result = await needRuns().command(c.params.id!, c.params.command!, {
       ...(typeof body.text === 'string' ? { text: body.text } : {}),
       ...(body.answers ? { answers: body.answers as Record<string, string> } : {}),
+    }).catch((error: Error) => {
+      throw new Conflict(error.message);
     });
     hub.publish({ type: 'runs' });
     return result;
@@ -475,14 +488,17 @@ export async function startWebServer(options: WebServerOptions): Promise<WebServ
   });
 
   boundPort = await listen(server, host, options.port);
+  // Starting the agent and reading the newest sessions takes seconds: do it before anyone asks.
+  void sessions.refresh().catch(() => undefined);
 
   // While somebody watches, look for what other processes do.
   let runSignature = '';
-  const poll = setInterval(() => {
+  const poll = setInterval(async () => {
     if (!hub.size && !meta.value.preferences.ntfyUrl) return;
     sessions.poll().catch(() => undefined);
     if (runs) {
       try {
+        await runs.discover(meta.value.projects);
         const signature = JSON.stringify(
           runs.list().map(({ runId, status, proven, total, usd, stuck }) => [runId, status, proven, total, usd, stuck]),
         );

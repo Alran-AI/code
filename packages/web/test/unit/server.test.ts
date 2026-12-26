@@ -7,7 +7,7 @@ import { fileURLToPath } from 'node:url';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 
 import { startWebServer, type WebServer } from '../../src/server/server.js';
-import type { SessionSummary, Snapshot } from '../../src/shared/protocol.js';
+import type { SessionPage, Snapshot } from '../../src/shared/protocol.js';
 
 const agent = fileURLToPath(new URL('../fixtures/mock-acp-agent.mjs', import.meta.url));
 let dir: string;
@@ -131,7 +131,7 @@ describe('access', () => {
 
 describe('sessions over ACP', () => {
   it('shows a session that was started elsewhere, with its history', async () => {
-    const list = (await api<SessionSummary[]>('/api/sessions')).body;
+    const list = (await api<SessionPage>('/api/sessions')).body.sessions;
     expect(list.find((item) => item.id === 'tui-session')).toMatchObject({ title: 'Started in the terminal', status: 'done' });
     expect(texts(await snapshot('tui-session'))).toEqual(['Hello from the TUI', 'An answer in the TUI.']);
   });
@@ -147,7 +147,7 @@ describe('sessions over ACP', () => {
   it('asks for permission, reports needs-you and passes the answer on', async () => {
     await api('/api/sessions/tui-session/prompt', { text: 'permission please' });
     const asking = await until(() => snapshot('tui-session'), (value) => value.state.permissions.length === 1);
-    expect((await api<SessionSummary[]>('/api/sessions')).body.find((item) => item.id === 'tui-session')?.status).toBe('needs-you');
+    expect((await api<SessionPage>('/api/sessions')).body.sessions.find((item) => item.id === 'tui-session')?.status).toBe('needs-you');
     const [request_] = asking.state.permissions;
     await api(`/api/sessions/tui-session/permissions/${request_!.id}`, { optionId: 'allow-once' });
     const done = await until(() => snapshot('tui-session'), (value) => !value.state.running);
@@ -185,7 +185,7 @@ describe('sessions over ACP', () => {
 
   it('keeps pin, rename and archive in the web data only', async () => {
     await api('/api/sessions/tui-session/mark', { title: 'Renamed here', pinned: true });
-    const list = (await api<SessionSummary[]>('/api/sessions')).body;
+    const list = (await api<SessionPage>('/api/sessions')).body.sessions;
     expect(list.find((item) => item.id === 'tui-session')).toMatchObject({ title: 'Renamed here', pinned: true });
   });
 
@@ -236,6 +236,36 @@ describe('events', () => {
 
   it('asks a browser from another server run to fetch everything again', async () => {
     expect((await read('00000000:5', 1))[0]?.type).toBe('resync');
+  });
+});
+
+describe('tens of thousands of sessions', () => {
+  it('sends the newest, searches all of them and opens an old one at once', async () => {
+    const many = await startWebServer({
+      dataDir: path.join(dir, 'many'),
+      host: '127.0.0.1',
+      port: 0,
+      version: 'test',
+      assetsDir: path.join(dir, 'assets'),
+      alran: [process.execPath, agent],
+      env: { ...process.env, HOME: dir, MOCK_ACP_CWD: path.join(dir, 'workspace'), MOCK_ACP_SESSIONS: '2000' },
+    });
+    const port = many.port;
+    const login = await raw(`/login?token=${many.token}`, { port, headers: { host: `127.0.0.1:${port}` } });
+    const own = String((login.headers['set-cookie'] as string[])[0]).split(';')[0]!;
+    const get = async <T>(target: string): Promise<T> =>
+      JSON.parse((await raw(target, { port, headers: { cookie: own } })).text) as T;
+
+    // Older sessions can be opened before the background read reaches them.
+    expect((await get<Snapshot>('/api/sessions/old-1999')).summary.title).toBe('Old task 1999');
+    const page = await until(() => get<SessionPage>('/api/sessions'), (value) => !value.indexing);
+    expect(page.total).toBe(2001);
+    expect(page.matching).toBe(2001);
+    expect(page.sessions).toHaveLength(150);
+    expect((await get<SessionPage>('/api/sessions?limit=450')).sessions).toHaveLength(450);
+    const found = await get<SessionPage>('/api/sessions?q=old%20task%201777');
+    expect(found.sessions.map((item) => item.id)).toEqual(['old-1777']);
+    await many.close();
   });
 });
 

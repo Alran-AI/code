@@ -1,3 +1,5 @@
+import { useEffect, useState } from 'react';
+
 import type { UsageReport } from '../../../src/shared/protocol.ts';
 import { enc, useResource } from '../lib/api.ts';
 import { count, money } from '../lib/format.ts';
@@ -5,12 +7,22 @@ import { follow } from '../lib/router.ts';
 import { Empty, Loaded, Page } from '../ui/components.tsx';
 
 export function Usage() {
-  const usage = useResource<UsageReport>('/api/usage', 60_000);
+  const [every, setEvery] = useState(2_000);
+  const usage = useResource<UsageReport>('/api/usage', every);
+  const pending = usage.data?.pending;
+  // Look often while sessions are still being added up, then rarely.
+  useEffect(() => setEvery(pending === 0 ? 60_000 : 2_000), [pending]);
   return (
     <Page title="Usage">
       <Loaded resource={usage} label="Adding up the sessions">
         {(report) => {
+          const progress = report.pending > 0 && (
+            <p className="hint" role="status">
+              Still adding up {report.pending.toLocaleString('en')} sessions…
+            </p>
+          );
           if (report.rows.length === 0) {
+            if (progress) return progress;
             return (
               <Empty title="No usage yet" icon="usage">
                 <p>Tokens and cost appear after the first answer of a model.</p>
@@ -23,6 +35,8 @@ export function Usage() {
           const all = report.rows.reduce((sum, row) => ({ input: sum.input + row.input, output: sum.output + row.output, cost: sum.cost + row.costUsd }), { input: 0, output: 0, cost: 0 });
           return (
             <>
+              {progress}
+              <p className="hint">The newest 300 sessions are counted.</p>
               <div className="stats">
                 <p>
                   <strong>{count(all.input)}</strong> input tokens

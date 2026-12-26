@@ -20,6 +20,7 @@ import type {
   QuestionRequest,
   SessionState,
   SessionStatus,
+  SessionPage,
   SessionSummary,
   Snapshot,
   SubAgent,
@@ -72,6 +73,37 @@ export interface SessionsOptions {
   readonly notify: (title: string, body: string, sessionId: string) => void;
 }
 
+/** Read before the first answer; the rest follows behind. */
+const FIRST_SESSIONS = 300;
+const HEAD_PAGES = 40;
+const INDEX_PAUSE_MS = 15;
+const REINDEX_MS = 6 * 60 * 60_000;
+const PAGE_SESSIONS = 150;
+const MAX_PAGE_SESSIONS = 2_000;
+const METHOD_NOT_FOUND = -32601;
+
+function listedFrom(info: acp.SessionInfo): Listed {
+  const meta = (info._meta?.['alran-code/session'] ?? {}) as {
+    status?: string;
+    errorMessage?: string;
+    createdAt?: string;
+    model?: { modelId?: string };
+  };
+  return {
+    sessionId: info.sessionId,
+    cwd: info.cwd,
+    ...(info.title ? { title: info.title } : {}),
+    updatedAt: info.updatedAt ? Date.parse(info.updatedAt) : 0,
+    ...(meta.createdAt ? { createdAt: Date.parse(meta.createdAt) } : {}),
+    ...(meta.status ? { status: meta.status } : {}),
+    ...(meta.errorMessage ? { errorMessage: meta.errorMessage } : {}),
+    ...(meta.model?.modelId ? { model: meta.model.modelId } : {}),
+  };
+}
+
+const sameListed = (a: Listed, b: Listed): boolean =>
+  a.updatedAt === b.updatedAt && a.status === b.status && a.title === b.title && a.cwd === b.cwd;
+
 /**
  * Whether steering was refused because the Turn had ended: ACP says "invalid
  * params" when it knows, the runtime rejects the delivery when it only just did.
@@ -101,9 +133,13 @@ export class Sessions {
   private readonly live = new Map<string, Live>();
   private readonly permissions = new Map<string, Waiting<acp.RequestPermissionResponse>>();
   private readonly questions = new Map<string, Waiting<acp.CreateElicitationResponse>>();
-  private listed = new Map<string, Listed>();
+  private readonly listed = new Map<string, Listed>();
+  private ordered: Listed[] | undefined;
   private listing: Promise<void> | undefined;
   private listedAt = 0;
+  private indexing: Promise<void> | undefined;
+  private indexedAt = 0;
+  private stopped = false;
   private listSignature = '';
   needsLogin = false;
 
@@ -136,50 +172,60 @@ export class Sessions {
 
   /* -------------------------------------------------------------- listing -- */
 
+  /**
+   * Reads what changed. ACP lists the newest first, so reading stops at the first
+   * page that holds nothing new. The first call reads enough to show at once and
+   * leaves the rest to `index`, which runs behind everything else.
+   */
   async refresh(maxAgeMs = 0): Promise<void> {
     if (this.listing) return this.listing;
     if (Date.now() - this.listedAt <= maxAgeMs) return;
-    this.listing = this.readList().finally(() => (this.listing = undefined));
+    this.listing = this.readHead().finally(() => (this.listing = undefined));
     return this.listing;
   }
 
-  private async readList(): Promise<void> {
-    const next = new Map<string, Listed>();
+  private async readPage(cursor: string | undefined): Promise<{ entries: Listed[]; next?: string }> {
+    const page: acp.ListSessionsResponse = await this.call(acp.methods.agent.session.list, {
+      ...(cursor ? { cursor } : {}),
+    });
+    return {
+      entries: page.sessions.map(listedFrom),
+      ...(page.nextCursor ? { next: page.nextCursor } : {}),
+    };
+  }
+
+  private async readHead(): Promise<void> {
+    const first = this.listedAt === 0;
+    const changed: { entry: Listed; before: Listed | undefined }[] = [];
     let cursor: string | undefined;
-    do {
-      const page: acp.ListSessionsResponse = await this.call(acp.methods.agent.session.list, {
-        ...(cursor ? { cursor } : {}),
-      });
-      for (const info of page.sessions) {
-        const meta = (info._meta?.['alran-code/session'] ?? {}) as {
-          status?: string;
-          errorMessage?: string;
-          createdAt?: string;
-          model?: { modelId?: string };
-        };
-        next.set(info.sessionId, {
-          sessionId: info.sessionId,
-          cwd: info.cwd,
-          ...(info.title ? { title: info.title } : {}),
-          updatedAt: info.updatedAt ? Date.parse(info.updatedAt) : 0,
-          ...(meta.createdAt ? { createdAt: Date.parse(meta.createdAt) } : {}),
-          ...(meta.status ? { status: meta.status } : {}),
-          ...(meta.errorMessage ? { errorMessage: meta.errorMessage } : {}),
-          ...(meta.model?.modelId ? { model: meta.model.modelId } : {}),
-        });
+    let read = 0;
+    for (let pages = 0; pages < HEAD_PAGES; pages += 1) {
+      const page = await this.readPage(cursor);
+      let news = 0;
+      for (const entry of page.entries) {
+        const before = this.listed.get(entry.sessionId);
+        if (before && sameListed(before, entry)) continue;
+        this.put(entry);
+        changed.push({ entry, before });
+        news += 1;
       }
-      cursor = page.nextCursor ?? undefined;
-    } while (cursor);
-    const before = this.listed;
-    this.listed = next;
+      read += page.entries.length;
+      cursor = page.next;
+      if (!cursor || (first ? read >= FIRST_SESSIONS : news === 0)) break;
+    }
     this.listedAt = Date.now();
-    this.options.meta.seeProjects([...next.values()].map((entry) => entry.cwd));
+    if (first) {
+      this.options.meta.seeProjects(changed.map(({ entry }) => entry.cwd).reverse());
+      if (cursor) this.indexing = this.index(cursor);
+      else this.indexedAt = Date.now();
+    } else if (changed.length) {
+      this.options.meta.seeProjects(changed.map(({ entry }) => entry.cwd).reverse());
+    }
     // Work in another process: tell when it ends, and read it again when it moved.
-    for (const entry of next.values()) {
-      const old = before.get(entry.sessionId);
+    for (const { entry, before } of changed) {
       const live = this.live.get(entry.sessionId);
       if (live?.state.steerable || live?.ownTurn) continue;
-      if (old?.status === 'started' && entry.status !== 'started') {
+      if (before?.status === 'started' && entry.status !== 'started') {
         this.options.notify(this.titleOf(entry), 'Finished in another window', entry.sessionId);
       }
       if (
@@ -192,6 +238,53 @@ export class Sessions {
       }
     }
     this.publishListIfChanged();
+  }
+
+  /** Every older session, a page at a time, with room for other requests between them. */
+  private async index(from: string | undefined): Promise<void> {
+    const seen = new Set<string>();
+    const complete = from === undefined;
+    const started = Date.now();
+    try {
+      let cursor = from;
+      do {
+        if (this.stopped) return;
+        const page = await this.readPage(cursor);
+        for (const entry of page.entries) {
+          seen.add(entry.sessionId);
+          this.put(entry);
+        }
+        cursor = page.next;
+        await new Promise((done) => setTimeout(done, INDEX_PAUSE_MS));
+      } while (cursor);
+      // A pass from the start also finds what another process has deleted.
+      if (complete) {
+        for (const [id, entry] of this.listed) {
+          if (!seen.has(id) && entry.updatedAt < started && !this.live.has(id)) this.drop(id);
+        }
+      }
+      this.indexedAt = Date.now();
+    } catch (error) {
+      this.options.agent.log(`session index: ${error instanceof Error ? error.message : String(error)}`);
+    } finally {
+      this.indexing = undefined;
+      this.publishListIfChanged(true);
+    }
+  }
+
+  private put(entry: Listed): void {
+    this.listed.set(entry.sessionId, entry);
+    this.ordered = undefined;
+  }
+
+  private drop(sessionId: string): void {
+    this.listed.delete(sessionId);
+    this.ordered = undefined;
+  }
+
+  private byAge(): Listed[] {
+    this.ordered ??= [...this.listed.values()].sort((a, b) => b.updatedAt - a.updatedAt);
+    return this.ordered;
   }
 
   private titleOf(entry: Listed): string {
@@ -224,20 +317,65 @@ export class Sessions {
     };
   }
 
-  summaries(): SessionSummary[] {
-    return [...this.listed.values()]
-      .map((entry) => this.summaryOf(entry))
-      .sort((a, b) => b.updatedAt - a.updatedAt);
+  /**
+   * The newest `limit` sessions that match, plus what must never drop out of
+   * sight: pinned ones, and ones that are working or waiting for you.
+   */
+  page(query: { limit?: number; search?: string; archived?: boolean } = {}): SessionPage {
+    const limit = Math.min(Math.max(query.limit ?? PAGE_SESSIONS, 1), MAX_PAGE_SESSIONS);
+    const needle = query.search?.trim().toLowerCase() ?? '';
+    const marks = this.options.meta.value.sessions;
+    const fits = (entry: Listed): boolean => {
+      if (Boolean(marks[entry.sessionId]?.archived) !== Boolean(query.archived)) return false;
+      return !needle || `${this.titleOf(entry)} ${entry.cwd}`.toLowerCase().includes(needle);
+    };
+    const chosen = new Map<string, Listed>();
+    let matching = 0;
+    for (const entry of this.byAge()) {
+      if (!fits(entry)) continue;
+      matching += 1;
+      if (chosen.size < limit) chosen.set(entry.sessionId, entry);
+    }
+    for (const id of [...Object.keys(marks).filter((id) => marks[id]!.pinned), ...this.live.keys()]) {
+      const entry = this.listed.get(id);
+      const live = this.live.get(id);
+      const busy = live && (live.state.running || live.state.permissions.length || live.state.questions.length);
+      if (entry && (marks[id]?.pinned || busy) && fits(entry)) chosen.set(id, entry);
+    }
+    return {
+      sessions: [...chosen.values()].map((entry) => this.summaryOf(entry)).sort((a, b) => b.updatedAt - a.updatedAt),
+      total: this.listed.size,
+      matching,
+      archived: Object.values(marks).filter((mark) => mark.archived).length,
+      indexing: Boolean(this.indexing),
+    };
   }
 
-  async list(): Promise<SessionSummary[]> {
+  /** The newest sessions of all, archived ones too. */
+  recent(count: number): SessionSummary[] {
+    return this.byAge()
+      .slice(0, count)
+      .map((entry) => this.summaryOf(entry));
+  }
+
+  /** Sessions working on a turn that was started here. */
+  working(): SessionSummary[] {
+    return [...this.live.values()].flatMap((live) => {
+      const entry = live.state.running ? this.listed.get(live.id) : undefined;
+      return entry ? [this.summaryOf(entry)] : [];
+    });
+  }
+
+  async list(query: { limit?: number; search?: string; archived?: boolean } = {}): Promise<SessionPage> {
     await this.refresh(1_000);
-    return this.summaries();
+    return this.page(query);
   }
 
-  private publishListIfChanged(): void {
-    const signature = JSON.stringify(this.summaries());
-    if (signature === this.listSignature) return;
+  private publishListIfChanged(force = false): void {
+    // Only what the sidebar shows is compared: the whole index is far too large for that.
+    const { sessions, total, indexing } = this.page();
+    const signature = JSON.stringify([sessions, total, indexing]);
+    if (!force && signature === this.listSignature) return;
     this.listSignature = signature;
     this.options.hub.publish({ type: 'sessions' });
   }
@@ -245,14 +383,27 @@ export class Sessions {
   /** Called on a timer while a browser is connected. */
   async poll(): Promise<void> {
     await this.refresh(2_500);
+    // Once in a long while, read everything again to notice deletions elsewhere.
+    if (!this.indexing && this.indexedAt && Date.now() - this.indexedAt > REINDEX_MS) {
+      this.indexing = this.index(undefined);
+    }
   }
 
   private async entry(sessionId: string): Promise<Listed> {
-    let entry = this.listed.get(sessionId);
-    if (!entry) {
-      await this.refresh();
-      entry = this.listed.get(sessionId);
+    const known = this.listed.get(sessionId);
+    if (known) return known;
+    try {
+      const { session } = await this.call<{ session: acp.SessionInfo }>('alran/session/get', { sessionId });
+      const entry = listedFrom(session);
+      this.put(entry);
+      return entry;
+    } catch (error) {
+      // An agent without that method: read the list until the session turns up.
+      if ((error as { code?: number }).code !== METHOD_NOT_FOUND) throw error;
     }
+    await this.refresh();
+    if (!this.listed.has(sessionId)) await this.indexing;
+    const entry = this.listed.get(sessionId);
     if (!entry) throw new NotFound('This session does not exist any more.');
     return entry;
   }
@@ -605,9 +756,10 @@ export class Sessions {
 
   async snapshot(sessionId: string): Promise<Snapshot> {
     const live = await this.attach(sessionId);
-    const entry = this.listed.get(sessionId);
-    live.state.external = entry?.status === 'started' && !live.state.steerable;
+    const entry = await this.entry(sessionId);
+    live.state.external = entry.status === 'started' && !live.state.steerable;
     return {
+      summary: this.summaryOf(entry),
       sessionId,
       cwd: live.cwd,
       rev: live.rev,
@@ -626,14 +778,14 @@ export class Sessions {
     const live = this.make(created.sessionId, body.cwd);
     live.attached = true;
     this.applyControl(live, created);
-    this.listed.set(created.sessionId, {
+    this.options.meta.seeProjects([body.cwd]);
+    this.put({
       sessionId: created.sessionId,
       cwd: body.cwd,
       updatedAt: Date.now(),
       createdAt: Date.now(),
     });
     live.seen = Date.now();
-    this.options.meta.seeProjects([body.cwd]);
     if (body.permissionMode) await this.setConfig(live.id, 'permissionMode', body.permissionMode);
     if (body.model) await this.setConfig(live.id, 'model', body.model);
     if (body.effort) await this.setConfig(live.id, 'thinkingEffort', body.effort);
@@ -740,6 +892,7 @@ export class Sessions {
       listed.status = 'started';
       listed.updatedAt = Date.now();
       listed.title ??= body.text.slice(0, 80);
+      this.ordered = undefined;
     }
     this.publishListIfChanged();
     void this.call<acp.PromptResponse>(acp.methods.agent.session.prompt, {
@@ -775,7 +928,7 @@ export class Sessions {
       live.id,
     );
     // Remember where the listing stands now, so our own turn is not read again.
-    void this.readList()
+    void this.refresh()
       .then(() => {
         live.seen = this.listed.get(live.id)?.updatedAt ?? live.seen;
       })
@@ -822,7 +975,7 @@ export class Sessions {
     if (live?.state.running) throw new Conflict('Stop the session before deleting it.');
     await this.call(acp.methods.agent.session.delete, { sessionId });
     this.live.delete(sessionId);
-    this.listed.delete(sessionId);
+    this.drop(sessionId);
     this.options.meta.mark(sessionId, { title: '', pinned: false, archived: false });
     this.publishListIfChanged();
   }
@@ -911,7 +1064,13 @@ export class Sessions {
     return this.call('alran/session/usage', { sessionId });
   }
 
+  /** Every folder a session was started in. */
+  folders(): Set<string> {
+    return new Set([...this.listed.values()].map((entry) => entry.cwd));
+  }
+
   stop(): void {
+    this.stopped = true;
     this.agent.stop();
   }
 }

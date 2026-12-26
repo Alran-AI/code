@@ -37,7 +37,15 @@ export async function api<T>(
       0,
     );
   }
-  const value = (await response.json().catch(() => ({}))) as { error?: string; code?: string };
+  let value: { error?: string; code?: string };
+  try {
+    value = (await response.json()) as { error?: string; code?: string };
+  } catch (error) {
+    // Cancelled while the answer was still arriving: that is no answer, not an empty one.
+    if (options.signal?.aborted) throw error;
+    if (response.ok) throw new ApiError('The answer of the server did not arrive whole.', 0);
+    value = {};
+  }
   if (!response.ok) {
     if (response.status === 401) onSignedOut();
     throw new ApiError(value.error ?? `Request failed (${response.status}).`, response.status, value.code);

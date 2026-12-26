@@ -27,6 +27,14 @@ const textOf = (content) =>
 /** Ultra asks for JSON; these are the answers of a very agreeable model. */
 function ultraAnswer(everything) {
   if (everything.includes('{"missing": [{"quote"')) return { missing: [], wrong: [] };
+  if (everything.includes('{"checks": [{"id": "c1-values"')) {
+    return { checks: [{ id: 'c1-exists', criterion: 'C1', command: 'test -f hello.txt', hidden: false }] };
+  }
+  if (everything.includes('{"problems": [{"id"')) return { problems: [] };
+  if (everything.includes('{"checked": [{"criterion"')) {
+    const evidence = 'Read hello.txt: it holds the greeting.';
+    return { checked: [{ criterion: 'C1', evidence }, { criterion: 'C2', evidence }], findings: [] };
+  }
   if (!everything.includes('{"title": "two-or-three-words", "criteria"')) return undefined;
   return {
     title: 'greeting file',
@@ -49,6 +57,7 @@ const PHRASES = [
   [/add release notes/i, 'write', { path: 'NOTES.md', content: '# Release notes\n\n- Faster start\n- Fewer surprises\n' }],
   [/check the service/i, 'bash', { command: 'curl -s http://127.0.0.1:9/health || echo "service is down"', description: 'Check the service' }],
   [/ask me for a colou?r/i, 'ask_user', { title: 'One question', steps: [{ id: 'color', question: 'Which colour should the button be?', options: [{ id: 'violet', label: 'Violet' }, { id: 'green', label: 'Green' }] }] }],
+  [/create hello\.txt/i, 'write', { path: 'hello.txt', content: 'Hello!\n' }],
   [/plan the work/i, 'todowrite', { todos: [{ content: 'Read the current code', status: 'completed', priority: 'high' }, { content: 'Change the greeting', status: 'in_progress', priority: 'high' }, { content: 'Run the tests', status: 'pending', priority: 'medium' }] }],
 ];
 
@@ -62,11 +71,14 @@ function plan(body) {
   const marker = userIndex >= 0 ? textOf(messages[userIndex].content) : '';
   const answered = userIndex >= 0 && messages.slice(userIndex + 1).some((m) => m.role === 'tool');
   // Markers of an earlier turn do not act again on a later, plain message.
-  const latest = textOf(messages.findLast((m) => m.role === 'user')?.content);
-  const current = userIndex >= 0 && (latest === marker || !latest.trim() || answered);
+  const spoken = (text) => text.replaceAll(/<system-reminder>[\s\S]*?<\/system-reminder>/g, '').trim();
+  const latest = textOf(messages.findLast((m) => m.role === 'user' && spoken(textOf(m.content)))?.content);
+  const current = userIndex >= 0 && (latest === marker || answered);
 
   if (!answered && current) {
-    const phrase = PHRASES.find(([pattern]) => pattern.test(marker));
+    // Only a tool the caller offers: a planner asks about files but has none to write with.
+    const offered = new Set((body.tools ?? []).map((tool) => tool.function?.name));
+    const phrase = PHRASES.find(([pattern, tool]) => pattern.test(marker) && offered.has(tool));
     if (phrase) return { tool: phrase[1], args: phrase[2] };
     const bash = /\[\[bash:([\s\S]+?)\]\]/.exec(marker);
     if (bash) return { tool: 'bash', args: { command: bash[1], description: 'Run a test command' } };

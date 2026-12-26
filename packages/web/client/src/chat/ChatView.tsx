@@ -160,9 +160,11 @@ function RetryDialog({ sessionId, cwd, entries, entry, onClose }: { sessionId: s
 
 export function ChatView({ id, compact }: { id: string; compact?: boolean }) {
   const view = useTranscript(id);
-  const { query } = useLocation();
-  const session = useStore(sessionList).data?.find((item) => item.id === id);
+  const listed = useStore(sessionList).data?.find((item) => item.id === id);
+  // An old session is not in the list sent to the browser; its own answer describes it.
+  const session = listed ?? view.summary;
   const title = session?.title ?? 'Session';
+  const { query } = useLocation();
   const [retrying, setRetrying] = useState<TextEntry>();
   const state = view.state;
 

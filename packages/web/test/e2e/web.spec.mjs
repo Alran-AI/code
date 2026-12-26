@@ -205,6 +205,34 @@ test('starts an Ultra run and shows its criteria', async () => {
   await expect(page.locator('.md')).toContainText('greeting');
 });
 
+test('runs Ultra to a result: ask, pause, resume, checks, verify and the diff', async () => {
+  test.setTimeout(240_000);
+  await page.goto(`${world.origin}/runs?new=1`);
+  const dialog = page.getByRole('dialog');
+  await dialog.getByRole('combobox', { name: 'Folder' }).fill(world.box.workspace);
+  await dialog.getByLabel('Goal').fill('Create hello.txt with a greeting');
+  await dialog.getByLabel('Budget in dollars').fill('1');
+  await dialog.getByRole('button', { name: 'Start run' }).click();
+  await expect(page).toHaveURL(/\/runs\/\d{8}-[a-f0-9]+/u);
+  const controls = page.getByRole('group', { name: 'Control the run' });
+
+  await controls.getByRole('button', { name: 'Ask' }).click();
+  await page.getByRole('dialog').getByRole('textbox').fill('What are you doing?');
+  await page.getByRole('dialog').getByRole('button', { name: 'Send' }).click();
+  await expect(page.locator('main')).toContainText('from the mock model');
+
+  await controls.getByRole('button', { name: 'Pause' }).click();
+  await expect(controls.getByRole('button', { name: 'Resume' })).toBeVisible({ timeout: 60_000 });
+  await controls.getByRole('button', { name: 'Resume' }).click();
+
+  await expect(page.getByText('2 of 2 proven')).toBeVisible({ timeout: 150_000 });
+  await expect(page.locator('main')).toContainText('test -f hello.txt');
+  await controls.getByRole('button', { name: 'Verify' }).click();
+  await expect(page.locator('main')).toContainText('1 of 1 proofs hold');
+  await page.getByRole('tab', { name: 'Result and diff' }).click();
+  await expect(page.locator('.diff')).toContainText('Hello!');
+});
+
 test('navigates every main screen without errors or endless loading', async () => {
   await page.goto(`${world.origin}/`);
   await expect(page).toHaveURL(/\/s\//u);

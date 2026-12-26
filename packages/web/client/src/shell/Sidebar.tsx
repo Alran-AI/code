@@ -1,9 +1,9 @@
-import { useMemo, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 
-import type { SessionSummary } from '../../../src/shared/protocol.ts';
-import { del, enc, post } from '../lib/api.ts';
+import type { SessionPage, SessionSummary } from '../../../src/shared/protocol.ts';
+import { del, enc, post, useResource } from '../lib/api.ts';
 import { ago, dayGroup } from '../lib/format.ts';
-import { refreshSessions, sessionList } from '../lib/live.ts';
+import { refreshSessions, sessionLimit, sessionList } from '../lib/live.ts';
 import { follow, navigate, useLocation } from '../lib/router.ts';
 import { useStore } from '../lib/store.ts';
 import { attempt, Button, Dialog, Failure, Loading, Menu, StatusDot } from '../ui/components.tsx';
@@ -41,6 +41,13 @@ export function groupSessions(sessions: readonly SessionSummary[]): Group[] {
 }
 
 const SHOWN = 30;
+const MORE = 300;
+
+/** A new number whenever the value changes, to read a search again with the list. */
+function useVersion(value: unknown): number {
+  const version = useRef(0);
+  return useMemo(() => (version.current += 1), [value]);
+}
 
 function Row({ session, active, onRename, onDelete }: { session: SessionSummary; active: boolean; onRename: () => void; onDelete: () => void }) {
   const mark = (patch: object): void =>
@@ -78,17 +85,27 @@ export function Sidebar({ onPalette }: { onPalette: () => void }) {
   const [deleting, setDeleting] = useState<SessionSummary>();
   const active = path.startsWith('/s/') ? decodeURIComponent(path.slice(3)) : '';
 
-  const groups = useMemo(() => {
-    const needle = filter.trim().toLowerCase();
-    return groupSessions(
-      (list.data ?? []).filter(
-        (session) =>
-          session.archived === archived &&
-          (!needle || `${session.title} ${session.project}`.toLowerCase().includes(needle)),
-      ),
-    );
-  }, [list.data, filter, archived]);
-  const hasArchived = list.data?.some((session) => session.archived);
+  // A search and the archive look at all sessions, so the server does them.
+  const [needle, setNeedle] = useState('');
+  useEffect(() => {
+    const timer = setTimeout(() => setNeedle(filter.trim()), 250);
+    return () => clearTimeout(timer);
+  }, [filter]);
+  const narrowed = Boolean(needle) || archived;
+  const version = useVersion(list.data);
+  const search = useResource<SessionPage>(
+    narrowed ? `/api/sessions?q=${enc(needle)}${archived ? '&archived=1' : ''}` : undefined,
+    undefined,
+    version,
+  );
+  const shownSessions = useMemo(
+    () => (narrowed ? search.data?.sessions : list.data?.filter((session) => !session.archived)),
+    [narrowed, search.data, list.data],
+  );
+  const groups = useMemo(() => groupSessions(shownSessions ?? []), [shownSessions]);
+  const matching = narrowed ? (search.data?.matching ?? 0) : (list.page?.matching ?? 0);
+  const older = matching - (shownSessions?.length ?? 0);
+  const hasArchived = Boolean(list.page?.archived);
 
   return (
     <>
@@ -118,11 +135,13 @@ export function Sidebar({ onPalette }: { onPalette: () => void }) {
       <nav className="side__list" aria-label="Sessions">
         {!list.data && !list.error && <Loading label="Loading sessions" />}
         {!list.data && list.error && <Failure error={list.error} retry={() => void refreshSessions()} />}
-        {list.data && groups.length === 0 && (
-          <p className="side__empty">{filter ? 'Nothing matches.' : archived ? 'Nothing is archived.' : 'No sessions yet. Start one here or in the terminal.'}</p>
+        {search.error && <Failure error={search.error} retry={search.reload} />}
+        {narrowed && !search.data && !search.error && <Loading label="Searching" />}
+        {list.data && shownSessions && groups.length === 0 && (
+          <p className="side__empty">{needle ? 'Nothing matches.' : archived ? 'Nothing is archived.' : 'No sessions yet. Start one here or in the terminal.'}</p>
         )}
         {groups.map((group) => {
-          const all = expanded[group.key] || Boolean(filter);
+          const all = expanded[group.key] || Boolean(needle);
           const shown = all ? group.sessions : group.sessions.slice(0, SHOWN);
           let day = '';
           return (
@@ -147,6 +166,24 @@ export function Sidebar({ onPalette }: { onPalette: () => void }) {
             </section>
           );
         })}
+        {older > 0 && !narrowed && (
+          <button
+            type="button"
+            className="side__more"
+            onClick={() => {
+              sessionLimit.set((limit) => limit + MORE);
+              void refreshSessions();
+            }}
+          >
+            Show older sessions ({older.toLocaleString('en')} more)
+          </button>
+        )}
+        {older > 0 && narrowed && <p className="side__empty">{older.toLocaleString('en')} more. Search to narrow them down.</p>}
+        {list.page?.indexing && (
+          <p className="side__empty" role="status">
+            Reading older sessions… {list.page.total.toLocaleString('en')} so far.
+          </p>
+        )}
         {(hasArchived || archived) && (
           <button type="button" className="side__more" onClick={() => setArchived((value) => !value)}>
             {archived ? 'Back to sessions' : 'Show archived'}

@@ -155,6 +155,20 @@ export interface Snapshot {
   rev: number;
   entries: Entry[];
   state: SessionState;
+  /** The session as the list shows it, also when it is too old to be in the list sent. */
+  summary: SessionSummary;
+}
+
+/** The newest sessions, or those matching a search. There can be tens of thousands. */
+export interface SessionPage {
+  sessions: SessionSummary[];
+  /** How many sessions there are in all. */
+  total: number;
+  /** How many match what was asked for. */
+  matching: number;
+  archived: number;
+  /** Older sessions are still being read, so a search may not be complete yet. */
+  indexing: boolean;
 }
 
 export type ServerEvent =
@@ -289,6 +303,8 @@ export interface UsageReport {
   rows: UsageRow[];
   sessions: { id: string; title: string; used: number; size: number }[];
   scanned: number;
+  /** Sessions still being read; the totals grow until this is zero. */
+  pending: number;
 }
 
 export interface Health {

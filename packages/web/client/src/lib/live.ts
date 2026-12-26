@@ -6,12 +6,20 @@
  */
 import { useEffect } from 'react';
 
-import type { Entry, ServerEvent, SessionState, SessionSummary, Snapshot } from '../../../src/shared/protocol.ts';
+import type { Entry, ServerEvent, SessionPage, SessionState, SessionSummary, Snapshot } from '../../../src/shared/protocol.ts';
 import { api, enc } from './api.ts';
 import { createStore, useStore, type Store } from './store.ts';
 
 export const online = createStore(true);
-export const sessionList = createStore<{ data?: SessionSummary[]; error?: string; needsLogin?: boolean }>({});
+export const sessionList = createStore<{
+  data?: SessionSummary[];
+  /** Of all sessions: how many there are, match the current view and are archived. */
+  page?: Omit<SessionPage, 'sessions'>;
+  error?: string;
+  needsLogin?: boolean;
+}>({});
+/** How many of the newest sessions the sidebar holds; "show older" raises it. */
+export const sessionLimit = createStore(150);
 export const runsVersion = createStore(0);
 
 export interface TranscriptView {
@@ -21,6 +29,7 @@ export interface TranscriptView {
   cwd: string;
   entries: Entry[];
   state?: SessionState;
+  summary?: SessionSummary;
 }
 
 interface Held {
@@ -29,6 +38,22 @@ interface Held {
   loading: boolean;
   /** Events that arrived while the snapshot was on its way. */
   waiting: ServerEvent[];
+  /** Changes received but not yet shown. */
+  pending?: TranscriptView;
+}
+
+/** Streamed text arrives token by token; the screen is drawn at most this often. */
+const FRAME_MS = 40;
+
+function show(item: Held, view: TranscriptView): void {
+  const scheduled = item.pending !== undefined;
+  item.pending = view;
+  if (scheduled) return;
+  setTimeout(() => {
+    const next = item.pending;
+    item.pending = undefined;
+    if (next) item.store.set(next);
+  }, FRAME_MS);
 }
 
 const held = new Map<string, Held>();
@@ -74,6 +99,7 @@ async function load(id: string, item: Held): Promise<void> {
       cwd: snapshot.cwd,
       entries: snapshot.entries,
       state: snapshot.state,
+      summary: snapshot.summary,
     };
     let gap = false;
     for (const event of item.waiting) {
@@ -83,6 +109,7 @@ async function load(id: string, item: Held): Promise<void> {
     }
     item.waiting = [];
     item.loading = false;
+    item.pending = undefined;
     item.store.set(view);
     if (gap) void load(id, item);
   } catch (error) {
@@ -130,8 +157,8 @@ export function refreshSessions(): Promise<void> {
     listAgain = true;
     return listRequest;
   }
-  listRequest = api<SessionSummary[]>('/api/sessions')
-    .then((data) => sessionList.set({ data }))
+  listRequest = api<SessionPage>(`/api/sessions?limit=${sessionLimit.get()}`)
+    .then(({ sessions, ...page }) => sessionList.set({ data: sessions, page }))
     .catch((error: Error & { code?: string }) =>
       sessionList.set((old) => ({ ...old, error: error.message, needsLogin: error.code === 'needs-login' })),
     )
@@ -168,11 +195,12 @@ function receive(event: ServerEvent): void {
     if (!item) return;
     if (item.loading) item.waiting.push(event);
     else if (event.type === 'reset') {
-      if (event.rev > item.store.get().rev) void load(event.sessionId, item);
+      if (event.rev > (item.pending ?? item.store.get()).rev) void load(event.sessionId, item);
     } else {
-      const next = apply(item.store.get(), event);
+      const base = item.pending ?? item.store.get();
+      const next = apply(base, event);
       if (next === 'gap') void load(event.sessionId!, item);
-      else item.store.set(next);
+      else if (next !== base) show(item, next);
     }
   }
 }

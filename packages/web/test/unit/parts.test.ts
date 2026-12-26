@@ -2,11 +2,14 @@ import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 
 import { unitFile } from '../../src/server/daemon.js';
 import { EventHub } from '../../src/server/events.js';
+import { api } from '../../client/src/lib/api.js';
 import { matchFiles } from '../../src/server/git.js';
+import { MetaStore } from '../../src/server/meta.js';
+import { networkMounts, onNetwork, within } from '../../src/server/paths.js';
 import { warningsFor } from '../../src/server/health.js';
 import { kindOf, looksLikeAlran } from '../../src/server/processes.js';
 import { costsByRole, runningSteps } from '../../src/server/runs.js';
@@ -131,4 +134,56 @@ it('warns before a disk or the memory is full', () => {
 
 it('ranks file names above paths when completing an @ mention', () => {
   expect(matchFiles(['docs/server.md', 'src/web/server.ts', 'observer/x.ts'], 'serv')).toEqual(['docs/server.md', 'src/web/server.ts', 'observer/x.ts']);
+});
+
+it('knows which folders are served over a network', () => {
+  const table = [
+    '/dev/sda1 / ext4 rw 0 0',
+    'fusectl /sys/fs/fuse/connections fusectl rw 0 0',
+    'user@host:/ /home/x/storage\\040box fuse.sshfs rw 0 0',
+    'server:/data /mnt/data nfs4 rw 0 0',
+  ].join('\n');
+  const points = networkMounts(table);
+  expect(points).toEqual(['/home/x/storage box', '/mnt/data']);
+  expect(onNetwork('/home/x/storage box/project', points)).toBe(true);
+  expect(onNetwork('/home/x/storage boxes', points)).toBe(false);
+  expect(onNetwork('/home/x', points)).toBe(false);
+});
+
+it('gives up on a folder that does not answer', async () => {
+  await expect(within(new Promise(() => undefined), 20)).rejects.toThrow(/not answering/u);
+});
+
+it('keeps only the folders used lately, the latest last', () => {
+  const dir = mkdtempSync(path.join(tmpdir(), 'alran-web-meta-'));
+  try {
+    writeFileSync(path.join(dir, 'meta.json'), JSON.stringify({ projects: Array.from({ length: 6404 }, (_, i) => `/p/${i}`) }));
+    const meta = new MetaStore(dir);
+    expect(meta.value.projects).toHaveLength(100);
+    meta.seeProjects(['/p/new', '/p/6350']);
+    expect(meta.value.projects).toHaveLength(100);
+    expect(meta.value.projects.slice(-2)).toEqual(['/p/new', '/p/6350']);
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+it('never takes a cancelled or broken answer for an empty one', async () => {
+  const controller = new AbortController();
+  const cut = (abort: boolean) => async () => ({
+    ok: true,
+    status: 200,
+    json: async () => {
+      if (abort) controller.abort();
+      throw new Error('cut off');
+    },
+  });
+  try {
+    vi.stubGlobal('fetch', cut(true));
+    await expect(api('/api/files', { signal: controller.signal })).rejects.toThrow('cut off');
+    vi.stubGlobal('fetch', cut(false));
+    await expect(api('/api/files')).rejects.toThrow(/did not arrive whole/u);
+  } finally {
+    vi.unstubAllGlobals();
+  }
 });

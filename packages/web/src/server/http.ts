@@ -1,8 +1,8 @@
 /** A small router and the files of the built browser app. No framework. */
-import { createReadStream, statSync } from 'node:fs';
+import { createReadStream, readFileSync, statSync } from 'node:fs';
 import type { IncomingMessage, ServerResponse } from 'node:http';
 import path from 'node:path';
-import { createGzip, gzipSync } from 'node:zlib';
+import { gzipSync } from 'node:zlib';
 
 export class HttpError extends Error {
   constructor(
@@ -141,6 +141,9 @@ const TYPES: Record<string, string> = {
 const COMPRESSIBLE = new Set(['.html', '.js', '.css', '.svg', '.json', '.webmanifest', '.txt']);
 
 /** A file of the app. A path without an extension is a page of the app: the start page. */
+/** The app's own files are few and do not change while running: each is compressed once. */
+const compressed = new Map<string, { changed: number; body: Buffer }>();
+
 export function serveAsset(
   assetsDir: string,
   pathname: string,
@@ -157,10 +160,12 @@ export function serveAsset(
   const file = path.resolve(assetsDir, relative);
   if (!file.startsWith(`${path.resolve(assetsDir)}${path.sep}`)) throw new HttpError(404, 'Not found.');
   let size: number;
+  let changed: number;
   try {
     const info = statSync(file);
     if (!info.isFile()) throw new Error('not a file');
     size = info.size;
+    changed = info.mtimeMs;
   } catch {
     if (relative === 'index.html') {
       throw new HttpError(503, 'The web app is not built. Run `pnpm build`.');
@@ -180,8 +185,13 @@ export function serveAsset(
     size > 2_048 &&
     String(request.headers['accept-encoding']).includes('gzip')
   ) {
-    response.writeHead(200, { 'content-encoding': 'gzip' });
-    createReadStream(file).pipe(createGzip()).pipe(response);
+    let packed = compressed.get(file);
+    if (packed?.changed !== changed) {
+      packed = { changed, body: gzipSync(readFileSync(file)) };
+      compressed.set(file, packed);
+    }
+    response.writeHead(200, { 'content-encoding': 'gzip', 'content-length': packed.body.length });
+    response.end(packed.body);
   } else {
     response.writeHead(200);
     createReadStream(file).pipe(response);

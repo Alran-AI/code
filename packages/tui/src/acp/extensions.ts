@@ -27,6 +27,7 @@ export const TUI_ACP_EXTENSION_METHODS = [
   'alran/session/delegation/get',
   'alran/session/delegation/stop',
   'alran/session/usage',
+  'alran/session/get',
   'alran/session/search',
   'alran/catalog/get',
   'alran/catalog/select_model',

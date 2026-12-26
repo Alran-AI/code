@@ -3,8 +3,11 @@
  * replay and policy, and controlled with the functions the `alran ultra`
  * command uses. Nothing here decides anything about a run.
  */
-import { existsSync } from 'node:fs';
+import { existsSync, statSync } from 'node:fs';
+import { access } from 'node:fs/promises';
 import path from 'node:path';
+
+import { onNetwork, within } from './paths.js';
 
 import type { EngineEvent, EngineState, InboxMessage } from '@alran/ultra/engine';
 import * as policy from '@alran/ultra/policy';
@@ -196,28 +199,78 @@ export function projectRoot(cwd: string): string {
   }
 }
 
+const exists = (file: string, ms = 2_000): Promise<boolean> =>
+  within(access(file), ms).then(
+    () => true,
+    () => false,
+  );
+
 export class Runs {
   constructor(
     private readonly control: UltraControl,
     private readonly projects: () => readonly string[],
   ) {}
 
+  /** Folders already looked at, and those among them that keep runs. */
+  private readonly looked = new Set<string>();
+  private readonly withRuns = new Set<string>();
+  private readonly answering = new Set<string>();
+  private readonly reads = new Map<string, { stamp: string; read: RunRead | undefined }>();
+
+  /**
+   * Looks for runs in folders not seen before, without ever blocking. Folders on a
+   * network mount are not searched; a run that is open there is shown while the
+   * folder answers.
+   */
+  async discover(folders: Iterable<string>): Promise<void> {
+    for (const folder of folders) {
+      if (this.looked.has(folder) || onNetwork(folder)) continue;
+      this.looked.add(folder);
+      for (let dir = path.resolve(folder); ; dir = path.dirname(dir)) {
+        if (await exists(path.join(dir, '.alran', 'ultra'))) this.withRuns.add(dir);
+        else if (dir !== path.dirname(dir) && !(await exists(path.join(dir, '.git')))) continue;
+        break;
+      }
+    }
+    for (const run of this.control.openRuns()) {
+      if (!onNetwork(run.project)) continue;
+      if (await exists(run.project, 1_000)) this.answering.add(run.project);
+      else this.answering.delete(run.project);
+    }
+  }
+
   private refs(): RunRef[] {
     const found = new Map<string, RunRef>();
-    for (const root of new Set(this.projects().map(projectRoot))) {
+    const local = [...this.projects(), ...this.withRuns].filter((folder) => !onNetwork(folder));
+    for (const root of new Set(local.map(projectRoot))) {
       for (const run of this.control.runsOf(root)) found.set(run.runId, run);
     }
-    for (const run of this.control.openRuns()) found.set(run.runId, run);
+    for (const run of this.control.openRuns()) {
+      if (!onNetwork(run.project) || this.answering.has(run.project)) found.set(run.runId, run);
+    }
     return [...found.values()];
   }
 
+  /** Replaying a log costs time, so it happens again only when the log has grown. */
   private safeRead(run: RunRef): RunRead | undefined {
+    let stamp = '';
     try {
-      return this.control.read(run);
+      const info = statSync(path.join(run.project, '.alran', 'ultra', run.runId, 'events.jsonl'));
+      stamp = `${info.mtimeMs}:${info.size}`;
+    } catch {
+      // No such file: read it anew each time.
+    }
+    const cached = this.reads.get(run.runId);
+    if (stamp && cached?.stamp === stamp) return cached.read;
+    let read: RunRead | undefined;
+    try {
+      read = this.control.read(run);
     } catch {
       // A log this version cannot replay is left out, not guessed at.
-      return undefined;
+      read = undefined;
     }
+    if (stamp) this.reads.set(run.runId, { stamp, read });
+    return read;
   }
 
   list(now = Date.now()): RunSummary[] {

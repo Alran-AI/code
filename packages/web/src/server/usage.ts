@@ -4,7 +4,9 @@ import type { MetaStore } from './meta.js';
 import type { Sessions } from './sessions.js';
 
 const MAX_SESSIONS = 300;
-const AT_ONCE = 6;
+const AT_ONCE = 4;
+const ANSWER_WITHIN_MS = 700;
+const ABANDONED_MS = 6_000;
 
 type SessionUsage = Awaited<ReturnType<Sessions['usageOf']>>;
 
@@ -16,36 +18,59 @@ export class UsageReader {
     private readonly meta: MetaStore,
   ) {}
 
+  private reading: Promise<void> | undefined;
+  private wanted: SessionSummary[] = [];
+  private askedAt = 0;
+
+  /**
+   * One usage request per session takes a while for hundreds of them. They run
+   * behind the answer, which says how many are still to come.
+   */
   async report(): Promise<UsageReport> {
-    const list = (await this.sessions.list()).slice(0, MAX_SESSIONS);
-    const usages: [SessionSummary, SessionUsage][] = [];
-    for (let at = 0; at < list.length; at += AT_ONCE) {
+    this.askedAt = Date.now();
+    await this.sessions.refresh(1_000);
+    this.wanted = this.sessions.recent(MAX_SESSIONS);
+    this.reading ??= this.readMissing().finally(() => (this.reading = undefined));
+    let timer: NodeJS.Timeout | undefined;
+    await Promise.race([this.reading, new Promise((done) => (timer = setTimeout(done, ANSWER_WITHIN_MS)))]);
+    clearTimeout(timer);
+
+    const known = this.wanted.flatMap((session) => {
+      const cached = this.cache.get(session.id);
+      return cached ? [{ session, usage: cached.usage }] : [];
+    });
+    return {
+      ...sumUsage(known.map(({ usage }) => usage), this.meta.value.rates),
+      sessions: known
+        .flatMap(({ session, usage }) =>
+          usage.context
+            ? [{ id: session.id, title: session.title, used: usage.context.used, size: usage.context.size, at: session.updatedAt }]
+            : [],
+        )
+        .sort((a, b) => b.at - a.at)
+        .slice(0, 20)
+        .map(({ at: _at, ...session }) => session),
+      scanned: known.length,
+      pending: this.wanted.filter((session) => this.cache.get(session.id)?.updatedAt !== session.updatedAt).length,
+    };
+  }
+
+  private async readMissing(): Promise<void> {
+    const missing = this.wanted.filter((session) => this.cache.get(session.id)?.updatedAt !== session.updatedAt);
+    // Counting stops when nobody looks any more; what was counted is kept.
+    for (let at = 0; at < missing.length && Date.now() - this.askedAt < ABANDONED_MS; at += AT_ONCE) {
       await Promise.all(
-        list.slice(at, at + AT_ONCE).map(async (session) => {
-          const cached = this.cache.get(session.id);
-          if (cached && cached.updatedAt === session.updatedAt) {
-            usages.push([session, cached.usage]);
-            return;
-          }
+        missing.slice(at, at + AT_ONCE).map(async (session) => {
           try {
             const usage = await this.sessions.usageOf(session.id);
             this.cache.set(session.id, { updatedAt: session.updatedAt, usage });
-            usages.push([session, usage]);
           } catch {
-            // One unreadable session does not hide the others.
+            // One unreadable session does not hide the others, and is not asked for again.
+            this.cache.set(session.id, { updatedAt: session.updatedAt, usage: { rows: [], context: null } as unknown as SessionUsage });
           }
         }),
       );
     }
-    return { ...sumUsage(usages.map(([, usage]) => usage), this.meta.value.rates), sessions: usages
-      .flatMap(([session, usage]) =>
-        usage.context
-          ? [{ id: session.id, title: session.title, used: usage.context.used, size: usage.context.size, at: session.updatedAt }]
-          : [],
-      )
-      .sort((a, b) => b.at - a.at)
-      .slice(0, 20)
-      .map(({ at: _at, ...session }) => session), scanned: usages.length };
   }
 }
 

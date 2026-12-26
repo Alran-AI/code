@@ -1,7 +1,8 @@
 /**
  * A mock ACP agent for server and browser tests: the protocol as `alran acp`
  * speaks it, with sessions held in memory. MOCK_ACP_ENTRIES adds one session
- * with that many transcript entries.
+ * with that many transcript entries, MOCK_ACP_SESSIONS that many older sessions.
+ * The list is paged by 50, newest first, as the real one is.
  */
 import { Readable, Writable } from 'node:stream';
 
@@ -30,6 +31,18 @@ if (large) {
   });
 }
 
+for (let i = 1; i <= Number(process.env.MOCK_ACP_SESSIONS ?? 0); i += 1) {
+  session(`old-${i}`, `Old task ${i}`, { updatedAt: Date.now() - i * 60_000 });
+}
+
+const info = (s) => ({
+  sessionId: s.id,
+  cwd: s.cwd,
+  title: s.title,
+  updatedAt: new Date(s.updatedAt).toISOString(),
+  _meta: { 'alran-code/session': { status: s.status } },
+});
+
 const control = () => ({
   modes: { currentModeId: 'default', availableModes: [{ id: 'default', name: 'Default' }] },
   configOptions: [],
@@ -42,15 +55,15 @@ const get = (id) => {
 
 const app = acp.agent({ name: 'mock' });
 app.onRequest(acp.methods.agent.initialize, () => ({ protocolVersion: acp.PROTOCOL_VERSION, agentCapabilities: { loadSession: true } }));
-app.onRequest(acp.methods.agent.session.list, () => ({
-  sessions: [...sessions.values()].map((s) => ({
-    sessionId: s.id,
-    cwd: s.cwd,
-    title: s.title,
-    updatedAt: new Date(s.updatedAt).toISOString(),
-    _meta: { 'alran-code/session': { status: s.status } },
-  })),
-}));
+app.onRequest(acp.methods.agent.session.list, ({ params }) => {
+  const newest = [...sessions.values()].sort((a, b) => b.updatedAt - a.updatedAt);
+  const from = Number(params.cursor ?? 0);
+  return {
+    sessions: newest.slice(from, from + 50).map(info),
+    ...(from + 50 < newest.length ? { nextCursor: String(from + 50) } : {}),
+  };
+});
+app.onRequest('alran/session/get', (params) => params, ({ params }) => ({ session: info(get(params.sessionId)) }));
 app.onRequest(acp.methods.agent.session.new, ({ params }) => {
   const id = `new-${++counter}`;
   session(id, '', { cwd: params.cwd });

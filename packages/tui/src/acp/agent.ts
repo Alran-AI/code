@@ -659,6 +659,19 @@ export function createTuiAcpAgent(options: CreateTuiAcpAgentOptions): acp.AgentA
     };
   });
 
+  // One persisted Session by id, described as `session/list` describes it. A client
+  // opening an old Session would otherwise have to page through all of them.
+  app.onRequest(
+    'alran/session/get',
+    (params) => ({ sessionId: String((params as { sessionId?: unknown } | null)?.sessionId ?? '') }),
+    async ({ params }) => {
+      await assertAuthenticated(options.runtime);
+      const [session] = toAcpSessionInfo(await getPersistedSession(options.runtime, params.sessionId));
+      if (!session) throw acp.RequestError.resourceNotFound(params.sessionId);
+      return { session };
+    },
+  );
+
   app.onRequest(acp.methods.agent.session.fork, async (context) => {
     if (activeForkOperations >= MAX_ACTIVE_FORK_OPERATIONS) {
       throw acp.RequestError.requestCancelled(

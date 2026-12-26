@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 
-import type { SearchResult } from '../../../src/shared/protocol.ts';
+import type { SearchResult, SessionPage } from '../../../src/shared/protocol.ts';
 import { enc, useResource } from '../lib/api.ts';
 import { sessionList } from '../lib/live.ts';
 import { navigate } from '../lib/router.ts';
@@ -17,17 +17,20 @@ interface Entry {
   run: () => void;
 }
 
+const NONE: never[] = [];
+
 export function Palette({ onClose, onTheme }: { onClose: () => void; onTheme: () => void }) {
   const [query, setQuery] = useState('');
   const [settled, setSettled] = useState('');
   const [at, setAt] = useState(0);
   const list = useRef<HTMLUListElement>(null);
-  const sessions = useStore(sessionList).data ?? [];
+  const sessions = useStore(sessionList).data ?? NONE;
 
   useEffect(() => {
     const timer = setTimeout(() => setSettled(query.trim()), 300);
     return () => clearTimeout(timer);
   }, [query]);
+  const byTitle = useResource<SessionPage>(settled ? `/api/sessions?limit=8&q=${enc(settled)}` : undefined);
   const search = useResource<SearchResult>(settled.length >= 3 ? `/api/search?q=${enc(settled)}` : undefined);
 
   const entries = useMemo(() => {
@@ -39,8 +42,10 @@ export function Palette({ onClose, onTheme }: { onClose: () => void; onTheme: ()
       ...NAVIGATION.map((item): Entry => ({ id: item.path, label: item.label, icon: item.icon, run: () => navigate(item.path) })),
       { id: 'theme', label: 'Switch light and dark', icon: 'moon', run: onTheme },
     ].filter((entry) => matches(entry.label)) as Entry[];
-    const titles = sessions
-      .filter((session) => matches(`${session.title} ${session.project}`))
+    // What is on hand answers at once; the server then looks through every session.
+    const known = byTitle.data && settled.toLowerCase() === needle ? byTitle.data.sessions : sessions;
+    const titles = known
+      .filter((session) => matches(`${session.title} ${session.project} ${session.cwd}`))
       .slice(0, needle ? 8 : 5)
       .map((session): Entry => ({ id: session.id, label: session.title, detail: session.project, icon: 'chat', run: () => navigate(`/s/${enc(session.id)}`) }));
     const found = (search.data && settled.toLowerCase() === needle ? search.data.results : [])
@@ -53,7 +58,7 @@ export function Palette({ onClose, onTheme }: { onClose: () => void; onTheme: ()
         run: () => navigate(`/s/${enc(result.sessionId)}?find=${enc(settled)}`),
       }));
     return [...titles, ...found, ...commands];
-  }, [query, settled, sessions, search.data, onTheme]);
+  }, [query, settled, sessions, byTitle.data, search.data, onTheme]);
 
   const selected = Math.min(at, Math.max(0, entries.length - 1));
   useEffect(() => {

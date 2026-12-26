@@ -171,7 +171,13 @@ export async function startBackground(input: {
   const child = spawn(
     program,
     [...first, 'web', '--foreground', '--host', settings.host, '--port', String(settings.port)],
-    { detached: true, stdio: ['ignore', out, out], env, cwd: env.HOME || homedir() },
+    {
+      detached: true,
+      stdio: ['ignore', out, out],
+      // A folder that answers slowly holds one of these threads: have more than the default four.
+      env: { ...env, UV_THREADPOOL_SIZE: env.UV_THREADPOOL_SIZE ?? '16' },
+      cwd: env.HOME || homedir(),
+    },
   );
   closeSync(out);
   let ended = false;

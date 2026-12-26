@@ -1,7 +1,9 @@
 /** The git panel and file viewer: read-only, through the `git` of this machine. */
 import { execFile } from 'node:child_process';
-import { readdirSync, readFileSync, realpathSync, statSync } from 'node:fs';
+import { readdir, readFile, realpath, stat } from 'node:fs/promises';
 import path from 'node:path';
+
+import { networkMounts, within } from './paths.js';
 import { promisify } from 'node:util';
 
 import type { GitStatus } from '../shared/protocol.js';
@@ -64,24 +66,19 @@ export async function gitStatus(cwd: string): Promise<GitStatus | null> {
 }
 
 /** A path inside `root`, or nothing: links and `..` do not lead out. */
-export function inside(root: string, relative: string): string | undefined {
+export async function inside(root: string, relative: string): Promise<string | undefined> {
   const target = path.resolve(root, relative);
-  let real: string;
-  try {
-    real = realpathSync(target);
-  } catch {
-    real = target;
-  }
-  const from = path.relative(realpathSync(root), real);
+  const real = await within(realpath(target)).catch(() => target);
+  const from = path.relative(await within(realpath(root)), real);
   return from.startsWith('..') || path.isAbsolute(from) ? undefined : target;
 }
 
 export async function gitDiff(cwd: string, file: string): Promise<string> {
   const root = await repositoryRoot(cwd);
-  if (!root || !inside(root, file)) return '';
+  if (!root || !(await inside(root, file))) return '';
   const tracked = await git(root, ['ls-files', '--', file]);
   if (!tracked.trim()) {
-    const text = readText(root, file);
+    const text = await readText(root, file);
     return text === undefined
       ? ''
       : `--- /dev/null\n+++ b/${file}\n@@ -0,0 +1 @@\n${text.replace(/\n$/u, '').replaceAll(/^/gmu, '+')}`;
@@ -102,13 +99,13 @@ export async function rangeDiff(cwd: string, base: string, commit: string): Prom
 }
 
 /** The text of a file, or nothing when it is missing, binary or too large. */
-export function readText(root: string, relative: string): string | undefined {
-  const target = inside(root, relative);
+export async function readText(root: string, relative: string): Promise<string | undefined> {
+  const target = await inside(root, relative);
   if (!target) return undefined;
   try {
-    const info = statSync(target);
+    const info = await within(stat(target));
     if (!info.isFile() || info.size > MAX_FILE) return undefined;
-    const content = readFileSync(target);
+    const content = await within(readFile(target));
     return content.includes(0) ? undefined : content.toString('utf8');
   } catch {
     return undefined;
@@ -116,31 +113,45 @@ export function readText(root: string, relative: string): string | undefined {
 }
 
 const SKIPPED = new Set(['.git', 'node_modules', 'dist', '.alran', '.cache']);
+/** A folder that is no repository can be a whole home directory: look only this long. */
+const WALK_MS = 1_500;
+const LISTED_FRESH_MS = 20_000;
+const listings = new Map<string, { at: number; files: Promise<string[]> }>();
 
-/** The files of a workspace, as git sees them, or by looking when it is no repository. */
-export async function listFiles(cwd: string): Promise<string[]> {
+/** The files of a workspace. Typing an `@` asks on every letter, so the answer is kept briefly. */
+export function listFiles(cwd: string): Promise<string[]> {
+  const cached = listings.get(cwd);
+  if (cached && Date.now() - cached.at < LISTED_FRESH_MS) return cached.files;
+  const files = readFiles(cwd);
+  listings.set(cwd, { at: Date.now(), files });
+  for (const [key, value] of listings) if (Date.now() - value.at >= LISTED_FRESH_MS) listings.delete(key);
+  return files;
+}
+
+/** As git sees them, or by looking, nearest first, when it is no repository. */
+async function readFiles(cwd: string): Promise<string[]> {
   try {
     const out = await git(cwd, ['ls-files', '-z', '--cached', '--others', '--exclude-standard']);
     return out.split('\0').filter(Boolean).slice(0, MAX_FILES);
   } catch {
     const files: string[] = [];
-    const walk = (directory: string, prefix: string, depth: number): void => {
-      if (depth > 8 || files.length >= MAX_FILES) return;
-      let entries;
-      try {
-        entries = readdirSync(directory, { withFileTypes: true });
-      } catch {
-        return;
-      }
+    const until = Date.now() + WALK_MS;
+    const mounts = networkMounts();
+    const queue = [{ directory: cwd, prefix: '', depth: 0 }];
+    for (let at = 0; at < queue.length && files.length < MAX_FILES && Date.now() < until; at += 1) {
+      const { directory, prefix, depth } = queue[at]!;
+      const entries = await within(readdir(directory, { withFileTypes: true }), WALK_MS).catch(() => []);
       for (const entry of entries) {
         if (SKIPPED.has(entry.name)) continue;
         const relative = `${prefix}${entry.name}`;
-        if (entry.isDirectory()) walk(path.join(directory, entry.name), `${relative}/`, depth + 1);
-        else if (entry.isFile()) files.push(relative);
+        const full = path.join(directory, entry.name);
+        if (entry.isFile()) files.push(relative);
+        else if (entry.isDirectory() && depth < 8 && !mounts.includes(full)) {
+          queue.push({ directory: full, prefix: `${relative}/`, depth: depth + 1 });
+        }
       }
-    };
-    walk(cwd, '', 0);
-    return files;
+    }
+    return files.slice(0, MAX_FILES);
   }
 }
 

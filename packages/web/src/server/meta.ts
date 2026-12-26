@@ -32,6 +32,9 @@ const empty = (): WebMeta => ({
   rates: {},
 });
 
+/** Beyond this a project list helps nobody, and it travels to every browser. */
+const MAX_PROJECTS = 100;
+
 export class MetaStore {
   private readonly file: string;
   private data: WebMeta;
@@ -42,6 +45,7 @@ export class MetaStore {
     this.data = empty();
     try {
       this.data = { ...empty(), ...(JSON.parse(readFileSync(this.file, 'utf8')) as Partial<WebMeta>) };
+      this.data.projects = this.data.projects.slice(-MAX_PROJECTS);
     } catch (error) {
       // A missing file is the first start. A damaged one is set aside, not overwritten.
       if ((error as NodeJS.ErrnoException).code !== 'ENOENT') {
@@ -76,10 +80,14 @@ export class MetaStore {
     });
   }
 
+  /** Remembers the folders used lately, the latest last. Callers give the oldest first. */
   seeProjects(cwds: Iterable<string>): void {
-    const known = new Set(this.data.projects);
-    const before = known.size;
-    for (const cwd of cwds) known.add(cwd);
-    if (known.size !== before) this.change((meta) => (meta.projects = [...known].sort()));
+    const recent = new Set(this.data.projects);
+    for (const cwd of cwds) {
+      recent.delete(cwd);
+      recent.add(cwd);
+    }
+    const kept = [...recent].slice(-MAX_PROJECTS);
+    if (kept.join('\n') !== this.data.projects.join('\n')) this.change((meta) => (meta.projects = kept));
   }
 }
