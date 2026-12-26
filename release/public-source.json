@@ -2996,6 +2996,7 @@
     "packages/tui/src/acp/prompt-content.ts",
     "packages/tui/src/acp/prompt-continuation.ts",
     "packages/tui/src/acp/runtime.ts",
+    "packages/tui/src/acp/schedule-extensions.ts",
     "packages/tui/src/acp/stdio.ts",
     "packages/tui/src/acp/updates.ts",
     "packages/tui/src/analytics/business-telemetry.ts",

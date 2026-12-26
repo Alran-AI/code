@@ -3,6 +3,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 
 import * as acp from '@agentclientprotocol/sdk';
+import { ScheduleService } from '@alran/schedule';
 import { describe, expect, it, vi } from 'vitest';
 
 import { TUI_ACP_AVAILABLE_COMMANDS } from '../../src/acp/commands.js';
@@ -6783,6 +6784,71 @@ describe('Alran Code ACP hooks for the web', () => {
         truncated: false,
       });
       await expect(agent.request('alran/session/search', { query: ' ' })).rejects.toThrow();
+    });
+  });
+});
+
+describe('Alran Code ACP schedules', () => {
+  const withSchedules = async (run: (agent: acp.ClientContext, methods: string[], folder: string) => Promise<void>) => {
+    const dir = await mkdtemp(join(tmpdir(), 'alran-acp-schedule-'));
+    const schedules = new ScheduleService({
+      dataDir: dir,
+      alran: ['alran'],
+      autoStart: false,
+      spawnRunner: () => undefined,
+    });
+    const test = createRuntime();
+    try {
+      await acp
+        .client({ name: 'test-client' })
+        .connectWith(createTuiAcpAgent({ runtime: test.runtime, version: '1.2.3', schedules }), async (agent) => {
+          const initialized = await agent.request(acp.methods.agent.initialize, {
+            protocolVersion: acp.PROTOCOL_VERSION,
+            clientCapabilities: {},
+          });
+          const { methods } = initialized._meta?.['alran-code/extensions'] as { methods: string[] };
+          await run(agent, methods, dir);
+        });
+    } finally {
+      await rm(dir, { recursive: true, force: true });
+    }
+  };
+
+  it('advertises and serves the whole life of a schedule', async () => {
+    await withSchedules(async (agent, methods, folder) => {
+      expect(methods).toEqual(expect.arrayContaining(['alran/schedule/list', 'alran/schedule/create', 'alran/schedule/run']));
+      const ask = <T>(method: string, params: unknown): Promise<T> => agent.request(method, params) as Promise<T>;
+      const { schedule } = await ask<{ schedule: { id: string; permission: string } }>('alran/schedule/create', {
+        schedule: { name: 'nightly', cwd: folder, kind: 'prompt', text: 'Tidy up', timeLimit: '5m', every: '1d' },
+      });
+      expect(schedule.permission).toBe('smart');
+      const { id } = schedule;
+      await expect(ask('alran/schedule/update', { id, changes: { every: '2d' } })).resolves.toMatchObject({ schedule: { whenText: 'every 2d' } });
+      await expect(ask('alran/schedule/set_enabled', { id, enabled: false })).resolves.toMatchObject({ schedule: { enabled: false, nextAt: null } });
+      await expect(ask('alran/schedule/list', {})).resolves.toMatchObject({ schedules: [{ id }], daemon: { running: false }, settings: { maxParallel: 2 } });
+      const { run } = await ask<{ run: { id: string } }>('alran/schedule/run', { id });
+      await expect(ask('alran/schedule/history', { id })).resolves.toMatchObject({ runs: [{ id: run.id, status: 'starting' }] });
+      await expect(ask('alran/schedule/log', { runId: run.id })).resolves.toMatchObject({ run: { id: run.id }, log: '' });
+      await expect(ask('alran/schedule/cancel', { runId: run.id })).resolves.toMatchObject({ run: { cancelRequested: true } });
+      await expect(ask('alran/schedule/get', { id })).resolves.toMatchObject({ schedule: { id }, runs: [{ id: run.id }] });
+      await expect(ask('alran/schedule/configure', { maxParallel: 3 })).resolves.toEqual({ settings: { maxParallel: 3 } });
+      await expect(ask('alran/schedule/delete', { id })).rejects.toMatchObject({ data: { details: expect.stringContaining('still going') } });
+      await expect(ask('alran/schedule/delete', { id, force: true })).resolves.toEqual({ deleted: id });
+    });
+  });
+
+  it('says what is wrong with a request', async () => {
+    await withSchedules(async (agent) => {
+      for (const [method, params, message] of [
+        ['alran/schedule/create', { schedule: { cwd: '/tmp', kind: 'prompt', text: 'x', every: '1d' } }, 'time limit'],
+        ['alran/schedule/create', { schedule: { nonsense: true } }, 'no field'],
+        ['alran/schedule/get', {}, 'non-empty string'],
+        ['alran/schedule/get', { id: 'missing' }, 'no schedule'],
+        ['alran/schedule/set_enabled', { id: 'x', enabled: 'yes' }, 'true or false'],
+        ['alran/schedule/history', { limit: -1 }, 'whole number'],
+      ] as const) {
+        await expect(agent.request(method, params)).rejects.toMatchObject({ data: { details: expect.stringContaining(message) } });
+      }
     });
   });
 });

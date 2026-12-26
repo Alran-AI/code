@@ -4,6 +4,7 @@ import * as acp from '@agentclientprotocol/sdk';
 
 import type { TuiSession } from '../runtime/port.js';
 import type { TuiAcpRuntime } from './runtime.js';
+import { TUI_ACP_SCHEDULE_METHODS } from './schedule-extensions.js';
 
 export const TUI_ACP_EXTENSION_VERSION = 1;
 
@@ -32,6 +33,7 @@ export const TUI_ACP_EXTENSION_METHODS = [
   'alran/catalog/get',
   'alran/catalog/select_model',
   'alran/catalog/set_permission_mode',
+  ...TUI_ACP_SCHEDULE_METHODS,
 ] as const;
 
 export const TUI_ACP_EXTENSION_NOTIFICATIONS = [

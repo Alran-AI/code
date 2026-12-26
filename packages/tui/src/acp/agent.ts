@@ -1,6 +1,7 @@
 import { randomUUID } from 'node:crypto';
 import { isAbsolute, resolve } from 'node:path';
 
+import type { ScheduleService } from '@alran/schedule';
 import * as acp from '@agentclientprotocol/sdk';
 
 import { executeTuiInteractiveTurn } from '../application/interactive-turn-delivery.js';
@@ -32,6 +33,8 @@ import {
   usageUpdate,
 } from './control-state.js';
 import { registerTuiAcpInspectionExtensions } from './inspection-extensions.js';
+import { registerTuiAcpScheduleExtensions } from './schedule-extensions.js';
+import { scheduleService } from '../cli/schedule-host.js';
 import {
   registerTuiAcpExtensions,
   resolveRootSessionId,
@@ -84,6 +87,8 @@ export interface CreateTuiAcpAgentOptions {
   readonly version: string;
   readonly createTurnId?: () => string;
   readonly runtimeEventProjectionTimeoutMs?: number;
+  /** For tests; otherwise the schedules of the data directory. */
+  readonly schedules?: ScheduleService;
 }
 
 export function createTuiAcpAgent(options: CreateTuiAcpAgentOptions): acp.AgentApp {
@@ -261,6 +266,16 @@ export function createTuiAcpAgent(options: CreateTuiAcpAgentOptions): acp.AgentA
     runtime: options.runtime,
     assertAuthenticated: () => assertAuthenticated(options.runtime),
     loadHistory: (sessionId, signal) => loadCompleteHistory(options.runtime, sessionId, signal),
+  });
+
+  let schedules = options.schedules;
+  registerTuiAcpScheduleExtensions({
+    app,
+    schedules: () => {
+      schedules ??= scheduleService();
+      return schedules;
+    },
+    assertAuthenticated: () => assertAuthenticated(options.runtime),
   });
 
   registerTuiAcpExtensions({
