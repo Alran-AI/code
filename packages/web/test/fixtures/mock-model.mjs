@@ -1,7 +1,7 @@
 /**
  * A local OpenAI-compatible model for tests. It never leaves 127.0.0.1.
  *
- * The last user message steers it with markers, so a test decides what the
+ * The last user message steers it, with a plain phrase (see PHRASES) or a marker, so a test decides what the
  * "model" does while the real Alran runtime does everything else:
  *   [[bash:<command>]]   call the bash tool
  *   [[write:<path>]]     call the write tool
@@ -24,21 +24,50 @@ const textOf = (content) =>
       ? content.map((part) => (part?.type === 'text' ? part.text : '')).join('\n')
       : '';
 
+/** Ultra asks for JSON; these are the answers of a very agreeable model. */
+function ultraAnswer(everything) {
+  if (everything.includes('{"missing": [{"quote"')) return { missing: [], wrong: [] };
+  if (!everything.includes('{"title": "two-or-three-words", "criteria"')) return undefined;
+  return {
+    title: 'greeting file',
+    criteria: [
+      { id: 'C1', text: 'A file named hello.txt exists', priority: 'must', proof: 'machine', keeps: false },
+      { id: 'C2', text: 'The greeting reads well', priority: 'should', proof: 'review', keeps: false },
+    ],
+    interfaces: ['hello.txt at the top of the project'],
+    forbidden: [],
+    tests: [],
+    outOfScope: [],
+    questions: [],
+  };
+}
+
+/** Plain sentences that make the model use a tool, so transcripts read naturally. */
+const PHRASES = [
+  [/run the tests/i, 'bash', { command: "printf '> demo@1.0.0 test\\n\\n  4 passing (21ms)\\n'", description: 'Run the tests' }],
+  [/break the build/i, 'bash', { command: 'echo "error TS2322: Type string is not assignable to number" && exit 2', description: 'Build' }],
+  [/add release notes/i, 'write', { path: 'NOTES.md', content: '# Release notes\n\n- Faster start\n- Fewer surprises\n' }],
+  [/check the service/i, 'bash', { command: 'curl -s http://127.0.0.1:9/health || echo "service is down"', description: 'Check the service' }],
+  [/ask me for a colou?r/i, 'ask_user', { title: 'One question', steps: [{ id: 'color', question: 'Which colour should the button be?', options: [{ id: 'violet', label: 'Violet' }, { id: 'green', label: 'Green' }] }] }],
+  [/plan the work/i, 'todowrite', { todos: [{ content: 'Read the current code', status: 'completed', priority: 'high' }, { content: 'Change the greeting', status: 'in_progress', priority: 'high' }, { content: 'Run the tests', status: 'pending', priority: 'medium' }] }],
+];
+
 function plan(body) {
   const messages = body.messages ?? [];
-  let userIndex = -1;
-  for (let i = messages.length - 1; i >= 0; i--) {
-    if (messages[i].role === 'user' && textOf(messages[i].content).includes('[[')) {
-      userIndex = i;
-      break;
-    }
-  }
-  const lastUser = userIndex >= 0 ? textOf(messages[userIndex].content) : '';
+  const contract = ultraAnswer(messages.map((message) => textOf(message.content)).join('\n'));
+  if (contract) return { think: false, slow: false, chunks: [JSON.stringify(contract)] };
+  // The message that steers this turn: the last one carrying a marker or a known phrase.
+  const steers = (text) => text.includes('[[') || PHRASES.some(([pattern]) => pattern.test(text));
+  const userIndex = messages.findLastIndex((m) => m.role === 'user' && steers(textOf(m.content)));
+  const marker = userIndex >= 0 ? textOf(messages[userIndex].content) : '';
   const answered = userIndex >= 0 && messages.slice(userIndex + 1).some((m) => m.role === 'tool');
-  const latest = textOf([...messages].reverse().find((m) => m.role === 'user')?.content);
-  const marker = latest.includes('[[') ? latest : lastUser;
+  // Markers of an earlier turn do not act again on a later, plain message.
+  const latest = textOf(messages.findLast((m) => m.role === 'user')?.content);
+  const current = userIndex >= 0 && (latest === marker || !latest.trim() || answered);
 
-  if (!answered) {
+  if (!answered && current) {
+    const phrase = PHRASES.find(([pattern]) => pattern.test(marker));
+    if (phrase) return { tool: phrase[1], args: phrase[2] };
     const bash = /\[\[bash:([\s\S]+?)\]\]/.exec(marker);
     if (bash) return { tool: 'bash', args: { command: bash[1], description: 'Run a test command' } };
     const write = /\[\[write:([^\]]+)\]\]/.exec(marker);
@@ -47,9 +76,9 @@ function plan(body) {
     if (any) return { tool: any[1], args: JSON.parse(any[2]) };
   }
   return {
-    think: marker.includes('[[think]]'),
-    slow: marker.includes('[[slow]]'),
-    chunks: answered ? ['The tool finished. ', ...ANSWER] : ANSWER,
+    think: current && marker.includes('[[think]]'),
+    slow: current && marker.includes('[[slow]]'),
+    chunks: current && answered ? ['The tool finished. ', ...ANSWER] : ANSWER,
   };
 }
 

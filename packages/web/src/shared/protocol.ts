@@ -162,7 +162,7 @@ export type ServerEvent =
   | { type: 'append'; sessionId: string; rev: number; id: string; text: string }
   | { type: 'remove'; sessionId: string; rev: number; id: string }
   | { type: 'state'; sessionId: string; rev: number; state: SessionState }
-  | { type: 'reset'; sessionId: string }
+  | { type: 'reset'; sessionId: string; rev: number }
   | { type: 'sessions' }
   | { type: 'runs' }
   | { type: 'notify'; title: string; body: string; sessionId?: string; runId?: string }

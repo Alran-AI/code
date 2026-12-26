@@ -9,6 +9,7 @@ import { TUI_ACP_AVAILABLE_COMMANDS } from '../../src/acp/commands.js';
 import { TuiFailure } from '../../src/failure.js';
 import { createTuiAcpAgent } from '../../src/acp/agent.js';
 import { TuiAcpPromptContinuation } from '../../src/acp/prompt-continuation.js';
+import { TuiAcpPromptContinuation } from '../../src/acp/prompt-continuation.js';
 import type { TuiAcpRuntime } from '../../src/acp/runtime.js';
 import type { TuiContextSnapshotResponse, TuiRuntimeDiagnostics } from '../../src/runtime/port.js';
 import type { TuiStreamEvent } from '../../src/runtime/stream-events.js';
@@ -1178,6 +1179,7 @@ describe('Alran Code ACP agent', () => {
             fork: {},
             resume: {},
             close: {},
+            delete: {},
           },
         },
         authMethods: [
@@ -6703,3 +6705,110 @@ function planReviewEvent(index: number): TuiRuntimeEvent {
     },
   };
 }
+
+describe('Alran Code ACP hooks for the web', () => {
+  const connect = async (
+    runtime: ReturnType<typeof createRuntime>['runtime'],
+    run: (agent: acp.ClientContext, updates: acp.SessionNotification[]) => Promise<void>,
+  ) => {
+    const updates: acp.SessionNotification[] = [];
+    const client = acp
+      .client({ name: 'test-client' })
+      .onNotification(acp.methods.client.session.update, ({ params }) => updates.push(params));
+    await client.connectWith(createTuiAcpAgent({ runtime, version: '1.2.3' }), async (agent) => {
+      await agent.request(acp.methods.agent.initialize, {
+        protocolVersion: acp.PROTOCOL_VERSION,
+        clientCapabilities: {},
+      });
+      await run(agent, updates);
+    });
+  };
+
+  it('deletes a persisted session', async () => {
+    const test = createRuntime();
+    await connect(test.runtime, async (agent) => {
+      await agent.request(acp.methods.agent.session.delete, { sessionId: 'session-1' });
+    });
+    expect(test.runtime.deleteSession).toHaveBeenCalledWith('session-1');
+  });
+
+  it('lists the status of a session beside the ACP fields', async () => {
+    const test = createRuntime();
+    vi.mocked(test.runtime.listSessionPage).mockResolvedValueOnce({
+      sessions: [{ sessionId: 's', workspaceDir: '/workspace', status: 'started' }],
+      hasMore: false,
+    } as never);
+    await connect(test.runtime, async (agent) => {
+      const list = await agent.request(acp.methods.agent.session.list, {});
+      expect(list.sessions[0]?._meta).toEqual({ 'alran-code/session': { status: 'started' } });
+    });
+  });
+
+  it('forks from the named assistant message', async () => {
+    const test = createRuntime();
+    vi.mocked(test.runtime.getSession).mockResolvedValue({ sessionId: 'session-1', workspaceDir: '/workspace' });
+    await connect(test.runtime, async (agent) => {
+      await agent.request(acp.methods.agent.session.fork, {
+        sessionId: 'session-1',
+        cwd: '/workspace',
+        _meta: { 'alran-code/forkMessageId': 'answer-2' },
+      });
+    });
+    expect(test.runtime.getSessionForkOptions).toHaveBeenCalledWith('session-1', 'answer-2');
+    expect(test.runtime.forkSession).toHaveBeenCalledWith(
+      expect.objectContaining({ assistantMessageId: 'answer-2' }),
+    );
+  });
+
+  it('reports usage without the raw provider payload, and searches history', async () => {
+    const test = createRuntime([], {
+      sessionUsage: { rows: [{ model: 'm', inputTokens: 3, rawJson: 'secret' }] },
+    });
+    vi.mocked(test.runtime.listSessionPage).mockResolvedValue({
+      sessions: [{ sessionId: 's', workspaceDir: '/workspace', title: 'Chat' }],
+      hasMore: false,
+    } as never);
+    vi.mocked(test.runtime.listMessagePage).mockResolvedValue({
+      messages: [{ id: 'm1', role: 'assistant', content: 'The needle is here.' }],
+      hasMore: false,
+    } as never);
+    await connect(test.runtime, async (agent) => {
+      await expect(agent.request('alran/session/usage', { sessionId: 's' })).resolves.toMatchObject({
+        rows: [{ model: 'm', inputTokens: 3 }],
+      });
+      const usage = await agent.request('alran/session/usage', { sessionId: 's' });
+      expect(JSON.stringify(usage)).not.toContain('secret');
+      await expect(agent.request('alran/session/search', { query: 'NEEDLE' })).resolves.toMatchObject({
+        results: [{ sessionId: 's', hits: [{ role: 'assistant', messageId: 'm1' }] }],
+        scanned: 1,
+        truncated: false,
+      });
+      await expect(agent.request('alran/session/search', { query: ' ' })).rejects.toThrow();
+    });
+  });
+});
+
+describe('ACP prompt continuation after a question', () => {
+  const event = (value: Record<string, unknown>) => ({ sessionId: 's', ...value }) as never;
+
+  it('keeps following when the answered question is dismissed before the next Turn starts', async () => {
+    const continuation = new TuiAcpPromptContinuation('s', 'turn-1');
+    continuation.observe(event({ type: 'questionnaire.ask', request: { id: 'q' } }));
+    continuation.observe(event({ type: 'session.finish', turnId: 'turn-1' }));
+    continuation.settleQuestionnaire('q', true);
+    continuation.observe(event({ type: 'questionnaire.dismiss', requestId: 'q' }));
+    continuation.observe(event({ type: 'session.start', turnId: 'turn-2' }));
+    await expect(
+      continuation.waitForTransition('turn-1', new AbortController().signal),
+    ).resolves.toEqual({ kind: 'continue', turnId: 'turn-2' });
+  });
+
+  it('ends when the question is dismissed without an answer', async () => {
+    const continuation = new TuiAcpPromptContinuation('s', 'turn-1');
+    continuation.observe(event({ type: 'questionnaire.ask', request: { id: 'q' } }));
+    continuation.observe(event({ type: 'questionnaire.dismiss', requestId: 'q' }));
+    await expect(
+      continuation.waitForTransition('turn-1', new AbortController().signal),
+    ).resolves.toEqual({ kind: 'end' });
+  });
+});

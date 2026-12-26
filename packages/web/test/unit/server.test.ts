@@ -1,0 +1,257 @@
+import { mkdtempSync, mkdirSync, rmSync, statSync, writeFileSync } from 'node:fs';
+import { createServer, request } from 'node:http';
+import { tmpdir } from 'node:os';
+import path from 'node:path';
+import { fileURLToPath } from 'node:url';
+
+import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+
+import { startWebServer, type WebServer } from '../../src/server/server.js';
+import type { SessionSummary, Snapshot } from '../../src/shared/protocol.js';
+
+const agent = fileURLToPath(new URL('../fixtures/mock-acp-agent.mjs', import.meta.url));
+let dir: string;
+let server: WebServer;
+let cookie: string;
+
+/** `fetch` does not let a test choose Host or Origin. */
+function raw(
+  target: string,
+  options: { method?: string; headers?: Record<string, string>; body?: string; port?: number } = {},
+): Promise<{ status: number; headers: Record<string, unknown>; text: string }> {
+  return new Promise((resolve, reject) => {
+    const sent = request(
+      { host: '127.0.0.1', port: options.port ?? server.port, path: target, method: options.method ?? 'GET', headers: options.headers },
+      (response) => {
+        let text = '';
+        response.on('data', (chunk) => (text += chunk));
+        response.on('end', () => resolve({ status: response.statusCode!, headers: response.headers, text }));
+      },
+    );
+    sent.on('error', reject);
+    sent.end(options.body);
+  });
+}
+
+const api = async <T>(target: string, body?: unknown, method?: string): Promise<{ status: number; body: T }> => {
+  const response = await raw(target, {
+    method: method ?? (body === undefined ? 'GET' : 'POST'),
+    headers: { cookie, ...(body === undefined ? {} : { 'content-type': 'application/json' }) },
+    ...(body === undefined ? {} : { body: JSON.stringify(body) }),
+  });
+  return { status: response.status, body: JSON.parse(response.text) as T };
+};
+
+async function until<T>(read: () => Promise<T>, done: (value: T) => boolean): Promise<T> {
+  for (let tries = 0; tries < 200; tries += 1) {
+    const value = await read();
+    if (done(value)) return value;
+    await new Promise((resolve) => setTimeout(resolve, 25));
+  }
+  throw new Error('Timed out');
+}
+
+const snapshot = (id: string) => api<Snapshot>(`/api/sessions/${id}`).then((r) => r.body);
+const texts = (value: Snapshot) => value.entries.map((entry) => ('text' in entry ? entry.text : entry.kind));
+
+beforeAll(async () => {
+  dir = mkdtempSync(path.join(tmpdir(), 'alran-web-server-'));
+  const assets = path.join(dir, 'assets');
+  mkdirSync(path.join(dir, 'workspace'), { recursive: true });
+  mkdirSync(assets);
+  writeFileSync(path.join(assets, 'index.html'), '<!doctype html><title>Alran</title>');
+  server = await startWebServer({
+    dataDir: path.join(dir, 'data'),
+    host: '127.0.0.1',
+    port: 0,
+    version: 'test',
+    assetsDir: assets,
+    alran: [process.execPath, agent],
+    env: { ...process.env, HOME: dir, MOCK_ACP_CWD: path.join(dir, 'workspace') },
+  });
+  const login = await raw(`/login?token=${server.token}`, { headers: { host: `127.0.0.1:${server.port}` } });
+  cookie = String((login.headers['set-cookie'] as string[])[0]).split(';')[0]!;
+});
+
+afterAll(async () => {
+  await server.close();
+  rmSync(dir, { recursive: true, force: true });
+});
+
+describe('access', () => {
+  it('sets an HttpOnly cookie for the right token and keeps the token file private', async () => {
+    const login = await raw(`/login?token=${server.token}`);
+    expect(login.status).toBe(303);
+    expect(String(login.headers['set-cookie'])).toMatch(/^alran_web_session=[a-f0-9]+;.*HttpOnly; SameSite=Strict/u);
+    expect(statSync(path.join(dir, 'data', 'web', 'token')).mode & 0o777).toBe(0o600);
+  });
+
+  it('rejects a wrong token with 401 and a missing cookie with 401', async () => {
+    expect((await raw('/login?token=wrong')).status).toBe(401);
+    const json = { 'content-type': 'application/json' };
+    expect((await raw('/api/login', { method: 'POST', headers: json, body: '{"token":"wrong"}' })).status).toBe(401);
+    expect((await raw('/api/sessions')).status).toBe(401);
+    expect((await raw('/api/events')).status).toBe(401);
+  });
+
+  it('rejects a foreign Origin or Host with 403, also on streams and pages', async () => {
+    const foreign = [
+      { origin: 'http://evil.example' },
+      { origin: `http://127.0.0.1:${server.port + 1}` },
+      { origin: `https://127.0.0.1:${server.port}` },
+      { origin: 'null' },
+      { host: `evil.example:${server.port}` },
+      { 'sec-fetch-site': 'same-site' },
+    ];
+    for (const headers of foreign) {
+      expect((await raw('/api/sessions', { headers: { cookie, ...headers } })).status, JSON.stringify(headers)).toBe(403);
+      expect((await raw('/api/events', { headers: { cookie, ...headers } })).status).toBe(403);
+    }
+    expect((await raw('/', { headers: { host: 'evil.example' } })).status).toBe(403);
+  });
+
+  it('treats localhost and 127.0.0.1 on the same port as one origin', async () => {
+    for (const host of ['localhost', '127.0.0.1']) {
+      for (const from of ['localhost', '127.0.0.1']) {
+        const response = await raw('/api/preferences', {
+          method: 'POST',
+          headers: { cookie, host: `${host}:${server.port}`, origin: `http://${from}:${server.port}`, 'content-type': 'application/json' },
+          body: '{"theme":"dark"}',
+        });
+        expect(response.status, `${from} to ${host}`).toBe(200);
+      }
+    }
+  });
+
+  it('does not serve files outside the app', async () => {
+    expect((await raw('/%2e%2e/data/web/token.txt')).status).toBe(404);
+    expect((await raw('/s/anything')).text).toContain('<title>Alran</title>');
+  });
+});
+
+describe('sessions over ACP', () => {
+  it('shows a session that was started elsewhere, with its history', async () => {
+    const list = (await api<SessionSummary[]>('/api/sessions')).body;
+    expect(list.find((item) => item.id === 'tui-session')).toMatchObject({ title: 'Started in the terminal', status: 'done' });
+    expect(texts(await snapshot('tui-session'))).toEqual(['Hello from the TUI', 'An answer in the TUI.']);
+  });
+
+  it('creates a session, answers, and keeps the history when read again', async () => {
+    const workspace = path.join(dir, 'workspace');
+    const { body } = await api<{ sessionId: string }>('/api/sessions', { cwd: workspace, prompt: { text: 'ping' } });
+    const done = await until(() => snapshot(body.sessionId), (value) => !value.state.running && value.entries.length === 2);
+    expect(texts(done)).toEqual(['ping', 'Echo: ping']);
+    expect(texts(await snapshot(body.sessionId))).toEqual(['ping', 'Echo: ping']);
+  });
+
+  it('asks for permission, reports needs-you and passes the answer on', async () => {
+    await api('/api/sessions/tui-session/prompt', { text: 'permission please' });
+    const asking = await until(() => snapshot('tui-session'), (value) => value.state.permissions.length === 1);
+    expect((await api<SessionSummary[]>('/api/sessions')).body.find((item) => item.id === 'tui-session')?.status).toBe('needs-you');
+    const [request_] = asking.state.permissions;
+    await api(`/api/sessions/tui-session/permissions/${request_!.id}`, { optionId: 'allow-once' });
+    const done = await until(() => snapshot('tui-session'), (value) => !value.state.running);
+    expect(texts(done).at(-1)).toBe('You chose allow-once.');
+    expect((await api(`/api/sessions/tui-session/permissions/${request_!.id}`, { optionId: 'deny' })).status).toBe(409);
+  });
+
+  it('queues while busy, refuses a second send, and stops', async () => {
+    const workspace = path.join(dir, 'workspace');
+    const { body } = await api<{ sessionId: string }>('/api/sessions', { cwd: workspace, prompt: { text: 'slow one' } });
+    const url = `/api/sessions/${body.sessionId}`;
+    expect((await api(`${url}/prompt`, { text: 'again' })).status).toBe(409);
+    expect((await api(`${url}/prompt`, { text: 'later', mode: 'queue' })).body).toEqual({ result: 'queued' });
+    await until(() => snapshot(body.sessionId), (value) => value.entries.length === 2);
+    await api(`${url}/cancel`, {});
+    const stopped = await until(() => snapshot(body.sessionId), (value) => !value.state.running);
+    expect(stopped.state.stopReason).toBe('cancelled');
+    expect(stopped.state.queue).toEqual([]);
+    expect(texts(stopped).at(-1)).toBe('Stopped');
+  });
+
+  it('sends a message next when the turn can no longer be steered', async () => {
+    const { body } = await api<{ sessionId: string }>('/api/sessions', { cwd: path.join(dir, 'workspace'), prompt: { text: 'slow two' } });
+    const url = `/api/sessions/${body.sessionId}`;
+    const image = { name: 'a.png', mimeType: 'image/png', data: 'AA==' };
+    expect((await api(`${url}/prompt`, { text: 'look', mode: 'steer', attachments: [image] })).status).toBe(409);
+    expect(await api(`${url}/prompt`, { text: 'one more', mode: 'steer' })).toMatchObject({ status: 200, body: { result: 'queued' } });
+    const done = await until(() => snapshot(body.sessionId), (value) => !value.state.running && texts(value).includes('Echo: one more'));
+    expect(done.state.queue).toEqual([]);
+
+    await api(`${url}/prompt`, { text: 'slow three' });
+    expect(await api(`${url}/prompt`, { text: 'after delivery closed', mode: 'steer' })).toMatchObject({ status: 200, body: { result: 'queued' } });
+    await until(() => snapshot(body.sessionId), (value) => !value.state.running && texts(value).includes('Echo: after delivery closed'));
+  });
+
+  it('keeps pin, rename and archive in the web data only', async () => {
+    await api('/api/sessions/tui-session/mark', { title: 'Renamed here', pinned: true });
+    const list = (await api<SessionSummary[]>('/api/sessions')).body;
+    expect(list.find((item) => item.id === 'tui-session')).toMatchObject({ title: 'Renamed here', pinned: true });
+  });
+
+  it('deletes through ACP and answers 404 afterwards', async () => {
+    const { body } = await api<{ sessionId: string }>('/api/sessions', { cwd: path.join(dir, 'workspace') });
+    expect((await api(`/api/sessions/${body.sessionId}`, undefined, 'DELETE')).status).toBe(200);
+    expect((await api(`/api/sessions/${body.sessionId}`)).status).toBe(404);
+  });
+});
+
+describe('events', () => {
+  function read(lastId: string | undefined, count: number): Promise<{ id: string; type: string }[]> {
+    return new Promise((resolve, reject) => {
+      const found: { id: string; type: string }[] = [];
+      let buffer = '';
+      const sent = request(
+        { host: '127.0.0.1', port: server.port, path: '/api/events', headers: { cookie, ...(lastId ? { 'last-event-id': lastId } : {}) } },
+        (response) => {
+          response.on('data', (chunk) => {
+            buffer += chunk;
+            const blocks = buffer.split('\n\n');
+            buffer = blocks.pop()!;
+            for (const block of blocks) {
+              const id = /^id: (.+)$/mu.exec(block)?.[1];
+              const data = /^data: (.+)$/mu.exec(block)?.[1];
+              if (id && data) found.push({ id, type: (JSON.parse(data) as { type: string }).type });
+            }
+            if (found.length >= count) {
+              sent.destroy();
+              resolve(found);
+            }
+          });
+        },
+      );
+      sent.on('error', reject);
+      sent.end();
+    });
+  }
+
+  it('replays exactly what a reconnecting browser missed', async () => {
+    const [hello] = await read(undefined, 1);
+    await api('/api/sessions/tui-session/mark', { pinned: false });
+    await api('/api/sessions/tui-session/mark', { pinned: true });
+    const missed = await read(hello!.id, 2);
+    const [epoch, start] = hello!.id.split(':');
+    expect(missed.slice(0, 2).map((event) => event.id)).toEqual([`${epoch}:${Number(start) + 1}`, `${epoch}:${Number(start) + 2}`]);
+  });
+
+  it('asks a browser from another server run to fetch everything again', async () => {
+    expect((await read('00000000:5', 1))[0]?.type).toBe('resync');
+  });
+});
+
+it('takes the next free port when the wanted one is busy', async () => {
+  const blocker = createServer();
+  await new Promise<void>((done) => blocker.listen(0, '127.0.0.1', done));
+  const wanted = (blocker.address() as { port: number }).port;
+  const other = await startWebServer({
+    dataDir: path.join(dir, 'other'),
+    host: '127.0.0.1',
+    port: wanted,
+    version: 'test',
+    assetsDir: path.join(dir, 'assets'),
+    alran: [process.execPath, agent],
+  });
+  expect(other.port).toBeGreaterThan(wanted);
+  await other.close();
+  blocker.close();
+});

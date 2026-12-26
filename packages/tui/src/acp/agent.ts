@@ -1821,21 +1821,22 @@ function toAcpSessionInfo(session: TuiSession): acp.SessionInfo[] {
       cwd,
       ...(session.title ? { title: session.title } : {}),
       ...(updatedAt ? { updatedAt } : {}),
-      _meta: { 'alran-code/session': sessionMeta(session) },
+      ...sessionMeta(session),
     },
   ];
 }
 
 /** Session facts ACP's `SessionInfo` has no field for. */
-function sessionMeta(session: TuiSession): Record<string, unknown> {
+function sessionMeta(session: TuiSession): { _meta?: Record<string, unknown> } {
   const createdAt = toIsoTimestamp(session.createdAt);
-  return {
+  const facts = {
     ...(session.status ? { status: session.status } : {}),
     ...(session.errorMessage ? { errorMessage: session.errorMessage } : {}),
     ...(session.archived ? { archived: true } : {}),
     ...(session.model ? { model: session.model } : {}),
     ...(createdAt ? { createdAt } : {}),
   };
+  return Object.keys(facts).length > 0 ? { _meta: { 'alran-code/session': facts } } : {};
 }
 
 function toIsoTimestamp(value: number | string | undefined): string | undefined {

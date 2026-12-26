@@ -31,10 +31,9 @@ export async function createSandbox(mock, { cli = builtCli } = {}) {
     no_proxy: '',
     ALRAN_DATA_DIR: dataDir,
     ALRAN_PROVIDER_API_KEY: 'fixture-only-key',
-    ALRAN_TEST_ALLOWED_ORIGIN: mock.origin,
-    ALRAN_TEST_NETWORK_AUDIT: path.join(dataDir, 'network-audit.log'),
-    ALRAN_TEST_MANAGED_OFFLINE: '1',
-    NODE_OPTIONS: `--import=${path.join(root, 'test/network-deny.mjs')}`,
+    // The list of processes, and stopping them, is limited to this sandbox's own.
+    ALRAN_WEB_PROCESS_SCOPE: 'data-dir',
+    NODE_OPTIONS: `--import=${new URL('./loopback-only.mjs', import.meta.url).href}`,
   };
   delete env.ALRAN_WEB_PORT;
   delete env.ALRAN_WEB_HOST;

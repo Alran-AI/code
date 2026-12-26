@@ -72,6 +72,7 @@ export class Transcript {
     if (content.type === 'text') text = content.text;
     else if (content.type === 'image') image = { mimeType: content.mimeType, data: content.data };
     else if (content.type === 'resource_link') text = content.title ?? content.name;
+    if (kind === 'user') text = readableAnswer(text);
     if (!text && !image) return [];
     const last = this.entries.at(-1);
     if (last && last.kind === kind && (last as TextEntry).messageId === messageId) {
@@ -179,6 +180,16 @@ export class Transcript {
         return [];
     }
   }
+}
+
+/**
+ * The history holds the answer to a question as a tagged block for the model,
+ * followed by the same answer in words. People get the words.
+ */
+function readableAnswer(text: string): string {
+  if (!text.startsWith('<questionnaire-response>')) return text;
+  const words = text.replace(/^<questionnaire-response>[\s\S]*?<\/questionnaire-response>\s*/u, '');
+  return words.trim() || 'Answered a question';
 }
 
 function toolStatus(status: string | null | undefined): ToolStatus | undefined {

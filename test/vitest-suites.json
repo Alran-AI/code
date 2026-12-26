@@ -5,6 +5,8 @@
       "test/windows-contract.test.mjs"
     ],
     "capability": [
+      "packages/web/test/unit/parts.test.ts",
+      "packages/web/test/unit/server.test.ts",
       "packages/agent-core/test/unit/bash-subprocess-env.test.ts",
       "packages/agent-core/test/unit/event-bridge/converters.test.ts",
       "packages/agent-core/test/unit/event-bridge/decode-timing.test.ts",

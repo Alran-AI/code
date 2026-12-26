@@ -462,10 +462,12 @@ export async function startWebServer(options: WebServerOptions): Promise<WebServ
       else if (error instanceof NotFound) status = 404;
       else if (error instanceof Conflict) status = 409;
       else if (error instanceof NeedsLogin) [status, code] = [409, 'needs-login'];
+      // ACP errors say what happened in `data`; "Internal error" alone helps nobody.
       const data = (error as { data?: unknown })?.data;
+      const detail = typeof data === 'string' ? data : (data as { details?: unknown } | undefined)?.details;
       const message =
         (error instanceof Error ? error.message : String(error)) +
-        (typeof data === 'string' ? `: ${data}` : '');
+        (typeof detail === 'string' ? `: ${detail}` : '');
       if (status >= 500) log(`${request.method} ${request.url?.split('?')[0]}: ${message}`);
       if (response.headersSent) response.end();
       else sendJson(request, response, status, { error: message, ...(code ? { code } : {}) });

@@ -67,6 +67,9 @@ export class TuiAcpPromptContinuation {
   settleQuestionnaire(requestId: string, continued: boolean): void {
     const turnId = this.questionTurnByRequestId.get(requestId);
     if (!turnId) return;
+    // The Runtime closes an answered question with `questionnaire.dismiss`. That must not undo the
+    // answer, or the Prompt would end before the continuation Turn it started.
+    if (this.questionnaireOutcomes.get(turnId) === true) return;
     this.questionnaireOutcomes.set(turnId, continued);
     this.wake();
   }

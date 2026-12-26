@@ -72,6 +72,15 @@ export interface SessionsOptions {
   readonly notify: (title: string, body: string, sessionId: string) => void;
 }
 
+/**
+ * Whether steering was refused because the Turn had ended: ACP says "invalid
+ * params" when it knows, the runtime rejects the delivery when it only just did.
+ */
+function turnWasOver(error: unknown): boolean {
+  const { code, data } = error as { code?: number; data?: { details?: unknown } };
+  return code === -32602 || /Turn was rejected/u.test(String(data?.details ?? ''));
+}
+
 export class NeedsLogin extends Error {
   constructor() {
     super('Sign in first: run `alran login` in a terminal.');
@@ -551,7 +560,7 @@ export class Sessions {
       }
       live.state.todos = live.transcript.todos;
       live.rev += 1;
-      this.options.hub.publish({ type: 'reset', sessionId: live.id });
+      this.options.hub.publish({ type: 'reset', sessionId: live.id, rev: live.rev });
       void this.readContext(live).catch(() => undefined);
     })().finally(() => (live.loading = undefined));
     return live.loading;
@@ -680,13 +689,26 @@ export class Sessions {
     if (!body.text.trim() && !body.attachments?.length) throw new Conflict('Write a message first.');
     const live = await this.attach(sessionId);
     if (live.state.running) {
-      if (body.mode === 'steer') {
-        await this.call('alran/session/steer', { sessionId, text: body.text });
-        this.emit(live, [live.transcript.user(body.text)]);
-        return 'steered';
+      if (body.mode !== 'steer' && body.mode !== 'queue') {
+        throw new Conflict('The session is busy. Steer it or queue the message.');
       }
-      if (body.mode !== 'queue') throw new Conflict('The session is busy. Steer it or queue the message.');
-      if (body.attachments?.length) throw new Conflict('Attachments cannot be queued. Send them when the turn is over.');
+      if (body.attachments?.length) {
+        throw new Conflict('Attachments cannot join a running turn. Send them when it is over.');
+      }
+      if (body.mode === 'steer') {
+        try {
+          await this.call('alran/session/steer', { sessionId, text: body.text });
+          this.emit(live, [live.transcript.user(body.text)]);
+          return 'steered';
+        } catch (error) {
+          // The turn was ending while the message was on its way: it goes next.
+          if (!turnWasOver(error)) throw error;
+          if (!live.state.running) {
+            this.run(live, body);
+            return 'sent';
+          }
+        }
+      }
       live.state.queue = [...live.state.queue, { id: randomUUID(), text: body.text }];
       this.changed(live);
       return 'queued';
