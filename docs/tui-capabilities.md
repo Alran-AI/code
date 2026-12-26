@@ -114,10 +114,13 @@ the setting that fired. The 20-minute overall request limit still applies.
 
 Automatic compaction starts before a model request whose context exceeds the
 built-in trigger. That trigger reserves the configured output limit (capped at a
-quarter of the window) and then takes 95% of the remainder, so it lands between
-about 70% and 95% of the context window depending on the model. Large tool
-results and the serialized request size can also start compaction on their own;
-tool-result reduction is configured separately under `toolResultCompaction`.
+quarter of the window) and then takes 95% of the remainder, landing between
+about 70% and 95% of the context window for large windows depending on the model.
+The result is additionally capped by the Provider input limit, so for small
+context windows it can land below 70% (the Provider input limit reserves a fixed
+token budget for output). Large tool results and the serialized request size can
+also start compaction on their own; tool-result reduction is configured separately
+under `toolResultCompaction`.
 
 To compact earlier, for example to keep requests smaller, set an upper bound in
 the data directory's `config.yaml`:
