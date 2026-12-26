@@ -32,6 +32,7 @@
     "packages/shared",
     "packages/tui",
     "packages/ultra",
+    "packages/web",
     "third_party/pi-mono/packages/agent",
     "third_party/pi-mono/packages/ai",
     "third_party/pi-mono/packages/coding-agent",

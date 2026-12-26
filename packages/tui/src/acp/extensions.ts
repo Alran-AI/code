@@ -26,6 +26,11 @@ export const TUI_ACP_EXTENSION_METHODS = [
   ...TUI_ACP_GOAL_METHODS,
   'alran/session/delegation/get',
   'alran/session/delegation/stop',
+  'alran/session/usage',
+  'alran/session/search',
+  'alran/catalog/get',
+  'alran/catalog/select_model',
+  'alran/catalog/set_permission_mode',
 ] as const;
 
 export const TUI_ACP_EXTENSION_NOTIFICATIONS = [

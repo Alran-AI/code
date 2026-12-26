@@ -42,6 +42,7 @@ import { registerMascotCommand } from './mascot-command.js';
 import { registerAccountCommands } from './account-commands.js';
 import { registerCiCommand } from './ci-command.js';
 import { registerUltraCommand } from './ultra-command.js';
+import { registerWebCommand } from './web-command.js';
 import { registerLinkCommands } from './link-commands.js';
 
 export type { TuiInteractiveLaunchRequest } from './contract.js';
@@ -80,6 +81,20 @@ export interface CreateTuiProgramOptions {
   commandContributions?: readonly TuiCliCommandContribution[];
 }
 
+/**
+ * The process title replaces the command line in `ps` and /proc. Naming the
+ * commands that run without a terminal keeps them recognizable there, which
+ * `alran web` uses for its list of agents.
+ */
+function nameProcess(command: Command): void {
+  let top = command;
+  while (top.parent?.parent) top = top.parent;
+  const name = top.name();
+  if (name === 'acp' || name === 'exec' || name === 'ultra' || name === 'web') {
+    process.title = `alran-code ${name}`;
+  }
+}
+
 export function createTuiProgram(options: CreateTuiProgramOptions): Command {
   let activeLane: string | undefined;
   const withLane = <T extends object>(request: T): T & { lane?: string } => ({
@@ -111,6 +126,7 @@ export function createTuiProgram(options: CreateTuiProgramOptions): Command {
 
   program.hook('preAction', (_program, actionCommand) => {
     rejectUnsupportedSystemPromptOptions(actionCommand);
+    nameProcess(actionCommand);
     activeLane = (options.resolveLane ?? resolveTuiManagedBackendLane)(
       program.opts<{ lane?: string }>().lane,
     );
@@ -162,6 +178,9 @@ export function createTuiProgram(options: CreateTuiProgramOptions): Command {
 
   // Auto Approve: `alran auto stats | why <id> | verify`.
   registerAutoApproveCommand(program);
+
+  // The local web control center: `alran web`.
+  registerWebCommand(program);
 
   const acp = applySystemPromptCliOptions(
     program

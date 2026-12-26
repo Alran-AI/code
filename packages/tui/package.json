@@ -34,6 +34,7 @@
     "@alran/oauth-lease-protocol": "workspace:*",
     "@alran/shared": "workspace:^",
     "@alran/ultra": "workspace:^",
+    "@alran/web": "workspace:^",
     "@earendil-works/pi-coding-agent": "workspace:*",
     "ajv": "8.18.0",
     "chalk": "^5",
