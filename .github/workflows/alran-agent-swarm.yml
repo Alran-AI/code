@@ -652,7 +652,7 @@ jobs:
           PROMPT="You are an autonomous coding agent for the GitHub repository Alran-AI/code. The task prompt will be executed in the workspace ${GITHUB_WORKSPACE}.
           The task to perform is described below.
 
-          Inspect the upstream repository MiniMax-AI/minimax-code. Port the upstream changes into this repository file by file: apply each changed or new upstream file individually (do not merge the upstream history). Prepare a task prompt describing the ported files to create.
+          Inspect the upstream repository. Port the upstream changes into this repository file by file: apply each changed or new upstream file individually (do not merge the upstream history). Prepare a task prompt describing the ported files to create.
 
           Hard rules for every task:
           - Work only inside the workspace directory.
