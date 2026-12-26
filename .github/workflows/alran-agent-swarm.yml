@@ -108,7 +108,7 @@ jobs:
       - name: stagger job start
         run: |
           set -euo pipefail
-          sleep 10
+          sleep 30
       - name: skip lane if it already has an open PR
         id: skip_lane
         run: |
@@ -169,7 +169,7 @@ jobs:
       - name: stagger job start
         run: |
           set -euo pipefail
-          sleep 20
+          sleep 60
       - name: skip lane if it already has an open PR
         id: skip_lane
         run: |
@@ -230,7 +230,7 @@ jobs:
       - name: stagger job start
         run: |
           set -euo pipefail
-          sleep 30
+          sleep 90
       - name: skip lane if it already has an open PR
         id: skip_lane
         run: |
@@ -291,7 +291,7 @@ jobs:
       - name: stagger job start
         run: |
           set -euo pipefail
-          sleep 40
+          sleep 120
       - name: skip lane if it already has an open PR
         id: skip_lane
         run: |
@@ -352,7 +352,7 @@ jobs:
       - name: stagger job start
         run: |
           set -euo pipefail
-          sleep 50
+          sleep 150
       - name: skip lane if it already has an open PR
         id: skip_lane
         run: |
@@ -413,7 +413,7 @@ jobs:
       - name: stagger job start
         run: |
           set -euo pipefail
-          sleep 60
+          sleep 180
       - name: skip lane if it already has an open PR
         id: skip_lane
         run: |
@@ -474,7 +474,7 @@ jobs:
       - name: stagger job start
         run: |
           set -euo pipefail
-          sleep 70
+          sleep 210
       - name: select own-branch PRs
         id: select_prs
         run: |
@@ -564,7 +564,7 @@ jobs:
       - name: stagger job start
         run: |
           set -euo pipefail
-          sleep 80
+          sleep 240
       - name: configure alran gateway provider
         env:
           NVIDIA_NIM_TOKEN_1: ${{ secrets.NVIDIA_NIM_TOKEN_1 }}
@@ -615,7 +615,7 @@ jobs:
       - name: stagger job start
         run: |
           set -euo pipefail
-          sleep 90
+          sleep 270
       - name: select issue
         id: select_issue
         run: |
@@ -680,7 +680,7 @@ jobs:
       - name: stagger job start
         run: |
           set -euo pipefail
-          sleep 110
+          sleep 300
       - name: configure alran gateway provider
         env:
           NVIDIA_NIM_TOKEN_1: ${{ secrets.NVIDIA_NIM_TOKEN_1 }}
