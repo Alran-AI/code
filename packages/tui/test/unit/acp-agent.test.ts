@@ -9,7 +9,6 @@ import { TUI_ACP_AVAILABLE_COMMANDS } from '../../src/acp/commands.js';
 import { TuiFailure } from '../../src/failure.js';
 import { createTuiAcpAgent } from '../../src/acp/agent.js';
 import { TuiAcpPromptContinuation } from '../../src/acp/prompt-continuation.js';
-import { TuiAcpPromptContinuation } from '../../src/acp/prompt-continuation.js';
 import type { TuiAcpRuntime } from '../../src/acp/runtime.js';
 import type { TuiContextSnapshotResponse, TuiRuntimeDiagnostics } from '../../src/runtime/port.js';
 import type { TuiStreamEvent } from '../../src/runtime/stream-events.js';

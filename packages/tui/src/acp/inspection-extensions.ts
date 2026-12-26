@@ -93,31 +93,34 @@ export function registerTuiAcpInspectionExtensions(options: RegisterTuiAcpInspec
     let scanned = 0;
     let truncated = false;
     let cursor: string | undefined;
-    pages: do {
+    let stop = false;
+    do {
       const page = await runtime.listSessionPage({
         includeArchived: true,
         ...(cursor ? { cursor } : {}),
       });
       for (const session of page.sessions) {
         if (isTuiInternalSubagentSession(session) || !session.workspaceDir) continue;
-        if (signal.aborted) break pages;
+        stop = signal.aborted;
+        if (stop) break;
         if (scanned >= SEARCH_MAX_SESSIONS || now() > deadline || results.length >= params.limit) {
           truncated = true;
-          break pages;
+          stop = true;
+          break;
         }
         scanned += 1;
         const hits: Array<{ role: string; snippet: string; messageId?: string }> = [];
         for (const message of await options.loadHistory(session.sessionId, signal)) {
           if (message.role !== 'user' && message.role !== 'assistant') continue;
-          const text = buildTuiMessageParts(message)
+          const body = buildTuiMessageParts(message)
             .flatMap((part) => (part.type === 'text' ? [part.content] : []))
             .join('\n');
-          const at = text.toLocaleLowerCase().indexOf(needle);
+          const at = body.toLocaleLowerCase().indexOf(needle);
           if (at < 0) continue;
           const from = Math.max(0, at - SNIPPET_RADIUS);
           hits.push({
             role: message.role,
-            snippet: `${from > 0 ? '…' : ''}${text.slice(from, at + needle.length + SNIPPET_RADIUS)}`,
+            snippet: `${from > 0 ? '…' : ''}${body.slice(from, at + needle.length + SNIPPET_RADIUS)}`,
             ...(message.id ? { messageId: message.id } : {}),
           });
           if (hits.length >= SEARCH_MAX_HITS_PER_SESSION) break;
@@ -128,7 +131,7 @@ export function registerTuiAcpInspectionExtensions(options: RegisterTuiAcpInspec
         }
       }
       cursor = page.hasMore ? page.nextCursor : undefined;
-    } while (cursor);
+    } while (!stop && cursor);
     return { results, scanned, truncated };
   });
 }
