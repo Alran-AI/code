@@ -29,6 +29,7 @@ export async function startWorld(options = {}) {
     startOutput: started.stdout,
     async stop() {
       await box.alran(['web', 'stop']).catch(() => undefined);
+      await box.alran(['schedule', 'daemon', 'stop']).catch(() => undefined);
       await mock.close();
       box.remove();
     },

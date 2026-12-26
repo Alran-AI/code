@@ -166,6 +166,9 @@
       "@alran/runaway-guard": [
         "./packages/agent-modules/runaway-guard/src/index.ts"
       ],
+      "@alran/schedule": [
+        "./packages/schedule/src/index.ts"
+      ],
       "@alran/session-report": [
         "./packages/agent-modules/session-report/src/index.ts"
       ],

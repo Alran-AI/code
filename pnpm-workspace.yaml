@@ -22,6 +22,7 @@ packages:
   - "packages/agent-modules/permission"
   - "packages/agent-modules/plugin-hooks"
   - "packages/protocol"
+  - "packages/schedule"
   - "packages/agent-modules/runaway-guard"
   - "packages/agent-modules/session-report"
   - "packages/shared"

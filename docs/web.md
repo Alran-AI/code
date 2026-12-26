@@ -1,7 +1,7 @@
 # Alran web
 
 A local web control center for the Alran agents on one machine: ACP sessions,
-Ultra runs, running processes, Git, usage and models.
+Ultra runs, [schedules](schedule.md), running processes, Git, usage and models.
 
 ## Use
 
@@ -57,8 +57,13 @@ browser ──HTTP + SSE──▶ alran web ──ACP (stdio)──▶ alran acp
   the `alran ultra` command uses.
 - **Live updates** are Server-Sent Events with numbered ids. A reconnecting
   browser gets what it missed, or reads everything again.
-- **Web-only data** (pins, names, archive marks, prompts, schedules, settings)
-  lives in `<data dir>/web/`.
+- **Schedules** are those of [`alran schedule`](schedule.md), in
+  `<data dir>/schedule/`. Its background scheduler starts them, not the web
+  server, so they run while the browser is closed and the web server is off. The
+  web server starts the scheduler when it starts and schedules are waiting.
+  One-time runs that earlier versions kept in `meta.json` are moved there.
+- **Web-only data** (pins, names, archive marks, prompts, settings) lives in
+  `<data dir>/web/`.
 
 ## Large histories and slow disks
 

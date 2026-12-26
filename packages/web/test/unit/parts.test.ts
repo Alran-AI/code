@@ -9,7 +9,6 @@ import { EventHub } from '../../src/server/events.js';
 import { api } from '../../client/src/lib/api.js';
 import { matchFiles } from '../../src/server/git.js';
 import { MetaStore } from '../../src/server/meta.js';
-import { Scheduler } from '../../src/server/scheduler.js';
 import { networkMounts, onNetwork, within } from '../../src/server/paths.js';
 import { warningsFor } from '../../src/server/health.js';
 import { kindOf, looksLikeAlran } from '../../src/server/processes.js';
@@ -115,11 +114,14 @@ it('writes a systemd unit that keeps the data directory', () => {
   const unit = unitFile({ alran: ['/usr/bin/node', '/opt/al ran/cli.js'], settings: { host: '127.0.0.1', port: 4800 }, dataDir: '/home/x/.alran', path: '/usr/bin' });
   expect(unit).toContain('ExecStart="/usr/bin/node" "/opt/al ran/cli.js" "web" "--foreground" "--host" "127.0.0.1" "--port" "4800"');
   expect(unit).toContain('Environment="ALRAN_DATA_DIR=/home/x/.alran"');
+  expect(unit).toContain('KillMode=process');
 });
 
 it('recognizes Alran processes by their title or command line', () => {
   expect(looksLikeAlran(['alran-code'])).toBe(true);
   expect(looksLikeAlran(['alran-code acp'])).toBe(true);
+  expect(looksLikeAlran(['alran-code schedule'])).toBe(true);
+  expect(kindOf(['alran-code schedule'], false)).toBe('schedule');
   expect(looksLikeAlran(['/usr/bin/node', '/x/node_modules/alran/cli.js', 'exec'])).toBe(true);
   expect(looksLikeAlran(['/usr/bin/node', '/x/server.js'])).toBe(false);
   expect(looksLikeAlran(['grep', 'alran'])).toBe(false);
@@ -203,30 +205,5 @@ it('never takes a cancelled or broken answer for an empty one', async () => {
     await expect(api('/api/files')).rejects.toThrow(/did not arrive whole/u);
   } finally {
     vi.unstubAllGlobals();
-  }
-});
-
-it('starts a scheduled run later with the same choices, plan only included', async () => {
-  const dir = mkdtempSync(path.join(tmpdir(), 'alran-web-schedule-'));
-  try {
-    let now = 1_000;
-    const started: unknown[] = [];
-    const scheduler = new Scheduler(
-      new MetaStore(dir),
-      async (body) => (started.push(body), { runId: 'r', project: body.cwd }),
-      () => undefined,
-      () => now,
-    );
-    expect(() => scheduler.add({ cwd: '/w', goal: 'g', at: 500 })).toThrow(/future/u);
-    scheduler.add({ cwd: '/w', goal: 'g', budget: '1', worker: 'p/m', planOnly: true, at: 2_000 });
-    await scheduler.tick();
-    expect(started).toEqual([]);
-    now = 3_000;
-    await scheduler.tick();
-    await scheduler.tick();
-    expect(started).toEqual([{ cwd: '/w', goal: 'g', budget: '1', worker: 'p/m', planOnly: true }]);
-    expect(scheduler.list()).toMatchObject([{ state: 'started', runId: 'r' }]);
-  } finally {
-    rmSync(dir, { recursive: true, force: true });
   }
 });

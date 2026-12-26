@@ -1,10 +1,12 @@
-import { mkdtempSync, mkdirSync, rmSync, statSync, writeFileSync } from 'node:fs';
+import { mkdtempSync, mkdirSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import { createServer, request } from 'node:http';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+
+import type { Overview, RunRecord, ScheduleView } from '@alran/schedule';
 
 import { startWebServer, type WebServer } from '../../src/server/server.js';
 import type { SessionPage, Snapshot } from '../../src/shared/protocol.js';
@@ -266,6 +268,84 @@ describe('tens of thousands of sessions', () => {
     const found = await get<SessionPage>('/api/sessions?q=old%20task%201777');
     expect(found.sessions.map((item) => item.id)).toEqual(['old-1777']);
     await many.close();
+  });
+});
+
+describe('schedules', () => {
+  let other: WebServer;
+  let session: string;
+  let folder: string;
+  let spawned: string[];
+
+  const call = async <T>(target: string, body?: unknown, method?: string): Promise<{ status: number; body: T }> => {
+    const response = await raw(target, {
+      port: other.port,
+      method: method ?? (body === undefined ? 'GET' : 'POST'),
+      headers: { cookie: session, host: `127.0.0.1:${other.port}`, ...(body === undefined ? {} : { 'content-type': 'application/json' }) },
+      ...(body === undefined ? {} : { body: JSON.stringify(body) }),
+    });
+    return { status: response.status, body: JSON.parse(response.text) as T };
+  };
+
+  beforeAll(async () => {
+    const data = path.join(dir, 'scheduling');
+    folder = path.join(dir, 'workspace');
+    spawned = [];
+    mkdirSync(path.join(data, 'web'), { recursive: true });
+    // What an earlier version of the web kept for itself.
+    writeFileSync(
+      path.join(data, 'web', 'meta.json'),
+      JSON.stringify({ schedules: [{ id: 'old', at: Date.now() + 3_600_000, cwd: folder, goal: 'from before', budget: '2', state: 'pending' }] }),
+    );
+    other = await startWebServer({
+      dataDir: data,
+      host: '127.0.0.1',
+      port: 0,
+      version: 'test',
+      assetsDir: path.join(dir, 'assets'),
+      alran: [process.execPath, agent],
+      env: { ...process.env, HOME: dir, MOCK_ACP_CWD: folder },
+      scheduling: { autoStart: false, spawnRunner: (runId) => void spawned.push(runId) },
+    });
+    const login = await raw(`/login?token=${other.token}`, { port: other.port, headers: { host: `127.0.0.1:${other.port}` } });
+    session = String((login.headers['set-cookie'] as string[])[0]).split(';')[0]!;
+  });
+
+  afterAll(async () => {
+    await other.close();
+  });
+
+  it('moves the old web schedules into the shared scheduler, once', async () => {
+    const { body } = await call<Overview>('/api/schedules');
+    expect(body.schedules).toMatchObject([{ text: 'from before', kind: 'ultra', budgetUsd: 2, enabled: true }]);
+    expect(JSON.parse(readFileSync(path.join(dir, 'scheduling', 'web', 'meta.json'), 'utf8'))).toMatchObject({ schedules: [] });
+  });
+
+  it('creates, edits, runs, reads and deletes, and says what is wrong', async () => {
+    const wrong = await call<{ error: string }>('/api/schedules', { cwd: folder, kind: 'prompt', text: 'x', every: '1d' });
+    expect(wrong).toMatchObject({ status: 400, body: { error: expect.stringContaining('time limit') } });
+    expect((await call('/api/schedules', { cwd: path.join(dir, 'nowhere'), kind: 'prompt', text: 'x', every: '1d', timeLimit: '1m' })).status).toBe(400);
+    expect((await call('/api/schedules/s00000000')).status).toBe(404);
+
+    const made = await call<ScheduleView>('/api/schedules', { name: 'tidy', cwd: '~/workspace', kind: 'prompt', text: 'Tidy', timeLimit: '5m', every: '1d' });
+    expect(made).toMatchObject({ status: 200, body: { cwd: folder, permission: 'smart' } });
+    const id = made.body.id;
+    expect((await call<ScheduleView>(`/api/schedules/${id}`, { enabled: false })).body).toMatchObject({ enabled: false, nextAt: null });
+    const run = await call<RunRecord>(`/api/schedules/${id}/run`, {});
+    expect(spawned).toEqual([run.body.id]);
+    expect((await call(`/api/schedules/${id}/run`, {})).status).toBe(409);
+    expect((await call<{ log: string; run: RunRecord }>(`/api/schedule-runs/${run.body.id}`)).body).toMatchObject({ log: '', run: { status: 'starting' } });
+    expect((await call<RunRecord>(`/api/schedule-runs/${run.body.id}/cancel`, {})).body).toMatchObject({ cancelRequested: true });
+    expect((await call<{ runs: RunRecord[] }>(`/api/schedules/${id}`)).body.runs).toHaveLength(1);
+    expect((await call<Overview>('/api/scheduler', { maxParallel: 4 })).body.settings).toEqual({ maxParallel: 4 });
+    expect((await call(`/api/schedules/${id}`, undefined, 'DELETE')).status).toBe(409);
+    expect((await call(`/api/schedules/${id}?force=1`, undefined, 'DELETE')).status).toBe(200);
+  });
+
+  it('makes a one-time schedule of a run that should start later', async () => {
+    const at = Date.now() + 7_200_000;
+    const made = await call<{ schedule: ScheduleView }>('/api/runs', { cwd: folder, goal: 'Later please', budget: '3', planOnly: true, at });
+    expect(made.body.schedule).toMatchObject({ kind: 'ultra', budgetUsd: 3, planOnly: true, when: { kind: 'once' } });
   });
 });
 

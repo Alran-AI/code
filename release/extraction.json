@@ -29,6 +29,7 @@
     "packages/oauth-core",
     "packages/oauth-lease-protocol",
     "packages/protocol",
+    "packages/schedule",
     "packages/shared",
     "packages/tui",
     "packages/ultra",

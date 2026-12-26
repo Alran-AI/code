@@ -1,11 +1,13 @@
 /**
- * What only the web knows: pins, renames, archive marks, preferences, saved
- * prompts and schedules. Sessions themselves stay where ACP keeps them.
+ * What only the web knows: pins, renames, archive marks, preferences and saved
+ * prompts. Sessions themselves stay where ACP keeps them.
  */
 import { mkdirSync, readFileSync, renameSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
 
-import type { Bootstrap, SavedPrompt, Schedule } from '../shared/protocol.js';
+import type { LegacyWebSchedule } from '@alran/schedule';
+
+import type { Bootstrap, SavedPrompt } from '../shared/protocol.js';
 
 export interface SessionMark {
   title?: string;
@@ -18,7 +20,8 @@ export interface WebMeta {
   projects: string[];
   preferences: Bootstrap['preferences'];
   prompts: SavedPrompt[];
-  schedules: Schedule[];
+  /** Kept by versions before `@alran/schedule`; moved there when the server starts. */
+  schedules: LegacyWebSchedule[];
   /** Output speed measured for turns started here: `day model` to sum and count. */
   rates: Record<string, { sum: number; count: number }>;
 }

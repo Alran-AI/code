@@ -38,6 +38,16 @@ async function main(): Promise<void> {
     return;
   }
 
+  // The shell of an agent is started without `ALRAN_DATA_DIR`. For `alran
+  // schedule` there, the program that runs the agent names it instead.
+  if (
+    args.find((argument) => !argument.startsWith('-')) === 'schedule' &&
+    !process.env.ALRAN_DATA_DIR &&
+    process.env.ALRAN_SCHEDULE_DATA_DIR
+  ) {
+    process.env.ALRAN_DATA_DIR = process.env.ALRAN_SCHEDULE_DATA_DIR;
+  }
+
   // The smallest modules load first so the compile cache can be enabled
   // before the heavier startup modules; everything imported afterwards comes
   // out of the cache instead of compiling anew on every start.
