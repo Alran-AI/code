@@ -4,6 +4,7 @@ import { randomUUID } from 'node:crypto';
 import type { NewRunBody, Schedule } from '../shared/protocol.js';
 import type { MetaStore } from './meta.js';
 
+import { HttpError } from './http.js';
 export class Scheduler {
   private timer: NodeJS.Timeout | undefined;
   private busy = false;
@@ -31,7 +32,7 @@ export class Scheduler {
 
   add(body: NewRunBody & { at: number }): Schedule {
     if (!Number.isFinite(body.at) || body.at <= this.now()) {
-      throw new Error('Choose a time in the future.');
+      throw new HttpError(400, 'Choose a time in the future.');
     }
     const schedule: Schedule = {
       id: randomUUID(),
@@ -39,6 +40,8 @@ export class Scheduler {
       cwd: body.cwd,
       goal: body.goal,
       ...(body.budget ? { budget: body.budget } : {}),
+      ...(body.worker ? { worker: body.worker } : {}),
+      ...(body.planOnly ? { planOnly: true } : {}),
       state: 'pending',
     };
     this.meta.change((meta) => meta.schedules.push(schedule));
@@ -64,6 +67,8 @@ export class Scheduler {
             cwd: due.cwd,
             goal: due.goal,
             ...(due.budget ? { budget: due.budget } : {}),
+            ...(due.worker ? { worker: due.worker } : {}),
+            ...(due.planOnly ? { planOnly: true } : {}),
           });
           this.set(due.id, { state: 'started', runId: run.runId });
         } catch (error) {

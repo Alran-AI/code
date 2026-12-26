@@ -11,6 +11,9 @@ const ICONS: Record<string, IconName> = { execute: 'terminal', read: 'file', edi
 export function toolSummary(input: unknown): string {
   if (typeof input === 'string') return input;
   const args = (input ?? {}) as Record<string, unknown>;
+  if (Array.isArray(args.todos)) return `${args.todos.length} ${args.todos.length === 1 ? 'item' : 'items'}`;
+  const question = Array.isArray(args.steps) ? (args.steps[0] as { question?: unknown } | undefined)?.question : undefined;
+  if (typeof question === 'string') return question;
   for (const key of ['command', 'path', 'file_path', 'filePath', 'pattern', 'query', 'url', 'description', 'name']) {
     if (typeof args[key] === 'string') return args[key];
   }

@@ -65,7 +65,7 @@ export function Usage() {
               <section className="card">
                 <h2>Per model and day</h2>
                 <div className="table-scroll" tabIndex={0}>
-                  <table className="table">
+                  <table className="table table--stack">
                     <thead>
                       <tr>
                         <th>Day</th>
@@ -80,13 +80,13 @@ export function Usage() {
                     <tbody>
                       {report.rows.map((row) => (
                         <tr key={`${row.day} ${row.model}`}>
-                          <td>{row.day}</td>
-                          <td>{row.model.replace(/^custom_provider:/u, '')}</td>
-                          <td className="num">{count(row.input)}</td>
-                          <td className="num">{count(row.output)}</td>
-                          <td className="num">{count(row.cacheRead)}</td>
-                          <td className="num">{money(row.costUsd)}</td>
-                          <td className="num">{row.tokensPerSecond ?? '—'}</td>
+                          <td data-label="Day">{row.day}</td>
+                          <td data-label="Model">{row.model.replace(/^custom_provider:/u, '')}</td>
+                          <td className="num" data-label="Input">{count(row.input)}</td>
+                          <td className="num" data-label="Output">{count(row.output)}</td>
+                          <td className="num" data-label="Cached">{count(row.cacheRead)}</td>
+                          <td className="num" data-label="Cost">{money(row.costUsd)}</td>
+                          <td className="num" data-label="tok/s">{row.tokensPerSecond ?? '—'}</td>
                         </tr>
                       ))}
                     </tbody>

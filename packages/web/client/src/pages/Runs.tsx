@@ -135,6 +135,7 @@ export function Runs({ bootstrap }: { bootstrap: Bootstrap }) {
                         {schedule.goal}
                         <small>
                           {new Date(schedule.at).toLocaleString()} · {baseName(schedule.cwd)}
+                          {schedule.planOnly ? ' · plan only' : ''}
                           {schedule.error ? ` · ${schedule.error}` : ''}
                         </small>
                       </span>

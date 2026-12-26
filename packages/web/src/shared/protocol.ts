@@ -354,6 +354,8 @@ export interface Schedule {
   cwd: string;
   goal: string;
   budget?: string;
+  worker?: string;
+  planOnly?: boolean;
   state: 'pending' | 'started' | 'failed';
   runId?: string;
   error?: string;

@@ -5,7 +5,7 @@ import { defineConfig } from '@playwright/test';
 
 export default defineConfig({
   testDir: '.',
-  testMatch: '*.spec.mjs',
+  testMatch: '*.e2e.mjs',
   timeout: 90_000,
   expect: { timeout: 30_000 },
   workers: 1,
