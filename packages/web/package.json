@@ -16,6 +16,7 @@
     "@agentclientprotocol/sdk": "1.3.0",
     "@alran/config": "workspace:^",
     "@alran/link": "workspace:^",
+    "@alran/schedule": "workspace:^",
     "@alran/ultra": "workspace:^",
     "yaml": "2.9.0"
   },

@@ -33,6 +33,7 @@
     "@alran/oauth-core": "workspace:*",
     "@alran/oauth-lease-protocol": "workspace:*",
     "@alran/shared": "workspace:^",
+    "@alran/schedule": "workspace:^",
     "@alran/ultra": "workspace:^",
     "@alran/web": "workspace:^",
     "@earendil-works/pi-coding-agent": "workspace:*",

@@ -893,6 +893,22 @@ importers:
 
   packages/protocol: {}
 
+  packages/schedule:
+    dependencies:
+      '@alran/ultra':
+        specifier: workspace:^
+        version: link:../ultra
+      croner:
+        specifier: ^9
+        version: 9.1.0
+    devDependencies:
+      '@types/node':
+        specifier: ^20
+        version: 20.19.43
+      typescript:
+        specifier: ^5
+        version: 5.9.3
+
   packages/shared:
     dependencies:
       pino:
@@ -953,6 +969,9 @@ importers:
       '@alran/oauth-lease-protocol':
         specifier: workspace:*
         version: link:../oauth-lease-protocol
+      '@alran/schedule':
+        specifier: workspace:^
+        version: link:../schedule
       '@alran/shared':
         specifier: workspace:^
         version: link:../shared
@@ -1061,6 +1080,9 @@ importers:
       '@alran/link':
         specifier: workspace:^
         version: link:../link
+      '@alran/schedule':
+        specifier: workspace:^
+        version: link:../schedule
       '@alran/ultra':
         specifier: workspace:^
         version: link:../ultra
