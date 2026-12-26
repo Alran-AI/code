@@ -45,7 +45,8 @@ const api = async <T>(target: string, body?: unknown, method?: string): Promise<
 };
 
 async function until<T>(read: () => Promise<T>, done: (value: T) => boolean): Promise<T> {
-  for (let tries = 0; tries < 200; tries += 1) {
+  // The mock's slow turn alone takes five seconds, and longer on a busy CI runner.
+  for (const deadline = Date.now() + 30_000; Date.now() < deadline; ) {
     const value = await read();
     if (done(value)) return value;
     await new Promise((resolve) => setTimeout(resolve, 25));
@@ -183,7 +184,7 @@ describe('sessions over ACP', () => {
     await api(`${url}/prompt`, { text: 'slow three' });
     expect(await api(`${url}/prompt`, { text: 'after delivery closed', mode: 'steer' })).toMatchObject({ status: 200, body: { result: 'queued' } });
     await until(() => snapshot(body.sessionId), (value) => !value.state.running && texts(value).includes('Echo: after delivery closed'));
-  });
+  }, 90_000);
 
   it('keeps pin, rename and archive in the web data only', async () => {
     await api('/api/sessions/tui-session/mark', { title: 'Renamed here', pinned: true });
