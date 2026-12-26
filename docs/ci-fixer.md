@@ -63,7 +63,8 @@ model: { base_url: "https://ai.ottili.one/v1", name: "ottili/werk-1.1", api_key_
 ```
 
 `alran ci status` prints the effective configuration, the detected commands and
-the number of fix commits in the recent history. `alran ci disable` sets
+the number of fix commits in the recent history. `--json` emits the same
+information as machine-readable JSON. `alran ci disable` sets
 `enabled: false` and removes the workflow.
 
 ## Modes

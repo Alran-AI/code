@@ -104,6 +104,28 @@ describe("alran ci CLI", () => {
     expect(output).toContain("Workflow installed: yes");
   });
 
+  it("status --json emits machine-readable JSON", async () => {
+    await run(["ci", "init", "--yes"]);
+    await run(["ci", "status", "--json"]);
+    const parsed = JSON.parse(output);
+    expect(parsed.configured).toBe(true);
+    expect(parsed.repository).toContain("ottili/fixture");
+    expect(parsed.detected.test).toContain("npm run test");
+    expect(parsed.workflows).toContain("CI");
+    expect(parsed.fixCommitsLast20).toBe(0);
+    expect(parsed.config.enabled).toBe(true);
+    expect(parsed.config.limits.max_tokens).toBe(200000);
+    expect(parsed.workflowInstalled).toBe(true);
+  });
+
+  it("status --json reports unconfigured state", async () => {
+    await run(["ci", "status", "--json"]);
+    const parsed = JSON.parse(output);
+    expect(parsed.configured).toBe(false);
+    expect(parsed.repository).toContain("ottili/fixture");
+    expect(parsed.fixCommitsLast20).toBe(0);
+  });
+
   it("doctor checks the installation and reports failures", async () => {
     await run(["ci", "doctor"]);
     expect(output).toContain("gh-login");

@@ -139,19 +139,65 @@ export function registerCiCommand(program: Command, options: CiCommandOptions = 
 
   ci.command('status')
     .description('Show the CI Fixer configuration, detection results and recent fix commits')
-    .action(() => {
+    .option('--json', 'machine-readable JSON output')
+    .action((commandOptions: { json?: boolean }) => {
       const repo = detectRepo(cwd);
       const detected = detectCommands(cwd);
       const config = readConfig(cwd);
+      const workflows = listWorkflows(cwd);
+      const chain = gitText(cwd, ['log', '-20', '--pretty=%B%x00'])?.split('\0') ?? [];
+      const attempts = ciFix.countCiFixAttempts(chain.filter((message) => message.trim() !== ''));
+      const status = {
+        repository: repo.fullName,
+        detected: {
+          test: detected.test,
+          lint: detected.lint,
+          build: detected.build,
+        },
+        workflows: workflows,
+        fixCommitsLast20: attempts,
+      } as const;
+      if (!config) {
+        if (commandOptions.json) {
+          write(`${JSON.stringify({ ...status, configured: false }, null, 2)}\n`);
+        } else {
+          write(`Repository: ${repo.fullName}\n`);
+          write(`Test: ${detected.test.join(' | ') || 'not detected'}\n`);
+          write(`Lint: ${detected.lint.join(' | ') || 'not detected'}\n`);
+          write(`Build: ${detected.build.join(' | ') || 'not detected'}\n`);
+          write(`Monitored workflows in repo: ${workflows.join(', ') || 'none'}\n`);
+          write('CI Fix is not set up yet; run `alran ci init`.\n');
+        }
+        return;
+      }
+      const workflowInstalled = existsSync(path.join(cwd, ciFix.CI_FIX_WORKFLOW_PATH));
+      if (commandOptions.json) {
+        write(`${JSON.stringify({
+          ...status,
+          configured: true,
+          config: {
+            enabled: config.config.enabled,
+            mode: { pull_request: config.config.mode.pull_request, main: config.config.mode.main },
+            limits: {
+              max_attempts: config.config.limits.max_attempts,
+              max_diff_lines: config.config.limits.max_diff_lines,
+              timeout_minutes: config.config.limits.timeout_minutes,
+              max_runs_per_day: config.config.limits.max_runs_per_day,
+              max_tokens: config.config.limits.max_tokens,
+            },
+            model: { name: config.config.model.name, base_url: config.config.model.base_url },
+            monitored: config.config.trigger.workflows,
+            problems: config.problems,
+          },
+          workflowInstalled,
+        }, null, 2)}\n`);
+        return;
+      }
       write(`Repository: ${repo.fullName}\n`);
       write(`Test: ${detected.test.join(' | ') || 'not detected'}\n`);
       write(`Lint: ${detected.lint.join(' | ') || 'not detected'}\n`);
       write(`Build: ${detected.build.join(' | ') || 'not detected'}\n`);
-      write(`Monitored workflows in repo: ${listWorkflows(cwd).join(', ') || 'none'}\n`);
-      if (!config) {
-        write('CI Fix is not set up yet; run `alran ci init`.\n');
-        return;
-      }
+      write(`Monitored workflows in repo: ${workflows.join(', ') || 'none'}\n`);
       write(`\nConfig (${ciFix.CI_FIX_CONFIG_PATH}):\n`);
       write(`  enabled: ${config.config.enabled}\n`);
       write(`  mode: pull_request=${config.config.mode.pull_request}, main=${config.config.mode.main}\n`);
@@ -161,9 +207,7 @@ export function registerCiCommand(program: Command, options: CiCommandOptions = 
       if (config.problems.length > 0) {
         write(`  problems: ${config.problems.join('; ')}\n`);
       }
-      write(`Workflow installed: ${existsSync(path.join(cwd, ciFix.CI_FIX_WORKFLOW_PATH)) ? 'yes' : 'no'}\n`);
-      const chain = gitText(cwd, ['log', '-20', '--pretty=%B%x00'])?.split('\0') ?? [];
-      const attempts = ciFix.countCiFixAttempts(chain.filter((message) => message.trim() !== ''));
+      write(`Workflow installed: ${workflowInstalled ? 'yes' : 'no'}\n`);
       write(`Fix commits in the last 20: ${attempts}\n`);
     });
 
