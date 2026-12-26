@@ -43,6 +43,7 @@ import { registerAccountCommands } from './account-commands.js';
 import { registerCiCommand } from './ci-command.js';
 import { registerUltraCommand } from './ultra-command.js';
 import { registerWebCommand } from './web-command.js';
+import { registerScheduleCommand } from './schedule-command.js';
 import { registerLinkCommands } from './link-commands.js';
 
 export type { TuiInteractiveLaunchRequest } from './contract.js';
@@ -90,7 +91,7 @@ function nameProcess(command: Command): void {
   let top = command;
   while (top.parent?.parent) top = top.parent;
   const name = top.name();
-  if (name === 'acp' || name === 'exec' || name === 'ultra' || name === 'web') {
+  if (name === 'acp' || name === 'exec' || name === 'ultra' || name === 'web' || name === 'schedule') {
     process.title = `alran-code ${name}`;
   }
 }
@@ -181,6 +182,7 @@ export function createTuiProgram(options: CreateTuiProgramOptions): Command {
 
   // The local web control center: `alran web`.
   registerWebCommand(program);
+  registerScheduleCommand(program);
 
   const acp = applySystemPromptCliOptions(
     program

@@ -48,6 +48,9 @@ export interface ServiceOptions {
   readonly log?: (line: string) => void;
 }
 
+/** What a host may set; it knows its data directory and how to start itself. */
+export type ScheduleServiceHost = Partial<ServiceOptions>;
+
 /** What became of a run. */
 export interface Outcome {
   readonly status: Exclude<RunStatus, 'queued' | 'starting' | 'running'>;
