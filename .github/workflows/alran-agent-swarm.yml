@@ -77,6 +77,11 @@ jobs:
           - Issue-Agent rule: only work on issues whose author is ottilibot/ottilibot_bot, @williott8411, or @ottilione (verify via the GitHub API).
           "
           alran exec --cwd "$GITHUB_WORKSPACE" --model custom_provider:kilo-gateway/kilo-auto/free --rate-limit none "$PROMPT"
+      - name: reset workspace (discard agent changes)
+        run: |
+          set -euo pipefail
+          git checkout -- .
+          git clean -fd
       - name: run build and tests
         if: steps.skip_lane.outputs.skip != 'true'
         run: pnpm install --frozen-lockfile && pnpm ci:check
@@ -129,6 +134,11 @@ jobs:
           - Issue-Agent rule: only work on issues whose author is ottilibot/ottilibot_bot, @williott8411, or @ottilione (verify via the GitHub API).
           "
           alran exec --cwd "$GITHUB_WORKSPACE" --model custom_provider:kilo-gateway/kilo-auto/free --rate-limit none "$PROMPT"
+      - name: reset workspace (discard agent changes)
+        run: |
+          set -euo pipefail
+          git checkout -- .
+          git clean -fd
       - name: run build and tests
         if: steps.skip_lane.outputs.skip != 'true'
         run: pnpm install --frozen-lockfile && pnpm ci:check
@@ -181,6 +191,11 @@ jobs:
           - Issue-Agent rule: only work on issues whose author is ottilibot/ottilibot_bot, @williott8411, or @ottilione (verify via the GitHub API).
           "
           alran exec --cwd "$GITHUB_WORKSPACE" --model custom_provider:kilo-gateway/kilo-auto/free --rate-limit none "$PROMPT"
+      - name: reset workspace (discard agent changes)
+        run: |
+          set -euo pipefail
+          git checkout -- .
+          git clean -fd
       - name: run build and tests
         if: steps.skip_lane.outputs.skip != 'true'
         run: pnpm install --frozen-lockfile && pnpm ci:check
@@ -233,6 +248,11 @@ jobs:
           - Issue-Agent rule: only work on issues whose author is ottilibot/ottilibot_bot, @williott8411, or @ottilione (verify via the GitHub API).
           "
           alran exec --cwd "$GITHUB_WORKSPACE" --model custom_provider:kilo-gateway/kilo-auto/free --rate-limit none "$PROMPT"
+      - name: reset workspace (discard agent changes)
+        run: |
+          set -euo pipefail
+          git checkout -- .
+          git clean -fd
       - name: run build and tests
         if: steps.skip_lane.outputs.skip != 'true'
         run: pnpm install --frozen-lockfile && pnpm ci:check
@@ -285,6 +305,11 @@ jobs:
           - Issue-Agent rule: only work on issues whose author is ottilibot/ottilibot_bot, @williott8411, or @ottilione (verify via the GitHub API).
           "
           alran exec --cwd "$GITHUB_WORKSPACE" --model custom_provider:kilo-gateway/kilo-auto/free --rate-limit none "$PROMPT"
+      - name: reset workspace (discard agent changes)
+        run: |
+          set -euo pipefail
+          git checkout -- .
+          git clean -fd
       - name: run build and tests
         if: steps.skip_lane.outputs.skip != 'true'
         run: pnpm install --frozen-lockfile && pnpm ci:check
@@ -337,6 +362,11 @@ jobs:
           - Issue-Agent rule: only work on issues whose author is ottilibot/ottilibot_bot, @williott8411, or @ottilione (verify via the GitHub API).
           "
           alran exec --cwd "$GITHUB_WORKSPACE" --model custom_provider:kilo-gateway/kilo-auto/free --rate-limit none "$PROMPT"
+      - name: reset workspace (discard agent changes)
+        run: |
+          set -euo pipefail
+          git checkout -- .
+          git clean -fd
       - name: run build and tests
         if: steps.skip_lane.outputs.skip != 'true'
         run: pnpm install --frozen-lockfile && pnpm ci:check
@@ -389,6 +419,11 @@ jobs:
           - Issue-Agent rule: only work on issues whose author is ottilibot/ottilibot_bot, @williott8411, or @ottilione (verify via the GitHub API).
           "
           alran exec --cwd "$GITHUB_WORKSPACE" --model custom_provider:kilo-gateway/kilo-auto/free --rate-limit none "$PROMPT"
+      - name: reset workspace (discard agent changes)
+        run: |
+          set -euo pipefail
+          git checkout -- .
+          git clean -fd
       - name: run build and tests
         if: steps.skip_lane.outputs.skip != 'true'
         run: pnpm install --frozen-lockfile && pnpm ci:check
@@ -442,12 +477,19 @@ jobs:
           $(cat "$RUNNER_TEMP/prs.txt")"
           fi
           alran exec --cwd "$GITHUB_WORKSPACE" --model custom_provider:kilo-gateway/kilo-auto/free --rate-limit none "$PROMPT"
+      - name: reset workspace (discard agent changes)
+        run: |
+          set -euo pipefail
+          git checkout -- .
+          git clean -fd
       - name: run build and tests
         run: pnpm install --frozen-lockfile && pnpm ci:check
       - name: merge eligible PRs (deterministic)
         if: success()
         run: |
           set -euo pipefail
+          git checkout -- .
+          git clean -fd
           BUILD_TEST="pnpm install --frozen-lockfile && pnpm ci:check"
           while IFS= read -r line; do
             [ -z "$line" ] && continue
@@ -511,6 +553,11 @@ jobs:
           - Issue-Agent rule: only work on issues whose author is ottilibot/ottilibot_bot, @williott8411, or @ottilione (verify via the GitHub API).
           "
           alran exec --cwd "$GITHUB_WORKSPACE" --model custom_provider:kilo-gateway/kilo-auto/free --rate-limit none "$PROMPT"
+      - name: reset workspace (discard agent changes)
+        run: |
+          set -euo pipefail
+          git checkout -- .
+          git clean -fd
       - name: run build and tests
         run: pnpm install --frozen-lockfile && pnpm ci:check
 
@@ -567,6 +614,11 @@ jobs:
           Selected issue: ${{ steps.select_issue.outputs.issue }}"
           fi
           alran exec --cwd "$GITHUB_WORKSPACE" --model custom_provider:kilo-gateway/kilo-auto/free --rate-limit none "$PROMPT"
+      - name: reset workspace (discard agent changes)
+        run: |
+          set -euo pipefail
+          git checkout -- .
+          git clean -fd
       - name: run build and tests
         run: pnpm install --frozen-lockfile && pnpm ci:check
 
@@ -609,6 +661,11 @@ jobs:
           - Issue-Agent rule: only work on issues whose author is ottilibot/ottilibot_bot, @williott8411, or @ottilione (verify via the GitHub API).
           "
           alran exec --cwd "$GITHUB_WORKSPACE" --model custom_provider:kilo-gateway/kilo-auto/free --rate-limit none "$PROMPT"
+      - name: reset workspace (discard agent changes)
+        run: |
+          set -euo pipefail
+          git checkout -- .
+          git clean -fd
       - name: run build and tests
         run: pnpm install --frozen-lockfile && pnpm ci:check
 
