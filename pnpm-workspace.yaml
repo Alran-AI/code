@@ -22,6 +22,7 @@ packages:
   - "packages/agent-modules/permission"
   - "packages/agent-modules/plugin-hooks"
   - "packages/protocol"
+  - "packages/schedule"
   - "packages/agent-modules/runaway-guard"
   - "packages/agent-modules/session-report"
   - "packages/shared"
@@ -30,6 +31,7 @@ packages:
   - "packages/tui"
   - "packages/ci-fix"
   - "packages/ultra"
+  - "packages/web"
   - third_party/sandbox-runtime
   - packages/oauth-core
   - packages/oauth-lease-protocol

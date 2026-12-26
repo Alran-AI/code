@@ -1,0 +1,24 @@
+{
+  "name": "@alran/schedule",
+  "version": "0.1.0",
+  "type": "module",
+  "private": true,
+  "description": "Scheduled autonomous coding: schedules, run history, and the background process that starts them.",
+  "types": "./src/index.ts",
+  "exports": {
+    ".": {
+      "types": "./src/index.ts",
+      "import": "./dist/index.js",
+      "default": "./dist/index.js"
+    }
+  },
+  "dependencies": {
+    "@alran/ultra": "workspace:^",
+    "croner": "^9"
+  },
+  "devDependencies": {
+    "@types/node": "^20",
+    "typescript": "^5"
+  },
+  "license": "MIT"
+}

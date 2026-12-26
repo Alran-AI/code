@@ -29,6 +29,7 @@ import { createTuiState, TuiEffectRunner, TuiStateStore } from './state/index.js
 import { FeedbackFlow as Feedback } from './controller/product/feedback-flow.js';
 import { CiFlow as Ci } from './features/ci/ci-flow.js';
 import { UltraFlow } from './features/ultra/ultra-flow.js';
+import { ScheduleFlow } from './features/schedule/schedule-flow.js';
 import { TranscriptStore } from './transcript/store.js';
 import { TranscriptVisibilityProjection } from './transcript/presentation/visibility.js';
 import { createLocalTranscriptAppender } from './transcript/local-appender.js';
@@ -423,6 +424,16 @@ export function createTuiApp(options: CreateTuiAppOptions): TuiApp {
     closePanel: (panel) => interactionSurface.close(panel),
     requestRender: requestInteractionRender,
   });
+  const scheduleFlow = new ScheduleFlow({
+    workspaceDir: options.workspaceDir,
+    ...(options.dataDir ? { dataDir: options.dataDir } : {}),
+    appendNotice: appendLocalCell,
+    showPanel: (panel) => interactionSurface.show(panel),
+    closePanel: (panel) => interactionSurface.close(panel),
+    requestRender: requestInteractionRender,
+    // A form and a list need more room than a one-question picker.
+    maxRows: () => Math.max(10, Math.min(30, terminal.rows - 8)),
+  });
   const admitUpdate = createTuiUpdateAdmission({
     runtime: options.runtime,
     snapshot: () => controller.snapshot(),
@@ -742,6 +753,7 @@ export function createTuiApp(options: CreateTuiAppOptions): TuiApp {
     feedbackFlow,
     ciFlow,
     ultraFlow,
+    scheduleFlow,
     sessionMutationFlow,
     updateFlow,
     goalFlow,
@@ -1049,6 +1061,7 @@ export function createTuiApp(options: CreateTuiAppOptions): TuiApp {
     feedbackFlow.stop();
     ciFlow.stop();
     ultraFlow.stop();
+    scheduleFlow.stop();
     updateFlow.stop();
     themeController.dispose();
     activity.dispose();

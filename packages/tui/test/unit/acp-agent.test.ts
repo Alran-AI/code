@@ -3,6 +3,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 
 import * as acp from '@agentclientprotocol/sdk';
+import { ScheduleService } from '@alran/schedule';
 import { describe, expect, it, vi } from 'vitest';
 
 import { TUI_ACP_AVAILABLE_COMMANDS } from '../../src/acp/commands.js';
@@ -1178,6 +1179,7 @@ describe('Alran Code ACP agent', () => {
             fork: {},
             resume: {},
             close: {},
+            delete: {},
           },
         },
         authMethods: [
@@ -6703,3 +6705,175 @@ function planReviewEvent(index: number): TuiRuntimeEvent {
     },
   };
 }
+
+describe('Alran Code ACP hooks for the web', () => {
+  const connect = async (
+    runtime: ReturnType<typeof createRuntime>['runtime'],
+    run: (agent: acp.ClientContext, updates: acp.SessionNotification[]) => Promise<void>,
+  ) => {
+    const updates: acp.SessionNotification[] = [];
+    const client = acp
+      .client({ name: 'test-client' })
+      .onNotification(acp.methods.client.session.update, ({ params }) => updates.push(params));
+    await client.connectWith(createTuiAcpAgent({ runtime, version: '1.2.3' }), async (agent) => {
+      await agent.request(acp.methods.agent.initialize, {
+        protocolVersion: acp.PROTOCOL_VERSION,
+        clientCapabilities: {},
+      });
+      await run(agent, updates);
+    });
+  };
+
+  it('deletes a persisted session', async () => {
+    const test = createRuntime();
+    await connect(test.runtime, async (agent) => {
+      await agent.request(acp.methods.agent.session.delete, { sessionId: 'session-1' });
+    });
+    expect(test.runtime.deleteSession).toHaveBeenCalledWith('session-1');
+  });
+
+  it('lists the status of a session beside the ACP fields', async () => {
+    const test = createRuntime();
+    vi.mocked(test.runtime.listSessionPage).mockResolvedValueOnce({
+      sessions: [{ sessionId: 's', workspaceDir: '/workspace', status: 'started' }],
+      hasMore: false,
+    } as never);
+    await connect(test.runtime, async (agent) => {
+      const list = await agent.request(acp.methods.agent.session.list, {});
+      expect(list.sessions[0]?._meta).toEqual({ 'alran-code/session': { status: 'started' } });
+    });
+  });
+
+  it('forks from the named assistant message', async () => {
+    const test = createRuntime();
+    vi.mocked(test.runtime.getSession).mockResolvedValue({ sessionId: 'session-1', workspaceDir: '/workspace' });
+    await connect(test.runtime, async (agent) => {
+      await agent.request(acp.methods.agent.session.fork, {
+        sessionId: 'session-1',
+        cwd: '/workspace',
+        _meta: { 'alran-code/forkMessageId': 'answer-2' },
+      });
+    });
+    expect(test.runtime.getSessionForkOptions).toHaveBeenCalledWith('session-1', 'answer-2');
+    expect(test.runtime.forkSession).toHaveBeenCalledWith(
+      expect.objectContaining({ assistantMessageId: 'answer-2' }),
+    );
+  });
+
+  it('reports usage without the raw provider payload, and searches history', async () => {
+    const test = createRuntime([], {
+      sessionUsage: { rows: [{ model: 'm', inputTokens: 3, rawJson: 'secret' }] },
+    });
+    vi.mocked(test.runtime.listSessionPage).mockResolvedValue({
+      sessions: [{ sessionId: 's', workspaceDir: '/workspace', title: 'Chat' }],
+      hasMore: false,
+    } as never);
+    vi.mocked(test.runtime.listMessagePage).mockResolvedValue({
+      messages: [{ id: 'm1', role: 'assistant', content: 'The needle is here.' }],
+      hasMore: false,
+    } as never);
+    await connect(test.runtime, async (agent) => {
+      await expect(agent.request('alran/session/usage', { sessionId: 's' })).resolves.toMatchObject({
+        rows: [{ model: 'm', inputTokens: 3 }],
+      });
+      const usage = await agent.request('alran/session/usage', { sessionId: 's' });
+      expect(JSON.stringify(usage)).not.toContain('secret');
+      await expect(agent.request('alran/session/search', { query: 'NEEDLE' })).resolves.toMatchObject({
+        results: [{ sessionId: 's', hits: [{ role: 'assistant', messageId: 'm1' }] }],
+        scanned: 1,
+        truncated: false,
+      });
+      await expect(agent.request('alran/session/search', { query: ' ' })).rejects.toThrow();
+    });
+  });
+});
+
+describe('Alran Code ACP schedules', () => {
+  const withSchedules = async (run: (agent: acp.ClientContext, methods: string[], folder: string) => Promise<void>) => {
+    const dir = await mkdtemp(join(tmpdir(), 'alran-acp-schedule-'));
+    const schedules = new ScheduleService({
+      dataDir: dir,
+      alran: ['alran'],
+      autoStart: false,
+      spawnRunner: () => undefined,
+    });
+    const test = createRuntime();
+    try {
+      await acp
+        .client({ name: 'test-client' })
+        .connectWith(createTuiAcpAgent({ runtime: test.runtime, version: '1.2.3', schedules }), async (agent) => {
+          const initialized = await agent.request(acp.methods.agent.initialize, {
+            protocolVersion: acp.PROTOCOL_VERSION,
+            clientCapabilities: {},
+          });
+          const { methods } = initialized._meta?.['alran-code/extensions'] as { methods: string[] };
+          await run(agent, methods, dir);
+        });
+    } finally {
+      await rm(dir, { recursive: true, force: true });
+    }
+  };
+
+  it('advertises and serves the whole life of a schedule', async () => {
+    await withSchedules(async (agent, methods, folder) => {
+      expect(methods).toEqual(expect.arrayContaining(['alran/schedule/list', 'alran/schedule/create', 'alran/schedule/run']));
+      const ask = <T>(method: string, params: unknown): Promise<T> => agent.request(method, params) as Promise<T>;
+      const { schedule } = await ask<{ schedule: { id: string; permission: string } }>('alran/schedule/create', {
+        schedule: { name: 'nightly', cwd: folder, kind: 'prompt', text: 'Tidy up', timeLimit: '5m', every: '1d' },
+      });
+      expect(schedule.permission).toBe('smart');
+      const { id } = schedule;
+      await expect(ask('alran/schedule/update', { id, changes: { every: '2d' } })).resolves.toMatchObject({ schedule: { whenText: 'every 2d' } });
+      await expect(ask('alran/schedule/set_enabled', { id, enabled: false })).resolves.toMatchObject({ schedule: { enabled: false, nextAt: null } });
+      await expect(ask('alran/schedule/list', {})).resolves.toMatchObject({ schedules: [{ id }], daemon: { running: false }, settings: { maxParallel: 2 } });
+      const { run } = await ask<{ run: { id: string } }>('alran/schedule/run', { id });
+      await expect(ask('alran/schedule/history', { id })).resolves.toMatchObject({ runs: [{ id: run.id, status: 'starting' }] });
+      await expect(ask('alran/schedule/log', { runId: run.id })).resolves.toMatchObject({ run: { id: run.id }, log: '' });
+      await expect(ask('alran/schedule/cancel', { runId: run.id })).resolves.toMatchObject({ run: { cancelRequested: true } });
+      await expect(ask('alran/schedule/get', { id })).resolves.toMatchObject({ schedule: { id }, runs: [{ id: run.id }] });
+      await expect(ask('alran/schedule/configure', { maxParallel: 3 })).resolves.toEqual({ settings: { maxParallel: 3 } });
+      await expect(ask('alran/schedule/delete', { id })).rejects.toMatchObject({ data: { details: expect.stringContaining('still going') } });
+      await expect(ask('alran/schedule/delete', { id, force: true })).resolves.toEqual({ deleted: id });
+    });
+  });
+
+  it('says what is wrong with a request', async () => {
+    await withSchedules(async (agent) => {
+      for (const [method, params, message] of [
+        ['alran/schedule/create', { schedule: { cwd: '/tmp', kind: 'prompt', text: 'x', every: '1d' } }, 'time limit'],
+        ['alran/schedule/create', { schedule: { nonsense: true } }, 'no field'],
+        ['alran/schedule/get', {}, 'non-empty string'],
+        ['alran/schedule/get', { id: 'missing' }, 'no schedule'],
+        ['alran/schedule/set_enabled', { id: 'x', enabled: 'yes' }, 'true or false'],
+        ['alran/schedule/history', { limit: -1 }, 'whole number'],
+      ] as const) {
+        await expect(agent.request(method, params)).rejects.toMatchObject({ data: { details: expect.stringContaining(message) } });
+      }
+    });
+  });
+});
+
+describe('ACP prompt continuation after a question', () => {
+  const event = (value: Record<string, unknown>) => ({ sessionId: 's', ...value }) as never;
+
+  it('keeps following when the answered question is dismissed before the next Turn starts', async () => {
+    const continuation = new TuiAcpPromptContinuation('s', 'turn-1');
+    continuation.observe(event({ type: 'questionnaire.ask', request: { id: 'q' } }));
+    continuation.observe(event({ type: 'session.finish', turnId: 'turn-1' }));
+    continuation.settleQuestionnaire('q', true);
+    continuation.observe(event({ type: 'questionnaire.dismiss', requestId: 'q' }));
+    continuation.observe(event({ type: 'session.start', turnId: 'turn-2' }));
+    await expect(
+      continuation.waitForTransition('turn-1', new AbortController().signal),
+    ).resolves.toEqual({ kind: 'continue', turnId: 'turn-2' });
+  });
+
+  it('ends when the question is dismissed without an answer', async () => {
+    const continuation = new TuiAcpPromptContinuation('s', 'turn-1');
+    continuation.observe(event({ type: 'questionnaire.ask', request: { id: 'q' } }));
+    continuation.observe(event({ type: 'questionnaire.dismiss', requestId: 'q' }));
+    await expect(
+      continuation.waitForTransition('turn-1', new AbortController().signal),
+    ).resolves.toEqual({ kind: 'end' });
+  });
+});

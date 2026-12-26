@@ -159,6 +159,12 @@ const COMMAND_SOURCES: readonly TuiCommandSource[] = [
     argumentHint: '[<goal> | plan | ask | steer | pause | resume | stop | report | help]',
   },
   {
+    name: 'schedule',
+    description: 'Let autonomous runs start by themselves: once, every so often, or by cron',
+    category: 'Application',
+    argumentHint: '[new | list | history | run | pause | enable | delete | help]',
+  },
+  {
     name: 'update',
     description: 'Check for and install an Alran update',
     category: 'Application',

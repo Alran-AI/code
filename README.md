@@ -270,6 +270,16 @@ Remove-Item -LiteralPath "$env:USERPROFILE\.alran" -Recurse -Force
 
 A profile uses `~/.alran-<profile>`; `ALRAN_DATA_DIR` or `ALRAN_DATA_DIR` can select a different location. Remove only the specific directories you intend to discard, without wildcard deletion. Remove any Alran-specific environment variable assignments you added to shell profiles or user environment settings if you no longer need them.
 
+## In the browser and on a schedule
+
+```sh
+alran web            # start the local web control center and print the login link
+alran schedule add --prompt "Run the tests and fix what fails" --cron "0 3 * * *" --time-limit 30m
+```
+
+[Alran web](docs/web.md) shows and controls the agents on this machine. [Scheduled runs](docs/schedule.md)
+start work by themselves; they spend money, so each one needs a budget or a time limit.
+
 ## What you can do
 
 | Task | Capabilities |

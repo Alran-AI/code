@@ -1,0 +1,123 @@
+/* Values follow the alran-look boards: Geist, a zinc sidebar, one violet accent. */
+@font-face {
+  font-family: 'Geist';
+  font-weight: 100 900;
+  font-display: swap;
+  src: url('../assets/fonts/geist-latin-wght-normal.woff2') format('woff2-variations');
+  unicode-range: U+0000-00FF, U+0131, U+0152-0153, U+02BB-02BC, U+02C6, U+02DA, U+02DC, U+0304, U+0308, U+0329, U+2000-206F, U+20AC, U+2122, U+2191, U+2193, U+2212, U+2215, U+FEFF, U+FFFD;
+}
+@font-face {
+  font-family: 'Geist';
+  font-weight: 100 900;
+  font-display: swap;
+  src: url('../assets/fonts/geist-latin-ext-wght-normal.woff2') format('woff2-variations');
+  unicode-range: U+0100-02BA, U+02BD-02C5, U+02C7-02CC, U+02CE-02D7, U+02DD-02FF, U+1D00-1DBF, U+1E00-1E9F, U+1EF2-1EFF, U+2020, U+20A0-20AB, U+20AD-20C0, U+2113, U+2C60-2C7F, U+A720-A7FF;
+}
+@font-face {
+  font-family: 'Geist Mono';
+  font-weight: 100 900;
+  font-display: swap;
+  src: url('../assets/fonts/geist-mono-latin-wght-normal.woff2') format('woff2-variations');
+  unicode-range: U+0000-00FF, U+0131, U+0152-0153, U+02BB-02BC, U+02C6, U+02DA, U+02DC, U+0304, U+0308, U+0329, U+2000-206F, U+20AC, U+2122, U+2191, U+2193, U+2212, U+2215, U+FEFF, U+FFFD;
+}
+@font-face {
+  font-family: 'Geist Mono';
+  font-weight: 100 900;
+  font-display: swap;
+  src: url('../assets/fonts/geist-mono-latin-ext-wght-normal.woff2') format('woff2-variations');
+  unicode-range: U+0100-02BA, U+02BD-02C5, U+02C7-02CC, U+02CE-02D7, U+02DD-02FF, U+1D00-1DBF, U+1E00-1E9F, U+1EF2-1EFF, U+2020, U+20A0-20AB, U+20AD-20C0, U+2113, U+2C60-2C7F, U+A720-A7FF;
+}
+
+:root {
+  color-scheme: light;
+  --sans: 'Geist', system-ui, sans-serif;
+  --mono: 'Geist Mono', ui-monospace, monospace;
+
+  --text: #0f1017;
+  --body: #1e1f2b;
+  --secondary: #4d4e5e;
+  --muted: #6b6c7e;
+
+  --surface: #ffffff;
+  --subtle: #fafafc;
+  --sunken: #f4f4f8;
+  --fill: #f1f1f5;
+  --side: #f4f4f5;
+  --side-border: #e4e4e7;
+
+  --border: #e4e5ec;
+  --control: #d9dae3;
+
+  --accent: #6d3fd0;
+  --accent-hover: #5e33bb;
+  --on-accent: #ffffff;
+  --tint: color-mix(in srgb, var(--accent) 10%, var(--surface));
+  --ring: color-mix(in srgb, var(--accent) 25%, var(--surface));
+
+  --needs: #a85f00;
+  --needs-bg: #fff3de;
+  --ok: #15803d;
+  --ok-bg: #e8f6ee;
+  --bad: #c23a33;
+  --bad-bg: #fcebeb;
+  --danger: #c23a33;
+
+  --add-bg: rgba(34, 163, 95, 0.11);
+  --add-text: #147a3b;
+  --del-bg: rgba(214, 69, 61, 0.09);
+  --del-text: #c23a33;
+
+  --syn-keyword: #6d3fd0;
+  --syn-string: #17663f;
+  --syn-number: #a8490a;
+  --syn-comment: #5f6374;
+  --syn-type: #1e4fa8;
+
+  --shadow: 0 1px 2px rgba(15, 16, 23, 0.04);
+  --shadow-composer: 0 4px 18px rgba(15, 16, 23, 0.07);
+  --shadow-popover: 0 12px 32px rgba(15, 16, 23, 0.18), 0 0 0 1px var(--border);
+}
+
+:root[data-theme='dark'] {
+  color-scheme: dark;
+  --text: #f1f1f5;
+  --body: #e4e5ec;
+  --secondary: #b9bac8;
+  --muted: #9a9bab;
+
+  --surface: #121216;
+  --subtle: #17171c;
+  --sunken: #1d1d24;
+  --fill: #25252d;
+  --side: #17171c;
+  --side-border: #2a2a33;
+
+  --border: #2d2d36;
+  --control: #3a3a45;
+
+  --accent: #9f7aea;
+  --accent-hover: #b79cff;
+  --on-accent: #14101f;
+
+  --needs: #f2b33d;
+  --needs-bg: #33260f;
+  --ok: #3dd68c;
+  --ok-bg: #0f2c1e;
+  --bad: #ff7b7b;
+  --bad-bg: #341718;
+  --danger: #ff7b7b;
+
+  --add-bg: rgba(61, 214, 140, 0.13);
+  --add-text: #3dd68c;
+  --del-bg: rgba(255, 123, 123, 0.13);
+  --del-text: #ff7b7b;
+
+  --syn-keyword: #b79cff;
+  --syn-string: #7bd9ab;
+  --syn-number: #f2b33d;
+  --syn-comment: #9a9bab;
+  --syn-type: #8ab4ff;
+
+  --shadow-composer: 0 4px 18px rgba(0, 0, 0, 0.4);
+  --shadow-popover: 0 12px 32px rgba(0, 0, 0, 0.6), 0 0 0 1px var(--control);
+}

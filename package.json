@@ -24,7 +24,7 @@
     "check:standalone": "node scripts/check-standalone-boundary.mjs",
     "check:tsconfig": "node scripts/gen-tsconfig-paths.mjs",
     "gen:tsconfig": "node scripts/gen-tsconfig-paths.mjs --write",
-    "typecheck": "tsc -p tsconfig.standalone.json",
+    "typecheck": "tsc -p tsconfig.standalone.json && tsc -p packages/web/client/tsconfig.json",
     "test:sandbox": "node scripts/run-vitest-suite.mjs sandbox",
     "test:status-contract": "node scripts/run-vitest-suite.mjs status-contract",
     "check:source": "node scripts/source-inventory.mjs",

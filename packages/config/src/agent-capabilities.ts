@@ -49,6 +49,7 @@ export type AgentBuiltinMcpToolId = (typeof AGENT_BUILTIN_MCP_TOOL_IDS)[number];
  */
 export const AGENT_BUILTIN_SKILL_IDS = [
   'ci-fixer',
+  'scheduled-runs',
   'code-review',
   'deep-research',
   'deploy-website',
