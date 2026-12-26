@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 
 import type { Bootstrap } from '../../../src/shared/protocol.ts';
 import { ApiError, api, enc, post, whenSignedOut } from '../lib/api.ts';
@@ -76,11 +76,19 @@ function Screen({ bootstrap, theme, onTheme, onSignOut }: { bootstrap: Bootstrap
   }
 }
 
-function Shell({ bootstrap, onSignOut }: { bootstrap: Bootstrap; onSignOut: () => void }) {
-  const [theme, setTheme] = useState<Theme>(() => (localStorage.getItem('alran.theme') as Theme | null) ?? bootstrap.preferences.theme ?? 'light');
+/** The project folders known at start and those of the sessions since, the latest used last. */
+function withCurrentProjects(bootstrap: Bootstrap, sessions: readonly { cwd: string; updatedAt: number }[]): Bootstrap {
+  const used = [...sessions].sort((a, b) => b.updatedAt - a.updatedAt).map((session) => session.cwd);
+  const projects = [...new Set([...used, ...[...bootstrap.projects].reverse()])].reverse();
+  return { ...bootstrap, projects };
+}
+
+function Shell({ bootstrap: initial, onSignOut }: { bootstrap: Bootstrap; onSignOut: () => void }) {
+  const [theme, setTheme] = useState<Theme>(() => (localStorage.getItem('alran.theme') as Theme | null) ?? initial.preferences.theme ?? 'light');
   const [palette, setPalette] = useState(false);
   const [drawer, setDrawer] = useState(false);
   const list = useStore(sessionList);
+  const bootstrap = useMemo(() => withCurrentProjects(initial, list.data ?? []), [initial, list.data]);
   const connected = useStore(online);
   const { path } = useLocation();
   const current = useRef(path);

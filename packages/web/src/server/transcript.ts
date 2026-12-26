@@ -72,7 +72,7 @@ export class Transcript {
     if (content.type === 'text') text = content.text;
     else if (content.type === 'image') image = { mimeType: content.mimeType, data: content.data };
     else if (content.type === 'resource_link') text = content.title ?? content.name;
-    if (kind === 'user') text = readableAnswer(text);
+    if (kind === 'user') text = asTyped(text);
     if (!text && !image) return [];
     const last = this.entries.at(-1);
     if (last && last.kind === kind && (last as TextEntry).messageId === messageId) {
@@ -183,12 +183,13 @@ export class Transcript {
 }
 
 /**
- * The history holds the answer to a question as a tagged block for the model,
- * followed by the same answer in words. People get the words.
+ * The history holds a message as the model got it. Show it as it was sent: the
+ * answer to a question in words, and an attached file by its name.
  */
-function readableAnswer(text: string): string {
-  if (!text.startsWith('<questionnaire-response>')) return text;
-  const words = text.replace(/^<questionnaire-response>[\s\S]*?<\/questionnaire-response>\s*/u, '');
+function asTyped(text: string): string {
+  const files = text.replaceAll(/\n*Referenced resource: (.+) \(file:\/\/[^\n]*\)/gu, '\n📎 $1');
+  if (!files.startsWith('<questionnaire-response>')) return files;
+  const words = files.replace(/^<questionnaire-response>[\s\S]*?<\/questionnaire-response>\s*/u, '');
   return words.trim() || 'Answered a question';
 }
 

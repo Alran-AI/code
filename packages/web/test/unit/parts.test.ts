@@ -34,6 +34,13 @@ describe('transcript', () => {
     expect(transcript.entries).toMatchObject([{ text: 'Colour: Violet' }, { text: 'Answered a question' }]);
   });
 
+  it('shows an attached file by name, as it looked when it was sent', () => {
+    const transcript = new Transcript();
+    const text = 'Look\n\nReferenced resource: facts.txt (file:///data/web/uploads/s/1-facts.txt)';
+    transcript.apply({ sessionUpdate: 'user_message_chunk', messageId: 'm', content: { type: 'text', text } });
+    expect(transcript.entries).toMatchObject([{ text: 'Look\n📎 facts.txt' }]);
+  });
+
   it('keeps one card per call, with output, exit code and duration', () => {
     let now = 1000;
     const transcript = new Transcript(() => now);

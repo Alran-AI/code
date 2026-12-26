@@ -153,6 +153,9 @@ export function Dialog({ title, onClose, children, wide }: { title: string; onCl
   useEffect(() => {
     const before = document.activeElement as HTMLElement | null;
     ref.current?.showModal();
+    // `showModal` focuses the close button, which would swallow what is typed next.
+    // React's `autoFocus` runs before the dialog is open, so the first field is focused here.
+    ref.current?.querySelector<HTMLElement>('input:not([type="hidden"]), textarea, select')?.focus();
     return () => before?.focus?.();
   }, []);
   return (
