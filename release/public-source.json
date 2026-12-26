@@ -58,6 +58,7 @@
     "docs/performance-ci.md",
     "docs/plugins/README.md",
     "docs/plugins/package-format-v1.md",
+    "docs/port-upstream-task-prompt.md",
     "docs/releasing.md",
     "docs/retries.md",
     "docs/self-hosted-search.md",
