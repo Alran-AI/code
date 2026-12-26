@@ -18,6 +18,7 @@
     ".github/actions/setup-gitleaks/action.yml",
     ".github/branch-protection.json",
     ".github/dependabot.yml",
+    ".github/workflows/alran-agent-swarm.yml",
     ".github/workflows/ci.yml",
     ".github/workflows/cli-release.yml",
     ".github/workflows/compatibility.yml",
