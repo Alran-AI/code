@@ -318,21 +318,25 @@ starts with "alran schedule autostart on" or the next schedule command that need
   daemon
     .command('start')
     .description('Start it in the background')
-    .action(
-      safely(async (schedules) => {
+    .option('--json', 'for programs')
+    .action(async (_: unknown, command: Command) => {
+      await safely(async (schedules) => {
         const { already, status } = await ensureDaemon({ dataDir: schedules.dataDir, alran: schedules.alran });
+        if (asJson(command)) return print(status);
         say(`${already ? 'The scheduler runs already' : 'The scheduler is running'} (process ${status.pid}).`);
-      }),
-    );
+      })();
+    });
   daemon
     .command('stop')
     .description('Stop it; runs that are going go on')
-    .action(
-      safely(async (schedules) => {
+    .option('--json', 'for programs')
+    .action(async (_: unknown, command: Command) => {
+      await safely(async (schedules) => {
         const pid = await stopDaemon(schedules.dataDir);
+        if (asJson(command)) return print({ stopped: pid ?? null });
         say(pid ? `Stopped the scheduler (process ${pid}). Runs that are going go on.` : 'The scheduler is not running.');
-      }),
-    );
+      })();
+    });
   daemon
     .command('status')
     .description('Say whether it runs')
@@ -351,8 +355,13 @@ starts with "alran schedule autostart on" or the next schedule command that need
     .command('logs')
     .description('Show its log')
     .option('-n, --lines <count>', 'how many lines', count, 100)
+    .option('--json', 'for programs')
     .action(async (_: unknown, command: Command) => {
-      await safely((schedules) => say(daemonLog(schedules.dataDir, command.opts<{ lines: number }>().lines)))();
+      await safely((schedules) => {
+        const log = daemonLog(schedules.dataDir, command.opts<{ lines: number }>().lines);
+        if (asJson(command)) return print({ lines: log.split('\n') });
+        say(log);
+      })();
     });
   daemon
     .command('run')
@@ -374,17 +383,19 @@ starts with "alran schedule autostart on" or the next schedule command that need
     .command('autostart')
     .description('Start the scheduler with your user session (systemd user unit)')
     .argument('<on|off>')
-    .action(
-      safely(async (schedules, wanted: string) => {
+    .option('--json', 'for programs')
+    .action(async (wanted: string, _: unknown, command: Command) => {
+      await safely(async (schedules) => {
         if (wanted !== 'on' && wanted !== 'off') throw new Error('Say "on" or "off".');
         const file = await autostartDaemon({ on: wanted === 'on', alran: schedules.alran, dataDir: schedules.dataDir, env: process.env });
+        if (asJson(command)) return print({ autostart: wanted === 'on', unit: file });
         say(
           wanted === 'on'
             ? `The scheduler starts with your session and is starting now (${file}). API keys that live only in your shell environment are not known to it.`
             : 'Autostart is off.',
         );
-      }),
-    );
+      })();
+    });
 
   root
     .command('run-one', { hidden: true })
