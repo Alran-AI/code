@@ -44,10 +44,6 @@ jobs:
         run: echo "$(npm prefix -g)/bin" >> "$GITHUB_PATH"
       - name: install pnpm (for repo build and tests)
         run: npm install -g pnpm@9.12.0
-      - name: stagger job start
-        run: |
-          set -euo pipefail
-          sleep 0
       - name: skip lane if it already has an open PR
         id: skip_lane
         run: |
@@ -105,10 +101,6 @@ jobs:
         run: echo "$(npm prefix -g)/bin" >> "$GITHUB_PATH"
       - name: install pnpm (for repo build and tests)
         run: npm install -g pnpm@9.12.0
-      - name: stagger job start
-        run: |
-          set -euo pipefail
-          sleep 30
       - name: skip lane if it already has an open PR
         id: skip_lane
         run: |
@@ -155,6 +147,7 @@ jobs:
     name: "product-3 (Product improvement)"
     runs-on: ubuntu-latest
     timeout-minutes: 45
+    needs: [product-2]
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
       - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
@@ -166,10 +159,6 @@ jobs:
         run: echo "$(npm prefix -g)/bin" >> "$GITHUB_PATH"
       - name: install pnpm (for repo build and tests)
         run: npm install -g pnpm@9.12.0
-      - name: stagger job start
-        run: |
-          set -euo pipefail
-          sleep 60
       - name: skip lane if it already has an open PR
         id: skip_lane
         run: |
@@ -216,6 +205,7 @@ jobs:
     name: "bugfix-1 (Bugfix)"
     runs-on: ubuntu-latest
     timeout-minutes: 45
+    needs: [product-1]
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
       - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
@@ -227,10 +217,6 @@ jobs:
         run: echo "$(npm prefix -g)/bin" >> "$GITHUB_PATH"
       - name: install pnpm (for repo build and tests)
         run: npm install -g pnpm@9.12.0
-      - name: stagger job start
-        run: |
-          set -euo pipefail
-          sleep 90
       - name: skip lane if it already has an open PR
         id: skip_lane
         run: |
@@ -277,6 +263,7 @@ jobs:
     name: "bugfix-2 (Bugfix)"
     runs-on: ubuntu-latest
     timeout-minutes: 45
+    needs: [product-3]
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
       - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
@@ -288,10 +275,6 @@ jobs:
         run: echo "$(npm prefix -g)/bin" >> "$GITHUB_PATH"
       - name: install pnpm (for repo build and tests)
         run: npm install -g pnpm@9.12.0
-      - name: stagger job start
-        run: |
-          set -euo pipefail
-          sleep 120
       - name: skip lane if it already has an open PR
         id: skip_lane
         run: |
@@ -338,6 +321,7 @@ jobs:
     name: "ux-1 (UX improvement)"
     runs-on: ubuntu-latest
     timeout-minutes: 45
+    needs: [bugfix-1]
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
       - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
@@ -349,10 +333,6 @@ jobs:
         run: echo "$(npm prefix -g)/bin" >> "$GITHUB_PATH"
       - name: install pnpm (for repo build and tests)
         run: npm install -g pnpm@9.12.0
-      - name: stagger job start
-        run: |
-          set -euo pipefail
-          sleep 150
       - name: skip lane if it already has an open PR
         id: skip_lane
         run: |
@@ -399,6 +379,7 @@ jobs:
     name: "ux-2 (UX improvement)"
     runs-on: ubuntu-latest
     timeout-minutes: 45
+    needs: [bugfix-2]
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
       - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
@@ -410,10 +391,6 @@ jobs:
         run: echo "$(npm prefix -g)/bin" >> "$GITHUB_PATH"
       - name: install pnpm (for repo build and tests)
         run: npm install -g pnpm@9.12.0
-      - name: stagger job start
-        run: |
-          set -euo pipefail
-          sleep 180
       - name: skip lane if it already has an open PR
         id: skip_lane
         run: |
@@ -460,6 +437,7 @@ jobs:
     name: "pr (Pull request maintenance)"
     runs-on: ubuntu-latest
     timeout-minutes: 45
+    needs: [ux-2]
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
       - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
@@ -471,10 +449,6 @@ jobs:
         run: echo "$(npm prefix -g)/bin" >> "$GITHUB_PATH"
       - name: install pnpm (for repo build and tests)
         run: npm install -g pnpm@9.12.0
-      - name: stagger job start
-        run: |
-          set -euo pipefail
-          sleep 210
       - name: select own-branch PRs
         id: select_prs
         run: |
@@ -550,6 +524,7 @@ jobs:
     name: "test (Test and break attempts)"
     runs-on: ubuntu-latest
     timeout-minutes: 45
+    needs: [ux-1]
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
       - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
@@ -561,10 +536,6 @@ jobs:
         run: echo "$(npm prefix -g)/bin" >> "$GITHUB_PATH"
       - name: install pnpm (for repo build and tests)
         run: npm install -g pnpm@9.12.0
-      - name: stagger job start
-        run: |
-          set -euo pipefail
-          sleep 240
       - name: configure alran gateway provider
         env:
           NVIDIA_NIM_TOKEN_1: ${{ secrets.NVIDIA_NIM_TOKEN_1 }}
@@ -601,6 +572,7 @@ jobs:
     name: "issues (Issue work)"
     runs-on: ubuntu-latest
     timeout-minutes: 45
+    needs: [pr]
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
       - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
@@ -612,10 +584,6 @@ jobs:
         run: echo "$(npm prefix -g)/bin" >> "$GITHUB_PATH"
       - name: install pnpm (for repo build and tests)
         run: npm install -g pnpm@9.12.0
-      - name: stagger job start
-        run: |
-          set -euo pipefail
-          sleep 270
       - name: select issue
         id: select_issue
         run: |
@@ -666,6 +634,7 @@ jobs:
     name: "repo (Repo-specific: upstream)"
     runs-on: ubuntu-latest
     timeout-minutes: 45
+    needs: [test]
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
       - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
@@ -677,10 +646,6 @@ jobs:
         run: echo "$(npm prefix -g)/bin" >> "$GITHUB_PATH"
       - name: install pnpm (for repo build and tests)
         run: npm install -g pnpm@9.12.0
-      - name: stagger job start
-        run: |
-          set -euo pipefail
-          sleep 300
       - name: configure alran gateway provider
         env:
           NVIDIA_NIM_TOKEN_1: ${{ secrets.NVIDIA_NIM_TOKEN_1 }}
