@@ -67,5 +67,5 @@ command, the installed Alran is too old: say so instead of using cron or systemd
 ## Never
 
 - Never create or enable a schedule that the user did not ask for.
-- Never schedule from within a scheduled run; the command refuses it.
+- Never schedule from within a scheduled run or as an Ultra worker.
 - Never put keys, tokens or passwords into the text of a schedule.

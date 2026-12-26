@@ -120,8 +120,10 @@ watched; go on with `alran ultra resume <id>`.
 You can also just say it: "run the tests every night at three and fix what
 fails". The built-in `scheduled-runs` skill has the agent settle what runs, when
 and with which limit, and then call `alran schedule add`, which goes through your
-command approval like any other command. A scheduled run itself cannot create,
-change or start schedules.
+command approval like any other command. In a scheduled prompt run, `alran
+schedule` refuses to create, change or start schedules. That is a guard, not a
+sandbox: a run with full access could get around it. The workers of an Ultra run
+have a data directory of their own, so schedules made there are not yours.
 
 ## In the TUI
 
