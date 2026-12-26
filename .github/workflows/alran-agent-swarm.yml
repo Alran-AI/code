@@ -57,7 +57,7 @@ jobs:
           NVIDIA_NIM_TOKEN_1: ${{ secrets.NVIDIA_NIM_TOKEN_1 }}
         run: |
           set -euo pipefail
-          alran provider add --name NVIDIA NIM --base-url https://integrate.api.nvidia.com/v1 --api-format openai-completions --model nvidia/nemotron-3.5-super-vl-120b-a12b --api-key-env NVIDIA_NIM_TOKEN_1
+          alran provider add --name "NVIDIA NIM" --base-url https://integrate.api.nvidia.com/v1 --api-format openai-completions --model nvidia/nemotron-3.5-super-vl-120b-a12b --api-key-env NVIDIA_NIM_TOKEN_1
       - name: run agent (alran exec)
         env:
           NVIDIA_NIM_TOKEN_1: ${{ secrets.NVIDIA_NIM_TOKEN_1 }}
@@ -114,7 +114,7 @@ jobs:
           NVIDIA_NIM_TOKEN_1: ${{ secrets.NVIDIA_NIM_TOKEN_1 }}
         run: |
           set -euo pipefail
-          alran provider add --name NVIDIA NIM --base-url https://integrate.api.nvidia.com/v1 --api-format openai-completions --model nvidia/nemotron-3.5-super-vl-120b-a12b --api-key-env NVIDIA_NIM_TOKEN_1
+          alran provider add --name "NVIDIA NIM" --base-url https://integrate.api.nvidia.com/v1 --api-format openai-completions --model nvidia/nemotron-3.5-super-vl-120b-a12b --api-key-env NVIDIA_NIM_TOKEN_1
       - name: run agent (alran exec)
         env:
           NVIDIA_NIM_TOKEN_1: ${{ secrets.NVIDIA_NIM_TOKEN_1 }}
@@ -171,7 +171,7 @@ jobs:
           NVIDIA_NIM_TOKEN_1: ${{ secrets.NVIDIA_NIM_TOKEN_1 }}
         run: |
           set -euo pipefail
-          alran provider add --name NVIDIA NIM --base-url https://integrate.api.nvidia.com/v1 --api-format openai-completions --model nvidia/nemotron-3.5-super-vl-120b-a12b --api-key-env NVIDIA_NIM_TOKEN_1
+          alran provider add --name "NVIDIA NIM" --base-url https://integrate.api.nvidia.com/v1 --api-format openai-completions --model nvidia/nemotron-3.5-super-vl-120b-a12b --api-key-env NVIDIA_NIM_TOKEN_1
       - name: run agent (alran exec)
         env:
           NVIDIA_NIM_TOKEN_1: ${{ secrets.NVIDIA_NIM_TOKEN_1 }}
@@ -228,7 +228,7 @@ jobs:
           NVIDIA_NIM_TOKEN_1: ${{ secrets.NVIDIA_NIM_TOKEN_1 }}
         run: |
           set -euo pipefail
-          alran provider add --name NVIDIA NIM --base-url https://integrate.api.nvidia.com/v1 --api-format openai-completions --model nvidia/nemotron-3.5-super-vl-120b-a12b --api-key-env NVIDIA_NIM_TOKEN_1
+          alran provider add --name "NVIDIA NIM" --base-url https://integrate.api.nvidia.com/v1 --api-format openai-completions --model nvidia/nemotron-3.5-super-vl-120b-a12b --api-key-env NVIDIA_NIM_TOKEN_1
       - name: run agent (alran exec)
         env:
           NVIDIA_NIM_TOKEN_1: ${{ secrets.NVIDIA_NIM_TOKEN_1 }}
@@ -285,7 +285,7 @@ jobs:
           NVIDIA_NIM_TOKEN_1: ${{ secrets.NVIDIA_NIM_TOKEN_1 }}
         run: |
           set -euo pipefail
-          alran provider add --name NVIDIA NIM --base-url https://integrate.api.nvidia.com/v1 --api-format openai-completions --model nvidia/nemotron-3.5-super-vl-120b-a12b --api-key-env NVIDIA_NIM_TOKEN_1
+          alran provider add --name "NVIDIA NIM" --base-url https://integrate.api.nvidia.com/v1 --api-format openai-completions --model nvidia/nemotron-3.5-super-vl-120b-a12b --api-key-env NVIDIA_NIM_TOKEN_1
       - name: run agent (alran exec)
         env:
           NVIDIA_NIM_TOKEN_1: ${{ secrets.NVIDIA_NIM_TOKEN_1 }}
@@ -342,7 +342,7 @@ jobs:
           NVIDIA_NIM_TOKEN_1: ${{ secrets.NVIDIA_NIM_TOKEN_1 }}
         run: |
           set -euo pipefail
-          alran provider add --name NVIDIA NIM --base-url https://integrate.api.nvidia.com/v1 --api-format openai-completions --model nvidia/nemotron-3.5-super-vl-120b-a12b --api-key-env NVIDIA_NIM_TOKEN_1
+          alran provider add --name "NVIDIA NIM" --base-url https://integrate.api.nvidia.com/v1 --api-format openai-completions --model nvidia/nemotron-3.5-super-vl-120b-a12b --api-key-env NVIDIA_NIM_TOKEN_1
       - name: run agent (alran exec)
         env:
           NVIDIA_NIM_TOKEN_1: ${{ secrets.NVIDIA_NIM_TOKEN_1 }}
@@ -399,7 +399,7 @@ jobs:
           NVIDIA_NIM_TOKEN_1: ${{ secrets.NVIDIA_NIM_TOKEN_1 }}
         run: |
           set -euo pipefail
-          alran provider add --name NVIDIA NIM --base-url https://integrate.api.nvidia.com/v1 --api-format openai-completions --model nvidia/nemotron-3.5-super-vl-120b-a12b --api-key-env NVIDIA_NIM_TOKEN_1
+          alran provider add --name "NVIDIA NIM" --base-url https://integrate.api.nvidia.com/v1 --api-format openai-completions --model nvidia/nemotron-3.5-super-vl-120b-a12b --api-key-env NVIDIA_NIM_TOKEN_1
       - name: run agent (alran exec)
         env:
           NVIDIA_NIM_TOKEN_1: ${{ secrets.NVIDIA_NIM_TOKEN_1 }}
@@ -453,7 +453,7 @@ jobs:
           NVIDIA_NIM_TOKEN_1: ${{ secrets.NVIDIA_NIM_TOKEN_1 }}
         run: |
           set -euo pipefail
-          alran provider add --name NVIDIA NIM --base-url https://integrate.api.nvidia.com/v1 --api-format openai-completions --model nvidia/nemotron-3.5-super-vl-120b-a12b --api-key-env NVIDIA_NIM_TOKEN_1
+          alran provider add --name "NVIDIA NIM" --base-url https://integrate.api.nvidia.com/v1 --api-format openai-completions --model nvidia/nemotron-3.5-super-vl-120b-a12b --api-key-env NVIDIA_NIM_TOKEN_1
       - name: run agent (alran exec)
         env:
           NVIDIA_NIM_TOKEN_1: ${{ secrets.NVIDIA_NIM_TOKEN_1 }}
@@ -534,7 +534,7 @@ jobs:
           NVIDIA_NIM_TOKEN_1: ${{ secrets.NVIDIA_NIM_TOKEN_1 }}
         run: |
           set -euo pipefail
-          alran provider add --name NVIDIA NIM --base-url https://integrate.api.nvidia.com/v1 --api-format openai-completions --model nvidia/nemotron-3.5-super-vl-120b-a12b --api-key-env NVIDIA_NIM_TOKEN_1
+          alran provider add --name "NVIDIA NIM" --base-url https://integrate.api.nvidia.com/v1 --api-format openai-completions --model nvidia/nemotron-3.5-super-vl-120b-a12b --api-key-env NVIDIA_NIM_TOKEN_1
       - name: run agent (alran exec)
         env:
           NVIDIA_NIM_TOKEN_1: ${{ secrets.NVIDIA_NIM_TOKEN_1 }}
@@ -590,7 +590,7 @@ jobs:
           NVIDIA_NIM_TOKEN_1: ${{ secrets.NVIDIA_NIM_TOKEN_1 }}
         run: |
           set -euo pipefail
-          alran provider add --name NVIDIA NIM --base-url https://integrate.api.nvidia.com/v1 --api-format openai-completions --model nvidia/nemotron-3.5-super-vl-120b-a12b --api-key-env NVIDIA_NIM_TOKEN_1
+          alran provider add --name "NVIDIA NIM" --base-url https://integrate.api.nvidia.com/v1 --api-format openai-completions --model nvidia/nemotron-3.5-super-vl-120b-a12b --api-key-env NVIDIA_NIM_TOKEN_1
       - name: run agent (alran exec)
         env:
           NVIDIA_NIM_TOKEN_1: ${{ secrets.NVIDIA_NIM_TOKEN_1 }}
@@ -642,7 +642,7 @@ jobs:
           NVIDIA_NIM_TOKEN_1: ${{ secrets.NVIDIA_NIM_TOKEN_1 }}
         run: |
           set -euo pipefail
-          alran provider add --name NVIDIA NIM --base-url https://integrate.api.nvidia.com/v1 --api-format openai-completions --model nvidia/nemotron-3.5-super-vl-120b-a12b --api-key-env NVIDIA_NIM_TOKEN_1
+          alran provider add --name "NVIDIA NIM" --base-url https://integrate.api.nvidia.com/v1 --api-format openai-completions --model nvidia/nemotron-3.5-super-vl-120b-a12b --api-key-env NVIDIA_NIM_TOKEN_1
       - name: run agent (alran exec)
         env:
           NVIDIA_NIM_TOKEN_1: ${{ secrets.NVIDIA_NIM_TOKEN_1 }}
