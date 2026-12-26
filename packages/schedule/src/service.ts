@@ -9,7 +9,8 @@ import { stat } from 'node:fs/promises';
 import path from 'node:path';
 
 import { daemonStatus, ensureDaemon } from './daemon.js';
-import { define, ScheduleError, type Definition } from './input.js';
+import { ScheduleError } from './errors.js';
+import { define, type Definition } from './input.js';
 import { alive, signalGroup } from './processes.js';
 import { RUN_ID, Store, type State } from './store.js';
 import { describeWhen, nextDue } from './time.js';

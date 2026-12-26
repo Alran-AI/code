@@ -1,6 +1,7 @@
 /** One place that turns what a client sends into a valid schedule, for create and edit alike. */
 import path from 'node:path';
 
+import { ScheduleError } from './errors.js';
 import {
   checkTimezone,
   formatDuration,
@@ -12,17 +13,6 @@ import {
   wallClock,
 } from './time.js';
 import type { Schedule, ScheduleInput, Task, When } from './types.js';
-
-/** A mistake of the caller, to be shown as it is. */
-export class ScheduleError extends Error {
-  constructor(
-    message: string,
-    readonly code: 'invalid' | 'not-found' | 'conflict' = 'invalid',
-  ) {
-    super(message);
-    this.name = 'ScheduleError';
-  }
-}
 
 export type Definition = Task &
   Pick<Schedule, 'when' | 'timezone' | 'missed' | 'overlap' | 'maxFailures' | 'enabled'>;

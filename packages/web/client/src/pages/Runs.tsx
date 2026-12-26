@@ -1,13 +1,13 @@
 import { useState } from 'react';
 
-import type { Bootstrap, Catalog, RunSummary, Schedule } from '../../../src/shared/protocol.ts';
-import { del, enc, post, useResource } from '../lib/api.ts';
+import type { Bootstrap, Catalog, RunSummary } from '../../../src/shared/protocol.ts';
+import { enc, post, useResource } from '../lib/api.ts';
 import { ago, baseName, duration, money } from '../lib/format.ts';
 import { runsVersion } from '../lib/live.ts';
 import { follow, navigate, useLocation } from '../lib/router.ts';
 import { useStore } from '../lib/store.ts';
 import { FolderField } from '../chat/NewSession.tsx';
-import { attempt, Button, Dialog, Empty, IconButton, Loaded, Page, toast } from '../ui/components.tsx';
+import { Button, Dialog, Empty, Loaded, Page, toast } from '../ui/components.tsx';
 
 export function RunStatus({ status, stuck }: { status: string; stuck?: boolean }) {
   return (
@@ -57,7 +57,7 @@ function NewRun({ bootstrap, onClose }: { bootstrap: Bootstrap; onClose: () => v
               runsVersion.set((value) => value + 1);
               onClose();
               if (runId) navigate(`/runs/${enc(runId)}`);
-              else toast('The run is scheduled.');
+              else navigate('/schedules');
             })
             .catch((error: Error) => {
               setBusy(false);
@@ -92,7 +92,7 @@ function NewRun({ bootstrap, onClose }: { bootstrap: Bootstrap; onClose: () => v
           <input type="checkbox" name="planOnly" /> Plan only: find out what has to be true, build nothing
         </label>
         <label>
-          Start later (optional; needs the web server running then)
+          Start later (optional; it appears under Schedules)
           <input type="datetime-local" name="at" />
         </label>
         <div className="form__actions">
@@ -108,7 +108,7 @@ function NewRun({ bootstrap, onClose }: { bootstrap: Bootstrap; onClose: () => v
 export function Runs({ bootstrap }: { bootstrap: Bootstrap }) {
   const { query } = useLocation();
   const version = useStore(runsVersion);
-  const runs = useResource<{ runs: RunSummary[]; schedules: Schedule[] }>('/api/runs', 15_000, version);
+  const runs = useResource<{ runs: RunSummary[] }>('/api/runs', 15_000, version);
   const creating = query.get('new') === '1';
   return (
     <Page
@@ -122,34 +122,8 @@ export function Runs({ bootstrap }: { bootstrap: Bootstrap }) {
       }
     >
       <Loaded resource={runs}>
-        {({ runs: list, schedules }) => (
+        {({ runs: list }) => (
           <>
-            {schedules.length > 0 && (
-              <section className="card">
-                <h2>Scheduled</h2>
-                <ul className="rows">
-                  {schedules.map((schedule) => (
-                    <li key={schedule.id}>
-                      <span className={`badge badge--${schedule.state}`}>{schedule.state}</span>
-                      <span className="rows__main">
-                        {schedule.goal}
-                        <small>
-                          {new Date(schedule.at).toLocaleString()} · {baseName(schedule.cwd)}
-                          {schedule.planOnly ? ' · plan only' : ''}
-                          {schedule.error ? ` · ${schedule.error}` : ''}
-                        </small>
-                      </span>
-                      {schedule.runId && (
-                        <a href={`/runs/${enc(schedule.runId)}`} onClick={follow}>
-                          Open run
-                        </a>
-                      )}
-                      <IconButton icon="trash" label="Remove from the schedule" onClick={() => attempt(async () => { await del(`/api/schedules/${enc(schedule.id)}`); runs.reload(); })} />
-                    </li>
-                  ))}
-                </ul>
-              </section>
-            )}
             {list.length === 0 ? (
               <Empty title="No runs yet" icon="runs">
                 <p>

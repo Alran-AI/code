@@ -19,7 +19,7 @@ import path from 'node:path';
 
 import { acquireLease, writeAtomic } from '@alran/ultra/node';
 
-import { ScheduleError } from './input.js';
+import { ScheduleError } from './errors.js';
 import type { RunRecord, Schedule, Settings } from './types.js';
 
 export interface State {

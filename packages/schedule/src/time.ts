@@ -10,6 +10,7 @@
  */
 import { Cron } from 'croner';
 
+import { ScheduleError } from './errors.js';
 import type { When } from './types.js';
 
 const MINUTE = 60_000;
@@ -33,7 +34,7 @@ export function parseDuration(text: string, what = 'The duration'): number {
     return '';
   });
   if (rest !== '' || total <= 0 || !Number.isFinite(total)) {
-    throw new Error(`${what} is written as 30m, 2h, 1h30m or 1d, not "${text}".`);
+    throw new ScheduleError(`${what} is written as 30m, 2h, 1h30m or 1d, not "${text}".`);
   }
   return Math.round(total);
 }
@@ -69,7 +70,7 @@ function formatter(timezone: string): Intl.DateTimeFormat {
         second: '2-digit',
       });
     } catch {
-      throw new Error(`"${timezone}" is not a time zone. Use an IANA name such as Europe/Berlin or UTC.`);
+      throw new ScheduleError(`"${timezone}" is not a time zone. Use an IANA name such as Europe/Berlin or UTC.`);
     }
     formatters.set(timezone, found);
   }
@@ -114,16 +115,16 @@ export function normalizeCron(expression: string): string {
   const text = expression.trim().replaceAll(/\s+/gu, ' ');
   const fields = MACROS[text.toLowerCase()] ?? text;
   if (fields.split(' ').length !== 5) {
-    throw new Error(
+    throw new ScheduleError(
       `A cron expression has five fields (minute hour day month weekday), for example "0 3 * * 1-5", not "${expression}".`,
     );
   }
   try {
     if (!new Cron(fields, CALENDAR).nextRun(new Date(0))) {
-      throw new Error('it never occurs');
+      throw new ScheduleError('it never occurs');
     }
   } catch (error) {
-    throw new Error(`The cron expression "${expression}" cannot be used: ${(error as Error).message}`);
+    throw new ScheduleError(`The cron expression "${expression}" cannot be used: ${(error as Error).message}`);
   }
   return fields;
 }
@@ -170,14 +171,14 @@ export function parseAt(text: string, timezone: string, now: number): number {
     const wall = Date.UTC(year!, month! - 1, day, hour, minute, second);
     const check = new Date(wall);
     if (check.getUTCMonth() !== month! - 1 || check.getUTCDate() !== day || hour! > 23 || minute! > 59) {
-      throw new Error(`There is no date "${text}".`);
+      throw new ScheduleError(`There is no date "${text}".`);
     }
     const { at, shifted } = instantsOf(wall, checkTimezone(timezone));
     return at[0] ?? shifted;
   }
   const instant = /(?:Z|[+-]\d{2}:?\d{2})$/iu.test(clean) ? Date.parse(clean) : Number.NaN;
   if (!Number.isFinite(instant)) {
-    throw new Error(`A time is written as "2026-12-27 09:00", as an ISO time with offset, or as +2h, not "${text}".`);
+    throw new ScheduleError(`A time is written as "2026-12-27 09:00", as an ISO time with offset, or as +2h, not "${text}".`);
   }
   return instant;
 }

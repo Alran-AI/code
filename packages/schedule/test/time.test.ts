@@ -1,6 +1,7 @@
 /** Durations, dates and due times, with the two nights a year on which clocks jump. */
 import { describe, expect, it } from 'vitest';
 
+import { ScheduleError } from '../src/errors.js';
 import { formatDuration, formatTime, nextCron, nextDue, normalizeCron, parseAt, parseDuration } from '../src/time.js';
 
 const BERLIN = 'Europe/Berlin';
@@ -70,6 +71,12 @@ describe('cron', () => {
     expect(normalizeCron('@daily')).toBe('0 0 * * *');
     // Day of month or day of week, as cron has always done it.
     expect(new Date(nextCron('0 0 13 * fri', 'UTC', utc('2027-01-01T00:00:00Z'))!).toISOString()).toBe('2027-01-08T00:00:00.000Z');
+  });
+
+  it('says so as a mistake of the caller, not as a failure of the program', () => {
+    for (const wrong of [() => normalizeCron('not a cron'), () => parseDuration('soon'), () => parseAt('x', 'UTC', 0), () => parseAt('2027-01-01 00:00', 'Mars/Olympus', 0)]) {
+      expect(wrong).toThrow(ScheduleError);
+    }
   });
 
   it('refuses what it cannot run', () => {

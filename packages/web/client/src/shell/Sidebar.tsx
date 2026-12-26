@@ -11,6 +11,7 @@ import { Icon, type IconName } from '../ui/icons.tsx';
 
 export const NAVIGATION: { path: string; label: string; icon: IconName }[] = [
   { path: '/runs', label: 'Ultra runs', icon: 'runs' },
+  { path: '/schedules', label: 'Schedules', icon: 'clock' },
   { path: '/agents', label: 'Agents', icon: 'agents' },
   { path: '/grid', label: 'Grid', icon: 'grid' },
   { path: '/git', label: 'Git', icon: 'branch' },

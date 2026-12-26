@@ -1,7 +1,8 @@
 /** Scheduled autonomous coding: one core for the command line, the TUI, ACP and the web. */
 export * from './types.js';
 export * from './time.js';
-export { checkInput, define, ScheduleError, toInput, type Definition } from './input.js';
+export { ScheduleError } from './errors.js';
+export { checkInput, define, toInput, type Definition } from './input.js';
 export { Store, scheduleDirectory } from './store.js';
 export * from './service.js';
 export * from './daemon.js';

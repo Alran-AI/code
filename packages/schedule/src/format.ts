@@ -25,13 +25,21 @@ export function resultOf(run: RunRecord): string {
   return '-';
 }
 
+/** `2026-12-27 03:00 - 03:12`; the end repeats the date only when it is another day. */
+function span(run: RunRecord, timezone: string): string {
+  const start = formatTime(run.startedAt ?? run.createdAt, timezone);
+  if (run.endedAt === undefined) return start;
+  const end = formatTime(run.endedAt, timezone);
+  return `${start} - ${end.startsWith(start.slice(0, 10)) ? end.slice(11) : end}`;
+}
+
 export function runLine(run: RunRecord, timezone = 'UTC'): string {
   const took =
     run.startedAt && run.endedAt ? formatDuration(Math.max(0, Math.round((run.endedAt - run.startedAt) / 1000)) * 1000) : '-';
   return [
     run.id,
     run.status.padEnd(9),
-    formatTime(run.startedAt ?? run.createdAt, timezone),
+    span(run, timezone),
     took.padStart(6),
     money(run.costUsd).padStart(7),
     resultOf(run),

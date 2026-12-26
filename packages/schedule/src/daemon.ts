@@ -10,7 +10,7 @@ import path from 'node:path';
 
 import { acquireLease, holderOf, readJson, writeAtomic } from '@alran/ultra/node';
 
-import { ScheduleError } from './input.js';
+import { ScheduleError } from './errors.js';
 import { alive, self } from './processes.js';
 import { scheduleDirectory, tail } from './store.js';
 import type { DaemonStatus } from './types.js';

@@ -32,7 +32,8 @@ import { HttpError, readJson, Router, sendJson, serveAsset, setSecurityHeaders }
 import { MetaStore } from './meta.js';
 import { ProcessMonitor, type ProcessContext } from './processes.js';
 import { Runs, type UltraControl } from './runs.js';
-import { Scheduler } from './scheduler.js';
+import { ScheduleService, type ScheduleServiceHost } from '@alran/schedule';
+import { explained, registerScheduleRoutes, takeOverSchedules } from './schedules.js';
 import { within } from './paths.js';
 import { Conflict, NeedsLogin, NotFound, projectName, Sessions } from './sessions.js';
 import { UsageReader } from './usage.js';
@@ -48,6 +49,8 @@ export interface WebServerOptions {
   readonly env?: NodeJS.ProcessEnv;
   readonly ultra?: UltraControl;
   readonly log?: (line: string) => void;
+  /** For tests: how schedules start processes. */
+  readonly scheduling?: ScheduleServiceHost;
 }
 
 export interface WebServer {
@@ -134,11 +137,13 @@ export async function startWebServer(options: WebServerOptions): Promise<WebServ
     };
   };
   const usage = new UsageReader(sessions, meta);
-  const scheduler = new Scheduler(
-    meta,
-    (body) => needRuns().start(body),
-    () => hub.publish({ type: 'runs' }),
-  );
+  const schedules = new ScheduleService({
+    dataDir,
+    alran: options.alran,
+    env,
+    log,
+    ...options.scheduling,
+  });
 
   /* ---------------------------------------------------------------- routes -- */
 
@@ -306,7 +311,7 @@ export async function startWebServer(options: WebServerOptions): Promise<WebServ
 
   router.get('/api/runs', async () => {
     await needRuns().discover(sessions.folders());
-    return { runs: needRuns().list(), schedules: scheduler.list() };
+    return { runs: needRuns().list() };
   });
   router.post('/api/runs', async (c) => {
     const body = (await c.body()) as unknown as NewRunBody;
@@ -316,12 +321,31 @@ export async function startWebServer(options: WebServerOptions): Promise<WebServ
       goal: text(body.goal, 'Goal'),
     };
     meta.seeProjects([run.cwd]);
-    if (run.at !== undefined) return { schedule: scheduler.add({ ...run, at: Number(run.at) }) };
+    // "Start later" is a one-time schedule.
+    if (run.at !== undefined) {
+      const schedule = await explained(() =>
+        schedules.create({
+          kind: 'ultra',
+          cwd: run.cwd,
+          text: run.goal,
+          budgetUsd: run.budget || 5,
+          ...(run.worker ? { model: run.worker } : {}),
+          ...(run.planOnly ? { planOnly: true } : {}),
+          at: new Date(Number(run.at)).toISOString(),
+        }),
+      );
+      return { schedule };
+    }
     const started = await needRuns().start(run);
     hub.publish({ type: 'runs' });
     return { runId: started.runId };
   });
-  router.delete('/api/schedules/:id', (c) => scheduler.remove(c.params.id!));
+  registerScheduleRoutes({
+    router,
+    schedules,
+    directory,
+    sawProject: (folder) => meta.seeProjects([folder]),
+  });
   const runDetail = (id: string): RunDetail => {
     const found = needRuns().detail(id);
     if (!found) throw new HttpError(404, 'There is no such run.');
@@ -510,7 +534,9 @@ export async function startWebServer(options: WebServerOptions): Promise<WebServ
     }
   }, POLL_MS);
   poll.unref();
-  scheduler.begin();
+  takeOverSchedules(schedules, meta, log, options.scheduling?.autoStart !== false).catch((error: unknown) =>
+    log(`schedules: ${String(error)}`),
+  );
 
   const url = `http://${addressHost(host)}:${boundPort}/`;
   return {
@@ -520,7 +546,6 @@ export async function startWebServer(options: WebServerOptions): Promise<WebServ
     url,
     close: async () => {
       clearInterval(poll);
-      scheduler.end();
       sessions.stop();
       for (const response of streams) response.end();
       await new Promise<void>((done) => {

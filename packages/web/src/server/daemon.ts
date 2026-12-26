@@ -240,6 +240,8 @@ ExecStart=${command.map(quoted).join(' ')}
 Environment=${quoted(`ALRAN_DATA_DIR=${input.dataDir}`)}
 Environment=${quoted(`PATH=${input.path}`)}
 Restart=on-failure
+# The scheduler and runs it may have started are not stopped with the server.
+KillMode=process
 
 [Install]
 WantedBy=default.target

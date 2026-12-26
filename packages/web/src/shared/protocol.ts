@@ -269,7 +269,7 @@ export type RunCommand = 'ask' | 'steer' | 'pause' | 'resume' | 'stop' | 'verify
 
 export interface AlranProcess {
   pid: number;
-  kind: 'tui' | 'exec' | 'acp' | 'web' | 'ultra' | 'other';
+  kind: 'tui' | 'exec' | 'acp' | 'web' | 'ultra' | 'schedule' | 'other';
   cwd: string;
   name: string;
   model?: string;
@@ -346,19 +346,6 @@ export interface SavedPrompt {
   id: string;
   title: string;
   body: string;
-}
-
-export interface Schedule {
-  id: string;
-  at: number;
-  cwd: string;
-  goal: string;
-  budget?: string;
-  worker?: string;
-  planOnly?: boolean;
-  state: 'pending' | 'started' | 'failed';
-  runId?: string;
-  error?: string;
 }
 
 export interface SearchResult {

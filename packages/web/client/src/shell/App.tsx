@@ -16,6 +16,7 @@ import { Login } from '../pages/Login.tsx';
 import { Prompts } from '../pages/Prompts.tsx';
 import { RunBoard } from '../pages/RunBoard.tsx';
 import { Runs } from '../pages/Runs.tsx';
+import { ScheduleDetail, Schedules } from '../pages/Schedules.tsx';
 import { Settings } from '../pages/Settings.tsx';
 import { Usage } from '../pages/Usage.tsx';
 import { Empty, Failure, IconButton, Loading, Toasts } from '../ui/components.tsx';
@@ -49,6 +50,8 @@ function Screen({ bootstrap, theme, onTheme, onSignOut }: { bootstrap: Bootstrap
       return id ? <ChatView key={id} id={decodeURIComponent(id)} /> : <Home bootstrap={bootstrap} />;
     case 'runs':
       return id ? <RunBoard key={id} id={decodeURIComponent(id)} /> : <Runs bootstrap={bootstrap} />;
+    case 'schedules':
+      return id ? <ScheduleDetail key={id} id={decodeURIComponent(id)} bootstrap={bootstrap} /> : <Schedules bootstrap={bootstrap} />;
     case 'agents':
       return <Agents bootstrap={bootstrap} />;
     case 'grid':

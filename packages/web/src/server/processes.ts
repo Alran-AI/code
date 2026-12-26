@@ -36,7 +36,7 @@ export interface ProcessOptions {
 export function looksLikeAlran(argv: readonly string[]): boolean {
   const [program = '', ...rest] = argv;
   // A running Alran renames itself; then this is its whole command line.
-  if (/(^|\/)alran(-code)?( (acp|exec|ultra|web))?$/u.test(program)) return true;
+  if (/(^|\/)alran(-code)?( (acp|exec|ultra|web|schedule))?$/u.test(program)) return true;
   if (!/(^|\/)node[0-9]*$/u.test(program)) return false;
   return rest.some(
     (arg) =>
@@ -57,6 +57,7 @@ export function kindOf(
   if (has('acp')) return 'acp';
   if (has('exec')) return 'exec';
   if (has('web')) return 'web';
+  if (has('schedule')) return 'schedule';
   return hasTerminal ? 'tui' : 'other';
 }
 
