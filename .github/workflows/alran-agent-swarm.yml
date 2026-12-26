@@ -8,7 +8,7 @@ name: alran-agent-swarm
 # via alran exec with the job mandate and hard rules (no gateway prompt fetch) -> run build and tests.
 # The pr job merges eligible PRs deterministically after the build/test step and triggers the
 # CI workflow via workflow_dispatch.
-# Secrets: ALRAN_GATEWAY_TOKEN_1 (only this one is valid).
+# Secrets: NVIDIA_NIM_TOKEN_1 (only this one is valid).
 
 on:
   workflow_dispatch:
@@ -54,13 +54,13 @@ jobs:
           fi
       - name: configure alran gateway provider
         env:
-          ALRAN_GATEWAY_TOKEN_1: ${{ secrets.ALRAN_GATEWAY_TOKEN_1 }}
+          NVIDIA_NIM_TOKEN_1: ${{ secrets.NVIDIA_NIM_TOKEN_1 }}
         run: |
           set -euo pipefail
-          alran provider add --name "Kilo Gateway" --base-url https://ai-gateway.kilo.ai/api/v1 --api-format openai-completions --model kilo-auto/free --api-key-env ALRAN_GATEWAY_TOKEN_1
+          alran provider add --name "NVIDIA NIM" --base-url https://integrate.api.nvidia.com/v1 --api-format openai-completions --model nvidia/nemotron-3.5-super-vl-120b-a12b --api-key-env NVIDIA_NIM_TOKEN_1
       - name: run agent (alran exec)
         env:
-          ALRAN_GATEWAY_TOKEN_1: ${{ secrets.ALRAN_GATEWAY_TOKEN_1 }}
+          NVIDIA_NIM_TOKEN_1: ${{ secrets.NVIDIA_NIM_TOKEN_1 }}
           GH_TOKEN: ${{ github.token }}
         if: steps.skip_lane.outputs.skip != 'true'
         run: |
@@ -76,7 +76,7 @@ jobs:
           - PR-Agent rule: merge pull requests only if the PR head branch belongs to this repository (no fork PRs).
           - Issue-Agent rule: only work on issues whose author is ottilibot/ottilibot_bot, @williott8411, or @ottilione (verify via the GitHub API).
           "
-          alran exec --cwd "$GITHUB_WORKSPACE" --model custom_provider:kilo-gateway/kilo-auto/free --rate-limit none "$PROMPT"
+          alran exec --cwd "$GITHUB_WORKSPACE" --model custom_provider:nvidia-nim/nvidia/nemotron-3.5-super-vl-120b-a12b --rate-limit none "$PROMPT"
       - name: reset workspace (discard agent changes)
         run: |
           set -euo pipefail
@@ -111,13 +111,13 @@ jobs:
           fi
       - name: configure alran gateway provider
         env:
-          ALRAN_GATEWAY_TOKEN_1: ${{ secrets.ALRAN_GATEWAY_TOKEN_1 }}
+          NVIDIA_NIM_TOKEN_1: ${{ secrets.NVIDIA_NIM_TOKEN_1 }}
         run: |
           set -euo pipefail
-          alran provider add --name "Kilo Gateway" --base-url https://ai-gateway.kilo.ai/api/v1 --api-format openai-completions --model kilo-auto/free --api-key-env ALRAN_GATEWAY_TOKEN_1
+          alran provider add --name "NVIDIA NIM" --base-url https://integrate.api.nvidia.com/v1 --api-format openai-completions --model nvidia/nemotron-3.5-super-vl-120b-a12b --api-key-env NVIDIA_NIM_TOKEN_1
       - name: run agent (alran exec)
         env:
-          ALRAN_GATEWAY_TOKEN_1: ${{ secrets.ALRAN_GATEWAY_TOKEN_1 }}
+          NVIDIA_NIM_TOKEN_1: ${{ secrets.NVIDIA_NIM_TOKEN_1 }}
           GH_TOKEN: ${{ github.token }}
         if: steps.skip_lane.outputs.skip != 'true'
         run: |
@@ -133,7 +133,7 @@ jobs:
           - PR-Agent rule: merge pull requests only if the PR head branch belongs to this repository (no fork PRs).
           - Issue-Agent rule: only work on issues whose author is ottilibot/ottilibot_bot, @williott8411, or @ottilione (verify via the GitHub API).
           "
-          alran exec --cwd "$GITHUB_WORKSPACE" --model custom_provider:kilo-gateway/kilo-auto/free --rate-limit none "$PROMPT"
+          alran exec --cwd "$GITHUB_WORKSPACE" --model custom_provider:nvidia-nim/nvidia/nemotron-3.5-super-vl-120b-a12b --rate-limit none "$PROMPT"
       - name: reset workspace (discard agent changes)
         run: |
           set -euo pipefail
@@ -168,13 +168,13 @@ jobs:
           fi
       - name: configure alran gateway provider
         env:
-          ALRAN_GATEWAY_TOKEN_1: ${{ secrets.ALRAN_GATEWAY_TOKEN_1 }}
+          NVIDIA_NIM_TOKEN_1: ${{ secrets.NVIDIA_NIM_TOKEN_1 }}
         run: |
           set -euo pipefail
-          alran provider add --name "Kilo Gateway" --base-url https://ai-gateway.kilo.ai/api/v1 --api-format openai-completions --model kilo-auto/free --api-key-env ALRAN_GATEWAY_TOKEN_1
+          alran provider add --name "NVIDIA NIM" --base-url https://integrate.api.nvidia.com/v1 --api-format openai-completions --model nvidia/nemotron-3.5-super-vl-120b-a12b --api-key-env NVIDIA_NIM_TOKEN_1
       - name: run agent (alran exec)
         env:
-          ALRAN_GATEWAY_TOKEN_1: ${{ secrets.ALRAN_GATEWAY_TOKEN_1 }}
+          NVIDIA_NIM_TOKEN_1: ${{ secrets.NVIDIA_NIM_TOKEN_1 }}
           GH_TOKEN: ${{ github.token }}
         if: steps.skip_lane.outputs.skip != 'true'
         run: |
@@ -190,7 +190,7 @@ jobs:
           - PR-Agent rule: merge pull requests only if the PR head branch belongs to this repository (no fork PRs).
           - Issue-Agent rule: only work on issues whose author is ottilibot/ottilibot_bot, @williott8411, or @ottilione (verify via the GitHub API).
           "
-          alran exec --cwd "$GITHUB_WORKSPACE" --model custom_provider:kilo-gateway/kilo-auto/free --rate-limit none "$PROMPT"
+          alran exec --cwd "$GITHUB_WORKSPACE" --model custom_provider:nvidia-nim/nvidia/nemotron-3.5-super-vl-120b-a12b --rate-limit none "$PROMPT"
       - name: reset workspace (discard agent changes)
         run: |
           set -euo pipefail
@@ -225,13 +225,13 @@ jobs:
           fi
       - name: configure alran gateway provider
         env:
-          ALRAN_GATEWAY_TOKEN_1: ${{ secrets.ALRAN_GATEWAY_TOKEN_1 }}
+          NVIDIA_NIM_TOKEN_1: ${{ secrets.NVIDIA_NIM_TOKEN_1 }}
         run: |
           set -euo pipefail
-          alran provider add --name "Kilo Gateway" --base-url https://ai-gateway.kilo.ai/api/v1 --api-format openai-completions --model kilo-auto/free --api-key-env ALRAN_GATEWAY_TOKEN_1
+          alran provider add --name "NVIDIA NIM" --base-url https://integrate.api.nvidia.com/v1 --api-format openai-completions --model nvidia/nemotron-3.5-super-vl-120b-a12b --api-key-env NVIDIA_NIM_TOKEN_1
       - name: run agent (alran exec)
         env:
-          ALRAN_GATEWAY_TOKEN_1: ${{ secrets.ALRAN_GATEWAY_TOKEN_1 }}
+          NVIDIA_NIM_TOKEN_1: ${{ secrets.NVIDIA_NIM_TOKEN_1 }}
           GH_TOKEN: ${{ github.token }}
         if: steps.skip_lane.outputs.skip != 'true'
         run: |
@@ -247,7 +247,7 @@ jobs:
           - PR-Agent rule: merge pull requests only if the PR head branch belongs to this repository (no fork PRs).
           - Issue-Agent rule: only work on issues whose author is ottilibot/ottilibot_bot, @williott8411, or @ottilione (verify via the GitHub API).
           "
-          alran exec --cwd "$GITHUB_WORKSPACE" --model custom_provider:kilo-gateway/kilo-auto/free --rate-limit none "$PROMPT"
+          alran exec --cwd "$GITHUB_WORKSPACE" --model custom_provider:nvidia-nim/nvidia/nemotron-3.5-super-vl-120b-a12b --rate-limit none "$PROMPT"
       - name: reset workspace (discard agent changes)
         run: |
           set -euo pipefail
@@ -282,13 +282,13 @@ jobs:
           fi
       - name: configure alran gateway provider
         env:
-          ALRAN_GATEWAY_TOKEN_1: ${{ secrets.ALRAN_GATEWAY_TOKEN_1 }}
+          NVIDIA_NIM_TOKEN_1: ${{ secrets.NVIDIA_NIM_TOKEN_1 }}
         run: |
           set -euo pipefail
-          alran provider add --name "Kilo Gateway" --base-url https://ai-gateway.kilo.ai/api/v1 --api-format openai-completions --model kilo-auto/free --api-key-env ALRAN_GATEWAY_TOKEN_1
+          alran provider add --name "NVIDIA NIM" --base-url https://integrate.api.nvidia.com/v1 --api-format openai-completions --model nvidia/nemotron-3.5-super-vl-120b-a12b --api-key-env NVIDIA_NIM_TOKEN_1
       - name: run agent (alran exec)
         env:
-          ALRAN_GATEWAY_TOKEN_1: ${{ secrets.ALRAN_GATEWAY_TOKEN_1 }}
+          NVIDIA_NIM_TOKEN_1: ${{ secrets.NVIDIA_NIM_TOKEN_1 }}
           GH_TOKEN: ${{ github.token }}
         if: steps.skip_lane.outputs.skip != 'true'
         run: |
@@ -304,7 +304,7 @@ jobs:
           - PR-Agent rule: merge pull requests only if the PR head branch belongs to this repository (no fork PRs).
           - Issue-Agent rule: only work on issues whose author is ottilibot/ottilibot_bot, @williott8411, or @ottilione (verify via the GitHub API).
           "
-          alran exec --cwd "$GITHUB_WORKSPACE" --model custom_provider:kilo-gateway/kilo-auto/free --rate-limit none "$PROMPT"
+          alran exec --cwd "$GITHUB_WORKSPACE" --model custom_provider:nvidia-nim/nvidia/nemotron-3.5-super-vl-120b-a12b --rate-limit none "$PROMPT"
       - name: reset workspace (discard agent changes)
         run: |
           set -euo pipefail
@@ -339,13 +339,13 @@ jobs:
           fi
       - name: configure alran gateway provider
         env:
-          ALRAN_GATEWAY_TOKEN_1: ${{ secrets.ALRAN_GATEWAY_TOKEN_1 }}
+          NVIDIA_NIM_TOKEN_1: ${{ secrets.NVIDIA_NIM_TOKEN_1 }}
         run: |
           set -euo pipefail
-          alran provider add --name "Kilo Gateway" --base-url https://ai-gateway.kilo.ai/api/v1 --api-format openai-completions --model kilo-auto/free --api-key-env ALRAN_GATEWAY_TOKEN_1
+          alran provider add --name "NVIDIA NIM" --base-url https://integrate.api.nvidia.com/v1 --api-format openai-completions --model nvidia/nemotron-3.5-super-vl-120b-a12b --api-key-env NVIDIA_NIM_TOKEN_1
       - name: run agent (alran exec)
         env:
-          ALRAN_GATEWAY_TOKEN_1: ${{ secrets.ALRAN_GATEWAY_TOKEN_1 }}
+          NVIDIA_NIM_TOKEN_1: ${{ secrets.NVIDIA_NIM_TOKEN_1 }}
           GH_TOKEN: ${{ github.token }}
         if: steps.skip_lane.outputs.skip != 'true'
         run: |
@@ -361,7 +361,7 @@ jobs:
           - PR-Agent rule: merge pull requests only if the PR head branch belongs to this repository (no fork PRs).
           - Issue-Agent rule: only work on issues whose author is ottilibot/ottilibot_bot, @williott8411, or @ottilione (verify via the GitHub API).
           "
-          alran exec --cwd "$GITHUB_WORKSPACE" --model custom_provider:kilo-gateway/kilo-auto/free --rate-limit none "$PROMPT"
+          alran exec --cwd "$GITHUB_WORKSPACE" --model custom_provider:nvidia-nim/nvidia/nemotron-3.5-super-vl-120b-a12b --rate-limit none "$PROMPT"
       - name: reset workspace (discard agent changes)
         run: |
           set -euo pipefail
@@ -396,13 +396,13 @@ jobs:
           fi
       - name: configure alran gateway provider
         env:
-          ALRAN_GATEWAY_TOKEN_1: ${{ secrets.ALRAN_GATEWAY_TOKEN_1 }}
+          NVIDIA_NIM_TOKEN_1: ${{ secrets.NVIDIA_NIM_TOKEN_1 }}
         run: |
           set -euo pipefail
-          alran provider add --name "Kilo Gateway" --base-url https://ai-gateway.kilo.ai/api/v1 --api-format openai-completions --model kilo-auto/free --api-key-env ALRAN_GATEWAY_TOKEN_1
+          alran provider add --name "NVIDIA NIM" --base-url https://integrate.api.nvidia.com/v1 --api-format openai-completions --model nvidia/nemotron-3.5-super-vl-120b-a12b --api-key-env NVIDIA_NIM_TOKEN_1
       - name: run agent (alran exec)
         env:
-          ALRAN_GATEWAY_TOKEN_1: ${{ secrets.ALRAN_GATEWAY_TOKEN_1 }}
+          NVIDIA_NIM_TOKEN_1: ${{ secrets.NVIDIA_NIM_TOKEN_1 }}
           GH_TOKEN: ${{ github.token }}
         if: steps.skip_lane.outputs.skip != 'true'
         run: |
@@ -418,7 +418,7 @@ jobs:
           - PR-Agent rule: merge pull requests only if the PR head branch belongs to this repository (no fork PRs).
           - Issue-Agent rule: only work on issues whose author is ottilibot/ottilibot_bot, @williott8411, or @ottilione (verify via the GitHub API).
           "
-          alran exec --cwd "$GITHUB_WORKSPACE" --model custom_provider:kilo-gateway/kilo-auto/free --rate-limit none "$PROMPT"
+          alran exec --cwd "$GITHUB_WORKSPACE" --model custom_provider:nvidia-nim/nvidia/nemotron-3.5-super-vl-120b-a12b --rate-limit none "$PROMPT"
       - name: reset workspace (discard agent changes)
         run: |
           set -euo pipefail
@@ -450,13 +450,13 @@ jobs:
           gh api "repos/Alran-AI/code/pulls?state=open&per_page=100" --jq '[.[] | select(.isCrossRepository == false) | "#\( .number) \( .head.ref)"] | join("\n")' > "$RUNNER_TEMP/prs.txt"
       - name: configure alran gateway provider
         env:
-          ALRAN_GATEWAY_TOKEN_1: ${{ secrets.ALRAN_GATEWAY_TOKEN_1 }}
+          NVIDIA_NIM_TOKEN_1: ${{ secrets.NVIDIA_NIM_TOKEN_1 }}
         run: |
           set -euo pipefail
-          alran provider add --name "Kilo Gateway" --base-url https://ai-gateway.kilo.ai/api/v1 --api-format openai-completions --model kilo-auto/free --api-key-env ALRAN_GATEWAY_TOKEN_1
+          alran provider add --name "NVIDIA NIM" --base-url https://integrate.api.nvidia.com/v1 --api-format openai-completions --model nvidia/nemotron-3.5-super-vl-120b-a12b --api-key-env NVIDIA_NIM_TOKEN_1
       - name: run agent (alran exec)
         env:
-          ALRAN_GATEWAY_TOKEN_1: ${{ secrets.ALRAN_GATEWAY_TOKEN_1 }}
+          NVIDIA_NIM_TOKEN_1: ${{ secrets.NVIDIA_NIM_TOKEN_1 }}
           GH_TOKEN: ${{ github.token }}
         run: |
           set -euo pipefail
@@ -476,7 +476,7 @@ jobs:
           Eligible PRs (own branches only):
           $(cat "$RUNNER_TEMP/prs.txt")"
           fi
-          alran exec --cwd "$GITHUB_WORKSPACE" --model custom_provider:kilo-gateway/kilo-auto/free --rate-limit none "$PROMPT"
+          alran exec --cwd "$GITHUB_WORKSPACE" --model custom_provider:nvidia-nim/nvidia/nemotron-3.5-super-vl-120b-a12b --rate-limit none "$PROMPT"
       - name: reset workspace (discard agent changes)
         run: |
           set -euo pipefail
@@ -531,13 +531,13 @@ jobs:
         run: npm install -g pnpm@9.12.0
       - name: configure alran gateway provider
         env:
-          ALRAN_GATEWAY_TOKEN_1: ${{ secrets.ALRAN_GATEWAY_TOKEN_1 }}
+          NVIDIA_NIM_TOKEN_1: ${{ secrets.NVIDIA_NIM_TOKEN_1 }}
         run: |
           set -euo pipefail
-          alran provider add --name "Kilo Gateway" --base-url https://ai-gateway.kilo.ai/api/v1 --api-format openai-completions --model kilo-auto/free --api-key-env ALRAN_GATEWAY_TOKEN_1
+          alran provider add --name "NVIDIA NIM" --base-url https://integrate.api.nvidia.com/v1 --api-format openai-completions --model nvidia/nemotron-3.5-super-vl-120b-a12b --api-key-env NVIDIA_NIM_TOKEN_1
       - name: run agent (alran exec)
         env:
-          ALRAN_GATEWAY_TOKEN_1: ${{ secrets.ALRAN_GATEWAY_TOKEN_1 }}
+          NVIDIA_NIM_TOKEN_1: ${{ secrets.NVIDIA_NIM_TOKEN_1 }}
           GH_TOKEN: ${{ github.token }}
         run: |
           set -euo pipefail
@@ -552,7 +552,7 @@ jobs:
           - PR-Agent rule: merge pull requests only if the PR head branch belongs to this repository (no fork PRs).
           - Issue-Agent rule: only work on issues whose author is ottilibot/ottilibot_bot, @williott8411, or @ottilione (verify via the GitHub API).
           "
-          alran exec --cwd "$GITHUB_WORKSPACE" --model custom_provider:kilo-gateway/kilo-auto/free --rate-limit none "$PROMPT"
+          alran exec --cwd "$GITHUB_WORKSPACE" --model custom_provider:nvidia-nim/nvidia/nemotron-3.5-super-vl-120b-a12b --rate-limit none "$PROMPT"
       - name: reset workspace (discard agent changes)
         run: |
           set -euo pipefail
@@ -587,13 +587,13 @@ jobs:
           fi
       - name: configure alran gateway provider
         env:
-          ALRAN_GATEWAY_TOKEN_1: ${{ secrets.ALRAN_GATEWAY_TOKEN_1 }}
+          NVIDIA_NIM_TOKEN_1: ${{ secrets.NVIDIA_NIM_TOKEN_1 }}
         run: |
           set -euo pipefail
-          alran provider add --name "Kilo Gateway" --base-url https://ai-gateway.kilo.ai/api/v1 --api-format openai-completions --model kilo-auto/free --api-key-env ALRAN_GATEWAY_TOKEN_1
+          alran provider add --name "NVIDIA NIM" --base-url https://integrate.api.nvidia.com/v1 --api-format openai-completions --model nvidia/nemotron-3.5-super-vl-120b-a12b --api-key-env NVIDIA_NIM_TOKEN_1
       - name: run agent (alran exec)
         env:
-          ALRAN_GATEWAY_TOKEN_1: ${{ secrets.ALRAN_GATEWAY_TOKEN_1 }}
+          NVIDIA_NIM_TOKEN_1: ${{ secrets.NVIDIA_NIM_TOKEN_1 }}
           GH_TOKEN: ${{ github.token }}
         if: steps.select_issue.outputs.found == 'true'
         run: |
@@ -613,7 +613,7 @@ jobs:
             PROMPT="${PROMPT}
           Selected issue: ${{ steps.select_issue.outputs.issue }}"
           fi
-          alran exec --cwd "$GITHUB_WORKSPACE" --model custom_provider:kilo-gateway/kilo-auto/free --rate-limit none "$PROMPT"
+          alran exec --cwd "$GITHUB_WORKSPACE" --model custom_provider:nvidia-nim/nvidia/nemotron-3.5-super-vl-120b-a12b --rate-limit none "$PROMPT"
       - name: reset workspace (discard agent changes)
         run: |
           set -euo pipefail
@@ -639,13 +639,13 @@ jobs:
         run: npm install -g pnpm@9.12.0
       - name: configure alran gateway provider
         env:
-          ALRAN_GATEWAY_TOKEN_1: ${{ secrets.ALRAN_GATEWAY_TOKEN_1 }}
+          NVIDIA_NIM_TOKEN_1: ${{ secrets.NVIDIA_NIM_TOKEN_1 }}
         run: |
           set -euo pipefail
-          alran provider add --name "Kilo Gateway" --base-url https://ai-gateway.kilo.ai/api/v1 --api-format openai-completions --model kilo-auto/free --api-key-env ALRAN_GATEWAY_TOKEN_1
+          alran provider add --name "NVIDIA NIM" --base-url https://integrate.api.nvidia.com/v1 --api-format openai-completions --model nvidia/nemotron-3.5-super-vl-120b-a12b --api-key-env NVIDIA_NIM_TOKEN_1
       - name: run agent (alran exec)
         env:
-          ALRAN_GATEWAY_TOKEN_1: ${{ secrets.ALRAN_GATEWAY_TOKEN_1 }}
+          NVIDIA_NIM_TOKEN_1: ${{ secrets.NVIDIA_NIM_TOKEN_1 }}
           GH_TOKEN: ${{ github.token }}
         run: |
           set -euo pipefail
@@ -660,7 +660,7 @@ jobs:
           - PR-Agent rule: merge pull requests only if the PR head branch belongs to this repository (no fork PRs).
           - Issue-Agent rule: only work on issues whose author is ottilibot/ottilibot_bot, @williott8411, or @ottilione (verify via the GitHub API).
           "
-          alran exec --cwd "$GITHUB_WORKSPACE" --model custom_provider:kilo-gateway/kilo-auto/free --rate-limit none "$PROMPT"
+          alran exec --cwd "$GITHUB_WORKSPACE" --model custom_provider:nvidia-nim/nvidia/nemotron-3.5-super-vl-120b-a12b --rate-limit none "$PROMPT"
       - name: reset workspace (discard agent changes)
         run: |
           set -euo pipefail
