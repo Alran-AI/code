@@ -117,11 +117,13 @@ without a real socket.
 - `log.ts` — append-only redacted JSONL at
   `<dataDir>/v2/link/messages.jsonl` (0600); every message gets a row:
   time, sender, receiver, outcome, redacted text. `alran link log` reads it.
-- `notify.ts` — one-shot idle notices: a `send` with `notify_when_idle`
+- `server.ts` — one-shot idle notices: a `send` with `notify_when_idle`
   registers a pending notice (expires after 12 h); when the receiver next
   goes idle or exits, exactly one `notice` frame goes back to the sender
   (sent-flag makes double-delivery impossible; if the sender is gone the
-  attempt is logged).
+  attempt is logged). The pending-notice state and delivery live in
+  `server.ts` (`registerNotice`, `pendingNotices`, `fireNotices`); there is
+  no separate `notify.ts` module.
 
 ### Wire / directory layout
 
