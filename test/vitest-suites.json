@@ -11,6 +11,7 @@
       "packages/schedule/test/runner.test.ts",
       "packages/schedule/test/processes.test.ts",
       "packages/tui/test/unit/schedule-command.test.ts",
+      "packages/tui/test/unit/schedule-tui.test.ts",
       "packages/web/test/unit/server.test.ts",
       "packages/agent-core/test/unit/bash-subprocess-env.test.ts",
       "packages/agent-core/test/unit/event-bridge/converters.test.ts",

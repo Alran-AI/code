@@ -30,8 +30,12 @@ async function alran(...args: string[]): Promise<string> {
   errors = '';
   const program = new Command().name('alran').enablePositionalOptions().exitOverride();
   registerScheduleCommand(program, {
-    write: (text) => (out += text),
-    fail: (text) => (errors += text),
+    write: (text) => {
+      out += text;
+    },
+    fail: (text) => {
+      errors += text;
+    },
     service: async () => service,
   });
   await program.parseAsync(['schedule', ...args], { from: 'user' });

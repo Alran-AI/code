@@ -41,6 +41,7 @@ import type { TuiFeatureFlow } from './feature-flow.js';
 import type { FeedbackFlow } from './feedback-flow.js';
 import type { CiFlow } from '../../features/ci/ci-flow.js';
 import type { UltraFlow } from '../../features/ultra/ultra-flow.js';
+import type { ScheduleFlow } from '../../features/schedule/schedule-flow.js';
 import type { TuiSessionMutationFlow } from './session-mutation-flow.js';
 import type { TuiInteractionFlow } from '../interaction/interaction-flow.js';
 import type { TuiQueueFlow } from '../run/queue-flow.js';
@@ -102,6 +103,7 @@ export interface TuiCommandFlowOptions {
   readonly feedbackFlow: FeedbackFlow;
   readonly ciFlow?: CiFlow;
   readonly ultraFlow?: UltraFlow;
+  readonly scheduleFlow?: ScheduleFlow;
   readonly sessionMutationFlow: Pick<
     TuiSessionMutationFlow,
     | 'startHistory'
@@ -1493,6 +1495,9 @@ export class TuiCommandFlow {
         // Without a flow the command still answers, so typing /ultra is never
         // reported as an unknown command.
         await this.options.ultraFlow?.show(args);
+      },
+      schedule: async ({ args }) => {
+        await this.options.scheduleFlow?.show(args);
       },
       settings: () => this.showSettingsPicker(),
       ratelimit: ({ args }) => this.handleRateLimitCommand(args),

@@ -198,12 +198,16 @@ async function runPrompt(
   });
   let stdout = '';
   let logged = 0;
+  let midLine = false;
   const out = new StringDecoder('utf8');
   child.stdout.on('data', (chunk: Buffer) => {
     stdout = (stdout + out.write(chunk)).slice(-MAX_RESULT_BYTES);
   });
   child.stderr.on('data', (chunk: Buffer) => {
-    if (logged < MAX_LOG_BYTES) service.store.appendLog(record.id, chunk.toString('utf8'));
+    if (logged < MAX_LOG_BYTES) {
+      service.store.appendLog(record.id, chunk.toString('utf8'));
+      midLine = chunk.at(-1) !== 0x0a;
+    }
     logged += chunk.length;
   });
   child.stdin.on('error', () => undefined);
@@ -237,6 +241,7 @@ async function runPrompt(
   clearInterval(watch);
   process.off('SIGTERM', told);
   process.off('SIGINT', told);
+  if (midLine) service.store.appendLog(record.id, '\n');
 
   if (error) return { status: 'failed', error: `alran exec could not be started: ${error.message}` };
   const result = parseResult(stdout);
