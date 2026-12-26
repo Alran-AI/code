@@ -3,6 +3,26 @@
 This changelog covers changes that directly affect Alran Code users: the terminal UI, `alran exec`, the
 account commands, models, Plugins, installation and updates.
 
+## 1.7.0 · 2026-12-26
+
+### Added
+
+- **Alran web.** `alran web` starts a local control center in the browser for every Alran agent on this
+  machine: sessions with live output, tool calls, permission requests and attachments; Ultra runs;
+  running processes; Git, usage, models, prompts and health. It listens on `127.0.0.1:4747` and is opened
+  with the login link that `alran web url` prints. See `docs/web.md`.
+- **Scheduled runs.** `alran schedule`, `/schedule` in the terminal UI, the web and ACP start an Ultra goal
+  or a headless prompt once, at an interval or by cron, with time zones. Every schedule has a budget or a
+  time limit and pauses after repeated failures. Alran creates one itself when you ask it to. See
+  `docs/schedule.md`.
+- **ACP.** `alran acp` supports `session/delete`, forking from a given message, and Alran methods for
+  catalog, usage, search, single sessions and schedules.
+
+### Fixed
+
+- **`alran acp` no longer drops the reply after you answer a question.** Clients such as the VS Code
+  extension received the end of the turn without the answer's output.
+
 ## 1.2.0 · 2026-11-19
 
 ### Added
