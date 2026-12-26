@@ -624,7 +624,7 @@ function resolveExecReviewOptions(exec: Command, review: Command): RawTuiExecOpt
     const name = option.attributeName();
     if (exec.getOptionValueSource(name) !== 'cli') continue;
     if (!supportedOptions.has(name)) {
-      review.error(`error: option '${option.long}' is not supported by 'exec review'`, {
+      review.error(`option '${option.long}' is not supported by 'exec review'`, {
         code: 'commander.unknownOption',
       });
     }
