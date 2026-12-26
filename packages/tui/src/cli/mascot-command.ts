@@ -128,7 +128,7 @@ export function runMascot(options: MascotCommandOptions = {}): void {
     process.stdout.write(ANSI_CLEAR_SCREEN + ANSI_CURSOR_HOME);
     process.stdout.write(`${lines.join('\n')}\n`);
     process.stdout.write(
-      chalk.dim('Alran Mascot — drücke q zum Beenden. Befehle: jump, dance, sleep\n'),
+      chalk.dim('Alran Mascot — press q to quit. Commands: jump, dance, sleep\n'),
     );
   }
 
