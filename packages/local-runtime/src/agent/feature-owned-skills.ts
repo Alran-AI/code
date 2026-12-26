@@ -54,6 +54,7 @@ function isStandaloneSkillUsable(
 ): boolean {
   switch (skillName) {
     case 'ci-fixer':
+    case 'scheduled-runs':
       return isAgentBuiltinToolEnabled(capabilities, 'bash');
     case 'code-review':
       return isAgentBuiltinToolEnabled(capabilities, 'read');

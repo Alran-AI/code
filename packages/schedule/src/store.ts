@@ -37,6 +37,13 @@ export const RUN_ID = /^s[0-9a-f]{8}-[0-9a-z]{6,24}$/u;
 
 const LOCK_WAIT_MS = 15_000;
 
+/**
+ * The shell of an agent is started without `ALRAN_DATA_DIR`. The program that
+ * runs the agent names its data directory here, so that `alran schedule` in that
+ * shell means the same schedules as the client the user is using.
+ */
+export const SCHEDULE_DATA_DIR_ENV = 'ALRAN_SCHEDULE_DATA_DIR';
+
 export const scheduleDirectory = (dataDir: string): string => path.join(dataDir, 'schedule');
 
 const sleep = (ms: number): void => {

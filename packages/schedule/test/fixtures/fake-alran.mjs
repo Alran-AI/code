@@ -5,7 +5,7 @@ import path from 'node:path';
 const args = process.argv.slice(2);
 let prompt = '';
 for await (const chunk of process.stdin) prompt += chunk;
-appendFileSync(path.join(process.env.ALRAN_DATA_DIR, 'fake-alran.jsonl'), `${JSON.stringify({ args, prompt })}\n`);
+appendFileSync(path.join(process.env.ALRAN_DATA_DIR, 'fake-alran.jsonl'), `${JSON.stringify({ args, prompt, scheduled: process.env.ALRAN_SCHEDULED_RUN })}\n`);
 
 const result = (status, extra) =>
   process.stdout.write(

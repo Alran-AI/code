@@ -55,6 +55,13 @@ interface Given {
   readonly json?: boolean;
 }
 
+/** Set for the commands of a scheduled run: nobody watches it, so it may not make more work for itself. */
+function refuseInsideScheduledRun(): void {
+  if (process.env.ALRAN_SCHEDULED_RUN) {
+    throw new Error('A scheduled run cannot create, change or start schedules. Do that yourself, outside of it.');
+  }
+}
+
 function count(value: string): number {
   const number = Number(value);
   if (!Number.isInteger(number) || number < 1) throw new InvalidArgumentError('It is a whole number above 0.');
@@ -176,6 +183,7 @@ starts with "alran schedule autostart on" or the next schedule command that need
     .option('--paused', 'create it switched off')
     .action(async (_: unknown, command: Command) => {
       await safely(async (schedules) => {
+        refuseInsideScheduledRun();
         const given = typed(command);
         const input = scheduleInputFrom({ ...given, cwd: given.cwd ?? process.cwd() });
         const view = await withoutDaemon(given, schedules).create(input);
@@ -187,6 +195,7 @@ starts with "alran schedule autostart on" or the next schedule command that need
     .option('--cwd <path>', 'another project folder')
     .action(async (ref: string, _: unknown, command: Command) => {
       await safely(async (schedules) => {
+        refuseInsideScheduledRun();
         const given = typed(command);
         const input = scheduleInputFrom(given);
         if (Object.keys(input).length === 0) throw new Error('Name what should change. See: alran schedule edit --help');
@@ -224,7 +233,10 @@ starts with "alran schedule autostart on" or the next schedule command that need
   named('enable', 'Switch a schedule on; missed times are not made up for')
     .alias('resume')
     .action(async (ref: string, _: unknown, command: Command) => {
-      await safely(async (schedules) => told(schedules, await schedules.setEnabled(ref, true), 'Enabled', asJson(command)))();
+      await safely(async (schedules) => {
+        refuseInsideScheduledRun();
+        told(schedules, await schedules.setEnabled(ref, true), 'Enabled', asJson(command));
+      })();
     });
   named('pause', 'Switch a schedule off; a run that is going goes on')
     .alias('disable')
@@ -247,6 +259,7 @@ starts with "alran schedule autostart on" or the next schedule command that need
     });
   named('run', 'Start one run now, whatever the schedule says').action(async (ref: string, _: unknown, command: Command) => {
     await safely(async (schedules) => {
+      refuseInsideScheduledRun();
       const run = await schedules.runNow(ref);
       if (asJson(command)) return print(run);
       if (run.status === 'failed') throw new Error(run.error ?? 'It could not be started.');

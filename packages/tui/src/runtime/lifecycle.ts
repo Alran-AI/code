@@ -1,3 +1,4 @@
+import { SCHEDULE_DATA_DIR_ENV } from '@alran/schedule';
 import type {
   CreateLocalRuntimeHostOptions,
   LocalRuntimeAuthContext,
@@ -150,6 +151,8 @@ export async function createTuiRuntime(
   options: CreateTuiRuntimeOptions,
   dependencies: CreateTuiRuntimeDependencies = {},
 ): Promise<CreatedTuiRuntime> {
+  // For `alran schedule` in the shell of the agent.
+  process.env[SCHEDULE_DATA_DIR_ENV] = options.dataDir;
   const getSourceConfig = dependencies.getConfig ?? getDefaultLocalRuntimeConfig;
   const configPath = options.configPath ?? join(options.dataDir, 'config.yaml');
   const browserUseToolingEnabled = readBrowserUseToolingOptIn(

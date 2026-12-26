@@ -192,7 +192,7 @@ async function runPrompt(
   log(`alran exec in ${task.cwd} (permission ${task.permission}, limit ${formatDuration(task.timeLimitMs ?? 0)})`);
   // A group of its own, so that everything it starts can be ended with it.
   const child = spawn(program, [...first, ...execArguments(task)], {
-    env: { ...process.env, ALRAN_DATA_DIR: service.dataDir },
+    env: { ...process.env, ALRAN_DATA_DIR: service.dataDir, ALRAN_SCHEDULED_RUN: record.id },
     detached: true,
     stdio: ['pipe', 'pipe', 'pipe'],
   });

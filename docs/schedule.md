@@ -115,6 +115,14 @@ are local or `:free`); otherwise it is shown as `-`.
 A paused Ultra run (`alran ultra pause`) is recorded as cancelled and no longer
 watched; go on with `alran ultra resume <id>`.
 
+## Ask Alran
+
+You can also just say it: "run the tests every night at three and fix what
+fails". The built-in `scheduled-runs` skill has the agent settle what runs, when
+and with which limit, and then call `alran schedule add`, which goes through your
+command approval like any other command. A scheduled run itself cannot create,
+change or start schedules.
+
 ## In the TUI
 
 `/schedule` opens the list: `n` new, `enter` details, `r` run now, `p` pause or

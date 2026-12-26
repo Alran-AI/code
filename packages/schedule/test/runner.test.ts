@@ -54,7 +54,8 @@ describe('a prompt run', () => {
     await executeRun(service, run.id, host);
     expect(service.run(run.id)).toMatchObject({ status: 'succeeded', sessionId: 'session-1', tokens: 1_500_000, costUsd: 3 });
     expect(service.log(run.id)).toContain('all done');
-    const [call] = readFileSync(path.join(dir, 'fake-alran.jsonl'), 'utf8').trim().split('\n').map((line) => JSON.parse(line) as { args: string[] });
+    const [call] = readFileSync(path.join(dir, 'fake-alran.jsonl'), 'utf8').trim().split('\n').map((line) => JSON.parse(line) as { args: string[]; scheduled: string });
+    expect(call!.scheduled).toBe(run.id);
     expect(call!.args).toEqual(['exec', '--cwd', folder, '--permission', 'full', '--timeout', '1800s', '--output-format', 'json', '--model', 'custom_provider:mock/m', '--input', '-']);
   });
 

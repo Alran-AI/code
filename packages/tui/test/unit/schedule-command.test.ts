@@ -75,6 +75,25 @@ describe('alran schedule', () => {
     expect(await alran('config', '--max-parallel', '3')).toContain('Parallel runs: 3');
   });
 
+  it('lets a scheduled run look and pause, but not make itself more work', async () => {
+    await add();
+    process.env.ALRAN_SCHEDULED_RUN = 's00000000-abcdefgh';
+    try {
+      for (const args of [['edit', 'changelog', '--every', '1h'], ['run', 'changelog'], ['enable', 'changelog']]) {
+        await alran(...args);
+        expect(errors).toMatch(/scheduled run cannot/u);
+      }
+      await add('--name', 'another');
+      expect(errors).toMatch(/scheduled run cannot/u);
+      expect(await alran('list')).toContain('changelog');
+      expect(await alran('pause', 'changelog')).toContain('Paused');
+      expect(service.list()).toHaveLength(1);
+      expect(service.runs()).toEqual([]);
+    } finally {
+      delete process.env.ALRAN_SCHEDULED_RUN;
+    }
+  });
+
   it('says what is wrong and fails', async () => {
     await alran('add', '--prompt', 'x', '--every', '1d', '--cwd', dir);
     expect(errors).toMatch(/time limit/u);
