@@ -45,6 +45,23 @@ describe('transcript', () => {
     expect(transcript.entries).toMatchObject([{ text: 'Look\n📎 facts.txt' }]);
   });
 
+  it('keeps reasoning and answer whole when the model interleaves them', () => {
+    const transcript = new Transcript();
+    const send = (sessionUpdate: 'agent_thought_chunk' | 'agent_message_chunk', text: string, messageId = 'm1') =>
+      transcript.apply({ sessionUpdate, messageId, content: { type: 'text', text } });
+    send('agent_thought_chunk', 'Let me respond in ');
+    send('agent_message_chunk', 'Ich ');
+    send('agent_thought_chunk', 'German.');
+    send('agent_message_chunk', 'bin Alran Code.');
+    send('agent_message_chunk', 'A later message.', 'm2');
+    expect(transcript.entries).toMatchObject([
+      { kind: 'thought', text: 'Let me respond in German.' },
+      { kind: 'assistant', text: 'Ich bin Alran Code.' },
+      { kind: 'assistant', text: 'A later message.' },
+    ]);
+    expect(transcript.entries).toHaveLength(3);
+  });
+
   it('keeps one card per call, with output, exit code and duration', () => {
     let now = 1000;
     const transcript = new Transcript(() => now);

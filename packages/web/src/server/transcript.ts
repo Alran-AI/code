@@ -74,9 +74,8 @@ export class Transcript {
     else if (content.type === 'resource_link') text = content.title ?? content.name;
     if (kind === 'user') text = asTyped(text);
     if (!text && !image) return [];
-    const last = this.entries.at(-1);
-    if (last && last.kind === kind && (last as TextEntry).messageId === messageId) {
-      const open = last as TextEntry;
+    const open = this.openEntry(kind, messageId);
+    if (open) {
       if (image) {
         return [this.put({ ...open, images: [...(open.images ?? []), image] })];
       }
@@ -93,6 +92,21 @@ export class Transcript {
         ...(at === undefined ? {} : { at }),
       }),
     ];
+  }
+
+  /**
+   * The entry a chunk continues. A model can send the end of its reasoning after
+   * its answer has begun, so within one message each kind keeps its own entry.
+   */
+  private openEntry(kind: TextEntry['kind'], messageId: string | undefined): TextEntry | undefined {
+    for (let index = this.entries.length - 1; index >= 0; index -= 1) {
+      const entry = this.entries[index]!;
+      if (entry.kind !== 'assistant' && entry.kind !== 'thought' && entry.kind !== 'user') return undefined;
+      if (entry.kind === kind && entry.messageId === messageId) return entry;
+      // Look past the other half of the same answer, and past nothing else.
+      if (messageId === undefined || entry.kind === 'user' || entry.messageId !== messageId) return undefined;
+    }
+    return undefined;
   }
 
   private tool(update: acp.ToolCall | acp.ToolCallUpdate, at: number | undefined): TranscriptOp[] {
