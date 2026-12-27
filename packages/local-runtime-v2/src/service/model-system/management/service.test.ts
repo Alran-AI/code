@@ -1230,6 +1230,7 @@ describe('custom provider candidate persistence', () => {
         },
       },
     });
+    h.setTestResult({ ok: true, vision: 'supported' });
     const revision = h.service.listUserProviders()[0]?.configRevision;
     if (!revision) throw new Error('missing provider revision');
 
@@ -1286,6 +1287,10 @@ describe('custom provider candidate persistence', () => {
       limit: { context: 120_000, output: 16_000 },
       thinking: { effortOptions: ['low', 'medium', 'high'] },
     });
+    expect(h.config.custom_provider?.work?.models?.['m-1']?.modalities?.input).toEqual([
+      'text',
+      'image',
+    ]);
     expect(h.config.custom_provider?.work?.models?.['m-2']).toBeUndefined();
     expect(h.config.custom_provider?.work?.models?.['m-3']).toEqual({
       name: 'Added',
