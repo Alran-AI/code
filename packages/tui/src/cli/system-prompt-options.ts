@@ -98,7 +98,7 @@ export function rejectUnsupportedSystemPromptOptions(command: Command): void {
       for (let current: Command | null = command; current?.parent; current = current.parent) {
         path.unshift(current.name());
       }
-      command.error(`error: option '${option.long}' is not supported by '${path.join(' ')}'`, {
+      command.error(`option '${option.long}' is not supported by '${path.join(' ')}'`, {
         code: 'commander.unknownOption',
       });
     }
