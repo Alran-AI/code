@@ -247,7 +247,7 @@ function buildVisionProbeRequest(
 
 function googleGenerateContentUrl(target: ModelConnectionTestTarget): string {
   const url = new URL(target.baseUrl);
-  const basePath = url.pathname.replace(/\\/+$/u, '');
+  const basePath = url.pathname.replace(/\/+$/u, '');
   url.pathname = basePath + '/models/' + encodeURIComponent(target.modelId) + ':generateContent';
   return url.toString();
 }
@@ -347,9 +347,9 @@ async function readErrorDetail(
       .sort((left, right) => right.length - left.length);
     for (const secret of secrets) sanitized = sanitized.split(secret).join('***');
     sanitized = sanitized
-      .replace(/\\bsk-[A-Za-z0-9._-]{8,}\\b/gu, 'sk-***')
-      .replace(/(authorization\\s*[:=]\\s*bearer\\s+)[^\\s"',}]+/giu, '$1***')
-      .replace(/((?:api[_-]?key|x-api-key)\\s*[:=]\\s*)[^\\s"',}]+/giu, '$1***');
+      .replace(/\bsk-[A-Za-z0-9._-]{8,}\\b/gu, 'sk-***')
+      .replace(/(authorization\s*[:=]\\s*bearer\s+)[^\s"',}]+/giu, '$1***')
+      .replace(/((?:api[_-]?key|x-api-key)\s*[:=]\\s*)[^\\s"',}]+/giu, '$1***');
     return truncateDetail(sanitized);
   } catch {
     return undefined;
