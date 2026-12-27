@@ -267,7 +267,8 @@ function buildGoogleProbeHeaders(target: ModelConnectionTestTarget): Headers {
 async function readResponseJson(response: Response): Promise<unknown> {
   try {
     return await response.json();
-  } catch {
+  } catch (error) {
+    if (isAbortError(error)) throw error;
     return undefined;
   }
 }
@@ -350,10 +351,17 @@ async function readErrorDetail(
       .replace(/(authorization\s*[:=]\s*bearer\s+)[^\s"',}]+/giu, '$1***')
       .replace(/((?:api[_-]?key|x-api-key)\s*[:=]\s*)[^\s"',}]+/giu, '$1***');
     return truncateDetail(sanitized);
-  } catch {
+  } catch (error) {
+    if (isAbortError(error)) throw error;
     return undefined;
   }
 }
+
+function isAbortError(error: unknown): boolean {
+  return error instanceof Error &&
+    (error.name === 'AbortError' || error.name === 'TimeoutError');
+}
+
 function truncateDetail(value: string): string {
   return value.length > 300 ? `${value.slice(0, 300)}…` : value;
 }
