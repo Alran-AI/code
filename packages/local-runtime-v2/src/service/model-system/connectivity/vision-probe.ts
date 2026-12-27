@@ -349,7 +349,7 @@ async function readErrorDetail(
     sanitized = sanitized
       .replace(/\bsk-[A-Za-z0-9._-]{8,}\\b/gu, 'sk-***')
       .replace(/(authorization\s*[:=]\\s*bearer\s+)[^\s"',}]+/giu, '$1***')
-      .replace(/((?:api[_-]?key|x-api-key)\s*[:=]\\s*)[^\\s"',}]+/giu, '$1***');
+      .replace(/((?:api[_-]?key|x-api-key)\s*[:=]\\s*)[^\s"',}]+/giu, '$1***');
     return truncateDetail(sanitized);
   } catch {
     return undefined;
