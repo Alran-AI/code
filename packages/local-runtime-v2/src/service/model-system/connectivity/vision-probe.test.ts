@@ -259,7 +259,7 @@ describe('probeModelVision', () => {
     const image = body.input[0].content.find((part) => part.type === 'input_image');
     expect(image).toMatchObject({
       type: 'input_image',
-      image_url: expect.stringMatching(/^data:image\\/png;base64,/u),
+      image_url: expect.stringContaining('data:image/png;base64,'),
       detail: 'low',
     });
   });
