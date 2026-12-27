@@ -171,8 +171,12 @@ async function runConnectionTestCases(
   const failures: Array<{ label: string; result: ModelConnectionTestResult }> = [];
   let successVision: VisionProbeState | undefined;
   let successVisionDetail: string | undefined;
+  let visionProbeCompleted = false;
   for (const testCase of cases) {
-    const result = await tester.test(testCase.dedupKey, testCase.target);
+    const result = await tester.test(testCase.dedupKey, testCase.target, {
+      skipVisionProbe: visionProbeCompleted,
+    });
+    if (result.ok) visionProbeCompleted = true;
     if (!result.ok) failures.push({ label: testCase.label, result });
     else if (result.vision) {
       successVision = result.vision;
