@@ -6,7 +6,9 @@ on:
   workflow_dispatch:
 concurrency:
   group: ${{ github.workflow }}-${{ github.ref }}
-  cancel-in-progress: true
+  # Let an active matrix finish; a new commit can queue a fresh run without
+  # making a cancelled required check look successful.
+  cancel-in-progress: false
 permissions:
   contents: read
 jobs:
@@ -114,12 +116,9 @@ jobs:
             test "$DOCS_RESULT" = success
             test "$MATRIX_RESULT" = skipped
           elif [ "$DOCS_ONLY" = false ]; then
-            # A matrix cell that concluded `cancelled` was preempted by GitHub
-            # concurrency / runner preemption -- it is not a code failure. Only a
-            # real `failure` must break the gate; a newer push re-verifies on its
-            # own run, so tolerating `cancelled` here avoids turning main red on
-            # infra preemption without masking an actual test failure.
-            test "$MATRIX_RESULT" = success || test "$MATRIX_RESULT" = cancelled
+            # Every planned platform check must complete successfully. Active runs
+            # are not cancelled by newer pushes (see workflow concurrency above).
+            test "$MATRIX_RESULT" = success
             test "$DOCS_RESULT" = skipped
           else
             exit 1
