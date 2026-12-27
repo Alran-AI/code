@@ -39,7 +39,7 @@ const VISION_PROBE_IMAGE_URL = 'data:image/png;base64,' + VISION_PROBE_IMAGE_BAS
 const VISION_PROBE_TEXT = 'What color is this image? Reply with a single word.';
 
 /** The error is about the vision input feature (not auth, size, or unrelated fields). */
-const VISION_TOPIC_PATTERN = /image|vision|multimodal|modality|image_url/i;
+const VISION_TOPIC_PATTERN = /image|vision|multimodal|modality|image_url|input_image|inline_data|inlinedata/i;
 
 /** The error explicitly negates support for the feature. */
 const NEGATION_PATTERN =
@@ -72,7 +72,7 @@ export async function probeModelVision(
       disableThinking: thinkingFallbackAllowed,
     });
   } catch (error) {
-    return { state: 'unknown', detail: describeProbeError(error, timeoutMs) };
+    return { state: 'unknown', detail: describeProbeError(error, timeoutMs, target) };
   }
 
   if (attempt.status < 300) {
@@ -314,11 +314,16 @@ function classifyImageRejection(status: number, detail: string | undefined): Vis
   return 'unsupported';
 }
 
-function describeProbeError(error: unknown, timeoutMs: number): string {
+function describeProbeError(
+  error: unknown,
+  timeoutMs: number,
+  target: ModelConnectionTestTarget,
+): string {
   if (error instanceof Error && (error.name === 'AbortError' || error.name === 'TimeoutError')) {
-    return `vision probe timed out after ${timeoutMs}ms`;
+    return 'vision probe timed out after ' + timeoutMs + 'ms';
   }
-  return `vision probe error: ${error instanceof Error ? error.message : String(error)}`;
+  const message = error instanceof Error ? error.message : String(error);
+  return 'vision probe error: ' + sanitizeProbeDetail(message, target);
 }
 
 async function readErrorDetail(
@@ -340,17 +345,7 @@ async function readErrorDetail(
     } catch {
       // Keep plain-text provider errors.
     }
-    let sanitized = detail;
-    const secrets = [target.apiKey, ...Object.values(target.headers ?? {})]
-      .map((secret) => secret.trim())
-      .filter((secret) => secret.length >= 4)
-      .sort((left, right) => right.length - left.length);
-    for (const secret of secrets) sanitized = sanitized.split(secret).join('***');
-    sanitized = sanitized
-      .replace(/\bsk-[A-Za-z0-9._-]{8,}\b/gu, 'sk-***')
-      .replace(/(authorization\s*[:=]\s*bearer\s+)[^\s"',}]+/giu, '$1***')
-      .replace(/((?:api[_-]?key|x-api-key)\s*[:=]\s*)[^\s"',}]+/giu, '$1***');
-    return truncateDetail(sanitized);
+    return truncateDetail(sanitizeProbeDetail(detail, target));
   } catch (error) {
     if (isAbortError(error)) throw error;
     return undefined;
@@ -360,6 +355,19 @@ async function readErrorDetail(
 function isAbortError(error: unknown): boolean {
   return error instanceof Error &&
     (error.name === 'AbortError' || error.name === 'TimeoutError');
+}
+
+function sanitizeProbeDetail(value: string, target: ModelConnectionTestTarget): string {
+  const secrets = [target.apiKey, ...Object.values(target.headers ?? {})]
+    .map((secret) => secret.trim())
+    .filter((secret) => secret.length >= 4)
+    .sort((left, right) => right.length - left.length);
+  let sanitized = value;
+  for (const secret of secrets) sanitized = sanitized.split(secret).join('***');
+  return sanitized
+    .replace(/\bsk-[A-Za-z0-9._-]{8,}\b/gu, 'sk-***')
+    .replace(/(authorization\s*[:=]\s*bearer\s+)[^\s"',}]+/giu, '$1***')
+    .replace(/((?:api[_-]?key|x-api-key)\s*[:=]\s*)[^\s"',}]+/giu, '$1***');
 }
 
 function truncateDetail(value: string): string {
