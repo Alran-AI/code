@@ -306,16 +306,19 @@ export async function updateUserModelParameters(
   input: UpdateModelParametersInput,
 ): Promise<ModelProviderTestOutcome> {
   const prepared = prepareModelParameterUpdate(context, input);
-  const result = await context.deps.tester.test(
-    `${prepared.target.cacheKey}@${prepared.target.fingerprint}`,
-    prepared.target.target,
-  );
+  const dedupKey = `${prepared.target.cacheKey}@${prepared.target.fingerprint}`;
+  // Parameter edits test the selected model once, rather than replaying every
+  // saved reasoning-effort variant. ModelConnectionTester still performs the
+  // one-time vision probe unless the saved model already declares image input.
+  const result = await context.deps.tester.test(dedupKey, prepared.target.target, {
+    skipVisionProbe: prepared.target.probeVision === false,
+  });
   const entry = context.toCacheEntry(result, prepared.target.fingerprint);
   if (!result.ok) return { ok: false, status: requireCacheStatusView(entry) };
 
   const commit: ModelParameterCommitState = { candidateCacheWritten: false };
   try {
-    await persistModelParameterUpdate(context, prepared, entry, commit);
+    await persistModelParameterUpdate(context, prepared, entry, commit, result.vision);
   } catch (error) {
     await restoreModelParameterCache(context, {
       target: prepared.target,
@@ -325,7 +328,12 @@ export async function updateUserModelParameters(
     });
   }
   throwModelParameterCommitError(commit.blocked);
-  return { ok: true, status: requireCacheStatusView(entry) };
+  return {
+    ok: true,
+    status: requireCacheStatusView(entry),
+    ...(result.vision ? { vision: result.vision } : {}),
+    ...(result.visionDetail ? { visionDetail: result.visionDetail } : {}),
+  };
 }
 
 function prepareModelParameterUpdate(
@@ -383,6 +391,7 @@ async function persistModelParameterUpdate(
   prepared: PreparedModelParameterUpdate,
   entry: ModelCacheStatusEntry,
   commit: ModelParameterCommitState,
+  vision: VisionProbeState | undefined,
 ): Promise<void> {
   await context.deps.updateByokConfig(async (draft) => {
     const tree = (draft.custom_provider ?? {}) as LocalCustomProvidersConfig;
@@ -400,9 +409,11 @@ async function persistModelParameterUpdate(
       return;
     }
     if (!(await persistModelParameterCache(context, prepared.target, entry, commit))) return;
+    const updatedModel = patchModelParameters(latestModel, prepared.normalizedPatch);
     latestProvider.models = {
       ...latestProvider.models,
-      [prepared.modelId]: patchModelParameters(latestModel, prepared.normalizedPatch),
+      [prepared.modelId]:
+        vision === 'supported' ? withVisionInputCapability(updatedModel) : updatedModel,
     };
     removeLegacyCustomProviderNpm(latestProvider);
     draft.custom_provider = tree as Record<string, unknown>;

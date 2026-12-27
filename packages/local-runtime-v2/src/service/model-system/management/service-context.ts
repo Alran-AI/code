@@ -53,6 +53,8 @@ export interface ResolvedConnectionTestTarget {
   cacheKey: string;
   fingerprint: string;
   target: ModelConnectionTestTarget;
+  /** Whether this target is a custom provider whose image support should be probed. */
+  probeVision?: boolean;
   effortOptions?: string[];
   alranM3ThinkingModes?: AlranM3ThinkingMode[];
 }
@@ -167,12 +169,17 @@ function effortTestCases(
 async function runConnectionTestCases(
   tester: LocalModelProviderServiceDeps['tester'],
   cases: readonly ConnectionTestCase[],
+  options: { skipVisionProbe?: boolean } = {},
 ): Promise<ModelConnectionTestResult> {
   const failures: Array<{ label: string; result: ModelConnectionTestResult }> = [];
   let successVision: VisionProbeState | undefined;
   let successVisionDetail: string | undefined;
+  let visionProbeCompleted = false;
   for (const testCase of cases) {
-    const result = await tester.test(testCase.dedupKey, testCase.target);
+    const result = await tester.test(testCase.dedupKey, testCase.target, {
+      skipVisionProbe: options.skipVisionProbe === true || visionProbeCompleted,
+    });
+    if (result.ok) visionProbeCompleted = true;
     if (!result.ok) failures.push({ label: testCase.label, result });
     else if (result.vision) {
       successVision = result.vision;
@@ -216,7 +223,10 @@ export function withVisionInputCapability(model: LocalModelConfig): LocalModelCo
 }
 
 export function hasVisionInputCapability(model: LocalModelConfig | undefined): boolean {
-  return (model?.modalities?.input ?? []).includes('image');
+  return (
+    (model?.modalities?.input ?? []).includes('image') ||
+    model?.capabilities?.support_image === true
+  );
 }
 
 function connectionTestFailureMessage(result: ModelConnectionTestResult): string {
@@ -377,13 +387,22 @@ export class ModelProviderServiceContext {
     resolved: ResolvedConnectionTestTarget,
   ): Promise<ModelConnectionTestResult> {
     const dedupKey = `${resolved.cacheKey}@${resolved.fingerprint}`;
+    const skipVisionProbe = resolved.probeVision === false;
     if (resolved.alranM3ThinkingModes?.length) {
-      return runConnectionTestCases(this.deps.tester, alranThinkingTestCases(resolved, dedupKey));
+      return runConnectionTestCases(
+        this.deps.tester,
+        alranThinkingTestCases(resolved, dedupKey),
+        { skipVisionProbe },
+      );
     }
     if (resolved.effortOptions?.length) {
-      return runConnectionTestCases(this.deps.tester, effortTestCases(resolved, dedupKey));
+      return runConnectionTestCases(
+        this.deps.tester,
+        effortTestCases(resolved, dedupKey),
+        { skipVisionProbe },
+      );
     }
-    return this.deps.tester.test(dedupKey, resolved.target);
+    return this.deps.tester.test(dedupKey, resolved.target, { skipVisionProbe });
   }
 
   resolveTestTarget(
@@ -431,6 +450,7 @@ export class ModelProviderServiceContext {
       cacheKey: providerTestCacheKey(fullProviderId, modelId),
       fingerprint: modelConnectionTestFingerprint(target, provider?.models?.[chosenModelId]),
       target,
+      probeVision: !hasVisionInputCapability(model),
       ...(effortOptions ? { effortOptions } : {}),
     };
   }
@@ -463,6 +483,7 @@ export class ModelProviderServiceContext {
       cacheKey: providerTestCacheKey(ALRAN_API_PROVIDER_ID, modelId),
       fingerprint: modelConnectionTestFingerprint(target, model),
       target,
+      probeVision: false,
       ...(alranM3ThinkingModes ? { alranM3ThinkingModes } : {}),
       ...(effortOptions ? { effortOptions } : {}),
     };

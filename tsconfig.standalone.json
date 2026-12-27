@@ -166,6 +166,9 @@
       "@alran/runaway-guard": [
         "./packages/agent-modules/runaway-guard/src/index.ts"
       ],
+      "@alran/schedule": [
+        "./packages/schedule/src/index.ts"
+      ],
       "@alran/session-report": [
         "./packages/agent-modules/session-report/src/index.ts"
       ],
@@ -336,6 +339,9 @@
       ],
       "@alran/ultra/policy": [
         "./packages/ultra/src/policy/index.ts"
+      ],
+      "@alran/web": [
+        "./packages/web/src/index.ts"
       ],
       "@earendil-works/pi-agent-core": [
         "./third_party/pi-mono/packages/agent/src/index.ts"

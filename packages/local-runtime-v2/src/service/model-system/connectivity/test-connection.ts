@@ -45,10 +45,14 @@ export class ModelConnectionTester {
 
   // One in-flight test per dedup key (provider or provider/model): concurrent
   // callers share the same pending promise instead of firing duplicates.
-  test(dedupKey: string, target: ModelConnectionTestTarget): Promise<ModelConnectionTestResult> {
+  test(
+    dedupKey: string,
+    target: ModelConnectionTestTarget,
+    options: { skipVisionProbe?: boolean } = {},
+  ): Promise<ModelConnectionTestResult> {
     const pending = this.inFlight.get(dedupKey);
     if (pending) return pending;
-    const run = this.runAndRelease(dedupKey, target);
+    const run = this.runAndRelease(dedupKey, target, options.skipVisionProbe === true);
     this.inFlight.set(dedupKey, run);
     return run;
   }
@@ -56,10 +60,11 @@ export class ModelConnectionTester {
   private async runAndRelease(
     dedupKey: string,
     target: ModelConnectionTestTarget,
+    skipVisionProbe: boolean,
   ): Promise<ModelConnectionTestResult> {
     try {
       const result = await this.runTest(target);
-      if (!result.ok) return result;
+      if (!result.ok || skipVisionProbe) return result;
       return await this.attachVisionProbe(result, target);
     } finally {
       this.inFlight.delete(dedupKey);
@@ -67,16 +72,16 @@ export class ModelConnectionTester {
   }
 
   /**
-   * After a successful ping, probe vision input support for OpenAI-compatible
-   * models: `/v1/models` does not expose input modalities, so discovered models
-   * would otherwise be treated as text-only even when the model supports images.
-   * The probe never fails the test; any error yields `vision: 'unknown'`.
+   * After a successful ping, probe image input for every supported custom-provider
+   * protocol. Provider model-list endpoints generally omit input modalities, so
+   * discovered custom models would otherwise be treated as text-only.
+   * The probe never fails the connection test; inconclusive results stay unknown.
    */
   private async attachVisionProbe(
     result: ModelConnectionTestResult,
     target: ModelConnectionTestTarget,
   ): Promise<ModelConnectionTestResult> {
-    if (this.skipVisionProbe || target.api !== 'openai-completions') return result;
+    if (this.skipVisionProbe) return result;
     try {
       const { state, detail } = await probeModelVision(target, { fetchImpl: this.fetchImpl });
       return {
@@ -95,7 +100,7 @@ export class ModelConnectionTester {
     const controller = new AbortController();
     const timer = setTimeout(() => controller.abort(), timeoutMs);
     try {
-      if (target.api === 'google-generative-ai') return await testGoogle(target, controller.signal);
+      if (target.api === 'google-generative-ai') return await testGoogle(target, controller.signal, this.fetchImpl);
       const { url, init } = buildTestRequest(target);
       const response = await this.fetchImpl(url, { ...init, signal: controller.signal });
       if (response.ok) return await validateSuccessResponse(response, target.api, target);
@@ -130,6 +135,7 @@ export class ModelConnectionTester {
 async function testGoogle(
   target: ModelConnectionTestTarget,
   signal: AbortSignal,
+  fetchImpl: typeof fetch,
 ): Promise<ModelConnectionTestResult> {
   const reasoning = isThinkingEffortDisabled(target.effort)
     ? undefined
@@ -154,6 +160,7 @@ async function testGoogle(
       signal,
       reasoning,
       headers: withOpenCodeGoHeaders(target.baseUrl, target.headers),
+      fetch: fetchImpl,
     },
   );
   signal.throwIfAborted();

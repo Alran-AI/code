@@ -154,6 +154,20 @@ await copyAlranToolsArtifact(root, outdir);
 cpSync(path.join(root, 'packages/tui/src/cli/alran-tools-launchers'), path.join(outdir, 'internal-bin'), { recursive: true });
 for (const name of ['internal-bin/alran-tools', 'alran-tools.js', 'matrix-mcp-stdio.js'])
   chmodSync(path.join(outdir, name), 0o755);
+// `alran web` serves its browser app from beside the bundle. NODE_ENV is set
+// here because a shell that says `development` would ship React's debug build.
+execFileSync(
+  process.execPath,
+  [
+    path.join(root, 'node_modules/vite/bin/vite.js'),
+    'build',
+    '--config',
+    path.join(root, 'packages/web/vite.config.mjs'),
+    '--logLevel',
+    'warn',
+  ],
+  { cwd: path.join(root, 'packages/web'), stdio: 'inherit', env: { ...process.env, NODE_ENV: 'production' } },
+);
 writeFileSync(
   path.join(outdir, "metafile.json"),
   JSON.stringify(result.metafile, null, 2) + "\n",

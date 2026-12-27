@@ -208,13 +208,102 @@ describe('probeModelVision', () => {
     expect(fetchImpl).toHaveBeenCalledTimes(2);
   });
 
-  it('stays unknown without calling the network for unsupported APIs', async () => {
-    const fetchImpl = vi.fn();
-    const result = await probeModelVision(
-      { ...TARGET, api: 'anthropic-messages' },
-      { fetchImpl: fetchImpl as unknown as typeof fetch },
+  it('sends an Anthropic Messages base64 image block', async () => {
+    const fetchImpl = vi.fn(async () => jsonResponse({
+      type: 'message',
+      role: 'assistant',
+      content: [{ type: 'text', text: 'red' }],
+    }));
+    const result = await probeModelVision({
+      ...TARGET,
+      api: 'anthropic-messages',
+      baseUrl: 'https://api.example.com/v1',
+      modelId: 'claude-sonnet',
+    }, { fetchImpl });
+    expect(result.state).toBe('supported');
+    const [url, init] = fetchImpl.mock.calls[0] as unknown as [string, RequestInit];
+    expect(url).toBe('https://api.example.com/v1/messages');
+    const headers = new Headers(init.headers);
+    expect(headers.get('x-api-key')).toBe('probe-key');
+    const body = JSON.parse(String(init.body)) as {
+      messages: Array<{ content: Array<Record<string, unknown>> }>;
+    };
+    expect(body.messages[0].content).toContainEqual({
+      type: 'image',
+      source: {
+        type: 'base64',
+        media_type: 'image/png',
+        data: expect.any(String),
+      },
+    });
+  });
+
+  it('sends an OpenAI Responses input_image content item', async () => {
+    const fetchImpl = vi.fn(async () => jsonResponse({
+      id: 'resp_probe',
+      object: 'response',
+      output: [],
+    }));
+    const result = await probeModelVision({
+      ...TARGET,
+      api: 'openai-responses',
+      baseUrl: 'https://api.example.com/v1',
+      modelId: 'gpt-vision',
+    }, { fetchImpl });
+    expect(result.state).toBe('supported');
+    const [url, init] = fetchImpl.mock.calls[0] as unknown as [string, RequestInit];
+    expect(url).toBe('https://api.example.com/v1/responses');
+    const body = JSON.parse(String(init.body)) as {
+      input: Array<{ content: Array<Record<string, unknown>> }>;
+    };
+    const image = body.input[0].content.find((part) => part.type === 'input_image');
+    expect(image).toMatchObject({
+      type: 'input_image',
+      image_url: expect.stringContaining('data:image/png;base64,'),
+      detail: 'low',
+    });
+  });
+
+  it('sends a Google Generative AI inlineData image part', async () => {
+    const fetchImpl = vi.fn(async () => jsonResponse({
+      candidates: [{ content: { role: 'model', parts: [{ text: 'red' }] } }],
+    }));
+    const result = await probeModelVision({
+      ...TARGET,
+      api: 'google-generative-ai',
+      baseUrl: 'https://generativelanguage.googleapis.com/v1beta',
+      modelId: 'gemini-vision',
+    }, { fetchImpl });
+    expect(result.state).toBe('supported');
+    const [url, init] = fetchImpl.mock.calls[0] as unknown as [string, RequestInit];
+    expect(url).toBe(
+      'https://generativelanguage.googleapis.com/v1beta/models/gemini-vision:generateContent',
     );
+    const headers = new Headers(init.headers);
+    expect(headers.get('x-goog-api-key')).toBe('probe-key');
+    const body = JSON.parse(String(init.body)) as {
+      contents: Array<{ parts: Array<Record<string, unknown>> }>;
+    };
+    const image = body.contents[0].parts.find((part) => part.inlineData !== undefined);
+    expect(image?.inlineData).toMatchObject({
+      mimeType: 'image/png',
+      data: expect.any(String),
+    });
+  });
+
+  it('does not trust a malformed 2xx response as proof of vision support', async () => {
+    const fetchImpl = vi.fn(async () => jsonResponse({ ok: true }));
+    const result = await probeModelVision(TARGET, { fetchImpl });
     expect(result.state).toBe('unknown');
-    expect(fetchImpl).not.toHaveBeenCalled();
+  });
+
+  it('redacts provider credentials from probe rejection details', async () => {
+    const fetchImpl = vi.fn(async () => jsonResponse({
+      error: { message: 'API key probe-key: image input is not supported' },
+    }, 400));
+    const result = await probeModelVision(TARGET, { fetchImpl });
+    expect(result.state).toBe('unsupported');
+    expect(result.detail).not.toContain('probe-key');
+    expect(result.detail).toContain('***');
   });
 });

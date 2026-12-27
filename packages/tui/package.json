@@ -1,6 +1,6 @@
 {
   "name": "@ottili/alran-code",
-  "version": "1.6.0",
+  "version": "1.7.0",
   "private": true,
   "description": "Alran Code CLI and TUI product entry.",
   "type": "module",
@@ -33,7 +33,9 @@
     "@alran/oauth-core": "workspace:*",
     "@alran/oauth-lease-protocol": "workspace:*",
     "@alran/shared": "workspace:^",
+    "@alran/schedule": "workspace:^",
     "@alran/ultra": "workspace:^",
+    "@alran/web": "workspace:^",
     "@earendil-works/pi-coding-agent": "workspace:*",
     "ajv": "8.18.0",
     "chalk": "^5",

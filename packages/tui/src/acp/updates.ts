@@ -102,6 +102,7 @@ export class TuiAcpUpdateProjector {
         rawOutput,
         content,
         locations,
+        _meta: toolMeta(tool),
       });
     }
 
@@ -117,8 +118,16 @@ export class TuiAcpUpdateProjector {
       rawOutput,
       content,
       locations,
+      _meta: toolMeta(tool),
     });
   }
+}
+
+/** What ACP has no field for, but a client needs to show a tool call: how long it took. */
+function toolMeta(tool: TuiToolCall): { 'alran-code/tool': { durationMs: number } } | undefined {
+  return tool.durationMs === undefined
+    ? undefined
+    : { 'alran-code/tool': { durationMs: tool.durationMs } };
 }
 
 export function tuiAcpToolKind(name: string): acp.ToolKind {

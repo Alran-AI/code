@@ -68,7 +68,7 @@ jobs:
           PROMPT="You are an autonomous coding agent for the GitHub repository Alran-AI/code. The task prompt will be executed in the workspace ${GITHUB_WORKSPACE}.
           The task to perform is described below.
 
-          Identify one product-level improvement: a missing capability, a behavior that contradicts the documentation, or a performance/consistency problem in the product code. Prepare a task prompt for an autonomous coding agent to implement it.
+          Identify one product-level improvement: a missing capability, a behavior that contradicts the documentation, or a performance/consistency problem in the product code. Implement it directly: create a feature branch (feat/product-...), make the code changes, open a pull request describing the improvement. Do not just prepare a task prompt — actually implement and submit it.
 
           Hard rules for every task:
           - Work only inside the workspace directory.
@@ -125,7 +125,7 @@ jobs:
           PROMPT="You are an autonomous coding agent for the GitHub repository Alran-AI/code. The task prompt will be executed in the workspace ${GITHUB_WORKSPACE}.
           The task to perform is described below.
 
-          Identify one product-level improvement: a missing capability, a behavior that contradicts the documentation, or a performance/consistency problem in the product code. Prepare a task prompt for an autonomous coding agent to implement it.
+          Identify one product-level improvement: a missing capability, a behavior that contradicts the documentation, or a performance/consistency problem in the product code. Implement it directly: create a feature branch (feat/product-...), make the code changes, open a pull request describing the improvement. Do not just prepare a task prompt — actually implement and submit it.
 
           Hard rules for every task:
           - Work only inside the workspace directory.
@@ -147,6 +147,7 @@ jobs:
     name: "product-3 (Product improvement)"
     runs-on: ubuntu-latest
     timeout-minutes: 45
+    needs: [product-2]
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
       - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
@@ -182,7 +183,7 @@ jobs:
           PROMPT="You are an autonomous coding agent for the GitHub repository Alran-AI/code. The task prompt will be executed in the workspace ${GITHUB_WORKSPACE}.
           The task to perform is described below.
 
-          Identify one product-level improvement: a missing capability, a behavior that contradicts the documentation, or a performance/consistency problem in the product code. Prepare a task prompt for an autonomous coding agent to implement it.
+          Identify one product-level improvement: a missing capability, a behavior that contradicts the documentation, or a performance/consistency problem in the product code. Implement it directly: create a feature branch (feat/product-...), make the code changes, open a pull request describing the improvement. Do not just prepare a task prompt — actually implement and submit it.
 
           Hard rules for every task:
           - Work only inside the workspace directory.
@@ -204,6 +205,7 @@ jobs:
     name: "bugfix-1 (Bugfix)"
     runs-on: ubuntu-latest
     timeout-minutes: 45
+    needs: [product-1]
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
       - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
@@ -239,7 +241,7 @@ jobs:
           PROMPT="You are an autonomous coding agent for the GitHub repository Alran-AI/code. The task prompt will be executed in the workspace ${GITHUB_WORKSPACE}.
           The task to perform is described below.
 
-          Identify one bug: a defect that breaks documented behavior, fails an existing test, or contradicts the documentation. Prepare a task prompt for an autonomous coding agent to fix it.
+          Identify one bug: a defect that breaks documented behavior, fails an existing test, or contradicts the documentation. Fix it directly: create a feature branch (fix/bug-...), make the code changes, add or update tests if needed, open a pull request describing the fix. Do not just prepare a task prompt — actually implement and submit it.
 
           Hard rules for every task:
           - Work only inside the workspace directory.
@@ -261,6 +263,7 @@ jobs:
     name: "bugfix-2 (Bugfix)"
     runs-on: ubuntu-latest
     timeout-minutes: 45
+    needs: [product-3]
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
       - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
@@ -296,7 +299,7 @@ jobs:
           PROMPT="You are an autonomous coding agent for the GitHub repository Alran-AI/code. The task prompt will be executed in the workspace ${GITHUB_WORKSPACE}.
           The task to perform is described below.
 
-          Identify one bug: a defect that breaks documented behavior, fails an existing test, or contradicts the documentation. Prepare a task prompt for an autonomous coding agent to fix it.
+          Identify one bug: a defect that breaks documented behavior, fails an existing test, or contradicts the documentation. Fix it directly: create a feature branch (fix/bug-...), make the code changes, add or update tests if needed, open a pull request describing the fix. Do not just prepare a task prompt — actually implement and submit it.
 
           Hard rules for every task:
           - Work only inside the workspace directory.
@@ -318,6 +321,7 @@ jobs:
     name: "ux-1 (UX improvement)"
     runs-on: ubuntu-latest
     timeout-minutes: 45
+    needs: [bugfix-1]
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
       - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
@@ -353,7 +357,7 @@ jobs:
           PROMPT="You are an autonomous coding agent for the GitHub repository Alran-AI/code. The task prompt will be executed in the workspace ${GITHUB_WORKSPACE}.
           The task to perform is described below.
 
-          Identify one small UX improvement: a rough edge in a command flow, error message, help text, or run cleanliness. Prepare a task prompt for an autonomous coding agent to implement it.
+          Identify one small UX improvement: a rough edge in a command flow, error message, help text, or run cleanliness. Implement it directly: create a feature branch (feat/ux-...), make the code changes, open a pull request describing the improvement. Do not just prepare a task prompt — actually implement and submit it.
 
           Hard rules for every task:
           - Work only inside the workspace directory.
@@ -375,6 +379,7 @@ jobs:
     name: "ux-2 (UX improvement)"
     runs-on: ubuntu-latest
     timeout-minutes: 45
+    needs: [bugfix-2]
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
       - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
@@ -410,7 +415,7 @@ jobs:
           PROMPT="You are an autonomous coding agent for the GitHub repository Alran-AI/code. The task prompt will be executed in the workspace ${GITHUB_WORKSPACE}.
           The task to perform is described below.
 
-          Identify one small UX improvement: a rough edge in a command flow, error message, help text, or run cleanliness. Prepare a task prompt for an autonomous coding agent to implement it.
+          Identify one small UX improvement: a rough edge in a command flow, error message, help text, or run cleanliness. Implement it directly: create a feature branch (feat/ux-...), make the code changes, open a pull request describing the improvement. Do not just prepare a task prompt — actually implement and submit it.
 
           Hard rules for every task:
           - Work only inside the workspace directory.
@@ -432,6 +437,7 @@ jobs:
     name: "pr (Pull request maintenance)"
     runs-on: ubuntu-latest
     timeout-minutes: 45
+    needs: [ux-2]
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
       - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
@@ -518,6 +524,7 @@ jobs:
     name: "test (Test and break attempts)"
     runs-on: ubuntu-latest
     timeout-minutes: 45
+    needs: [ux-1]
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
       - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
@@ -565,6 +572,7 @@ jobs:
     name: "issues (Issue work)"
     runs-on: ubuntu-latest
     timeout-minutes: 45
+    needs: [pr]
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
       - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
@@ -626,6 +634,7 @@ jobs:
     name: "repo (Repo-specific: upstream)"
     runs-on: ubuntu-latest
     timeout-minutes: 45
+    needs: [test]
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
       - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0

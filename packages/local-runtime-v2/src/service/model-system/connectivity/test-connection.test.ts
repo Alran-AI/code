@@ -54,6 +54,7 @@ describe('ModelConnectionTester requests', () => {
     const fetchImpl = vi.fn(async () => messagesOkResponse());
     const tester = new ModelConnectionTester({
       fetchImpl: fetchImpl as unknown as typeof fetch,
+      skipVisionProbe: true,
     });
 
     const result = await tester.test('p1', {
@@ -180,7 +181,7 @@ describe('ModelConnectionTester requests', () => {
 
   it('sends openai-responses to <base>/responses and validates a Responses payload', async () => {
     const fetchImpl = vi.fn(async () => openAiResponsesOkResponse());
-    const tester = new ModelConnectionTester({ fetchImpl: fetchImpl as unknown as typeof fetch });
+    const tester = new ModelConnectionTester({ fetchImpl: fetchImpl as unknown as typeof fetch, skipVisionProbe: true });
 
     const result = await tester.test('responses', {
       api: 'openai-responses',
@@ -323,7 +324,7 @@ describe('ModelConnectionTester output budget', () => {
     'sends the configured output limit for the Alran M3 provider-level Thinking %s probe',
     async (mode, expectedPatch) => {
       const fetchImpl = vi.fn(async () => messagesOkResponse());
-      const tester = new ModelConnectionTester({ fetchImpl: fetchImpl as unknown as typeof fetch });
+      const tester = new ModelConnectionTester({ fetchImpl: fetchImpl as unknown as typeof fetch, skipVisionProbe: true });
 
       await expect(
         tester.test(`alran-m3-provider-${mode}`, {
@@ -356,7 +357,7 @@ describe('ModelConnectionTester output budget', () => {
       }
       return messagesOkResponse();
     });
-    const tester = new ModelConnectionTester({ fetchImpl: fetchImpl as unknown as typeof fetch });
+    const tester = new ModelConnectionTester({ fetchImpl: fetchImpl as unknown as typeof fetch, skipVisionProbe: true });
 
     await expect(
       tester.test('alran-m3-provider-thinking-on-output-floor', {
@@ -871,7 +872,7 @@ describe('Google connection tests through Pi', () => {
       }),
     );
     try {
-      expect(await new ModelConnectionTester().test('google', { ...target, effort })).toEqual({
+      expect(await new ModelConnectionTester({ skipVisionProbe: true }).test('google', { ...target, effort })).toEqual({
         ok: true,
       });
       expect(request?.url).toBe(
@@ -913,7 +914,7 @@ describe('Google connection tests through Pi', () => {
       ),
     );
     try {
-      const result = await new ModelConnectionTester().test('google-error', target);
+      const result = await new ModelConnectionTester({ skipVisionProbe: true }).test('google-error', target);
       expect(result).toMatchObject({ ok: false, errorCode: 'provider_error' });
       expect(result.errorMessage).toContain('Invalid key');
       expect(result.errorMessage).not.toContain(API_KEY);
@@ -1021,7 +1022,7 @@ describe('ModelConnectionTester vision probe', () => {
     expect(fetchImpl).toHaveBeenCalledTimes(1);
   });
 
-  it('does not probe non openai-completions APIs', async () => {
+  it('probes Anthropic Messages after a successful ping', async () => {
     const fetchImpl = vi.fn(async () => messagesOkResponse());
     const tester = new ModelConnectionTester({ fetchImpl: fetchImpl as unknown as typeof fetch });
 
@@ -1032,8 +1033,77 @@ describe('ModelConnectionTester vision probe', () => {
       modelId: 'claude-x',
     });
 
-    expect(result).toEqual({ ok: true });
-    expect(fetchImpl).toHaveBeenCalledTimes(1);
+    expect(result).toMatchObject({ ok: true, vision: 'supported' });
+    expect(fetchImpl).toHaveBeenCalledTimes(2);
+    const [url, init] = fetchImpl.mock.calls[1] as unknown as [string, RequestInit];
+    expect(url).toBe('https://api.example.com/v1/messages');
+    const body = JSON.parse(String(init.body)) as {
+      messages: Array<{ content: Array<{ type: string }> }>;
+    };
+    expect(body.messages[0].content.some((part) => part.type === 'image')).toBe(true);
+  });
+
+  it('probes OpenAI Responses after a successful ping', async () => {
+    const fetchImpl = vi.fn(async (_url: string, _init?: RequestInit) => openAiResponsesOkResponse());
+    const tester = new ModelConnectionTester({ fetchImpl: fetchImpl as unknown as typeof fetch });
+
+    const result = await tester.test('vision-responses', {
+      api: 'openai-responses',
+      baseUrl: 'https://api.example.com/v1',
+      apiKey: API_KEY,
+      modelId: 'gpt-vision',
+    });
+
+    expect(result).toMatchObject({ ok: true, vision: 'supported' });
+    expect(fetchImpl).toHaveBeenCalledTimes(2);
+    const [url, init] = fetchImpl.mock.calls[1] as unknown as [string, RequestInit];
+    expect(url).toBe('https://api.example.com/v1/responses');
+    const body = JSON.parse(String(init.body)) as {
+      input: Array<{ content: Array<{ type: string }> }>;
+    };
+    expect(body.input[0].content.some((part) => part.type === 'input_image')).toBe(true);
+  });
+
+  it('probes Google Generative AI after a successful ping', async () => {
+    const fetchImpl = vi.fn<typeof fetch>(async (input, init) => {
+      const url = String(input);
+      if (url.includes(':streamGenerateContent')) {
+        return new Response(
+          'data: ' + JSON.stringify({
+            candidates: [{
+              content: { role: 'model', parts: [{ text: 'pong' }] },
+              finishReason: 'STOP',
+            }],
+          }) + '\n\n',
+          { headers: { 'content-type': 'text/event-stream' } },
+        );
+      }
+      return new Response(JSON.stringify({
+        candidates: [{ content: { role: 'model', parts: [{ text: 'red' }] } }],
+      }), { status: 200 });
+    });
+    vi.stubGlobal('fetch', fetchImpl);
+    try {
+      const tester = new ModelConnectionTester();
+      const result = await tester.test('vision-google', {
+        api: 'google-generative-ai',
+        baseUrl: 'https://generativelanguage.googleapis.com/v1beta',
+        apiKey: API_KEY,
+        modelId: 'gemini-vision',
+      });
+      expect(result).toMatchObject({ ok: true, vision: 'supported' });
+      expect(fetchImpl).toHaveBeenCalledTimes(2);
+      const [url, init] = fetchImpl.mock.calls[1] as unknown as [RequestInfo | URL, RequestInit];
+      expect(String(url)).toBe(
+        'https://generativelanguage.googleapis.com/v1beta/models/gemini-vision:generateContent',
+      );
+      const body = JSON.parse(String(init?.body)) as {
+        contents: Array<{ parts: Array<{ inlineData?: { mimeType: string; data: string } }> }>;
+      };
+      expect(body.contents[0].parts.some((part) => part.inlineData?.mimeType === 'image/png')).toBe(true);
+    } finally {
+      vi.unstubAllGlobals();
+    }
   });
 
   it('does not probe when the ping fails', async () => {

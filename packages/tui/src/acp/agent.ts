@@ -1,6 +1,7 @@
 import { randomUUID } from 'node:crypto';
 import { isAbsolute, resolve } from 'node:path';
 
+import type { ScheduleService } from '@alran/schedule';
 import * as acp from '@agentclientprotocol/sdk';
 
 import { executeTuiInteractiveTurn } from '../application/interactive-turn-delivery.js';
@@ -31,6 +32,9 @@ import {
   parseModelConfigValue,
   usageUpdate,
 } from './control-state.js';
+import { registerTuiAcpInspectionExtensions } from './inspection-extensions.js';
+import { registerTuiAcpScheduleExtensions } from './schedule-extensions.js';
+import { scheduleService } from '../cli/schedule-host.js';
 import {
   registerTuiAcpExtensions,
   resolveRootSessionId,
@@ -83,6 +87,8 @@ export interface CreateTuiAcpAgentOptions {
   readonly version: string;
   readonly createTurnId?: () => string;
   readonly runtimeEventProjectionTimeoutMs?: number;
+  /** For tests; otherwise the schedules of the data directory. */
+  readonly schedules?: ScheduleService;
 }
 
 export function createTuiAcpAgent(options: CreateTuiAcpAgentOptions): acp.AgentApp {
@@ -254,6 +260,23 @@ export function createTuiAcpAgent(options: CreateTuiAcpAgentOptions): acp.AgentA
     clearDetachedClientState(sessionId, client, attachment);
     return true;
   };
+
+  registerTuiAcpInspectionExtensions({
+    app,
+    runtime: options.runtime,
+    assertAuthenticated: () => assertAuthenticated(options.runtime),
+    loadHistory: (sessionId, signal) => loadCompleteHistory(options.runtime, sessionId, signal),
+  });
+
+  let schedules = options.schedules;
+  registerTuiAcpScheduleExtensions({
+    app,
+    schedules: () => {
+      schedules ??= scheduleService();
+      return schedules;
+    },
+    assertAuthenticated: () => assertAuthenticated(options.runtime),
+  });
 
   registerTuiAcpExtensions({
     app,
@@ -466,6 +489,7 @@ export function createTuiAcpAgent(options: CreateTuiAcpAgentOptions): acp.AgentA
           fork: {},
           resume: {},
           close: {},
+          delete: {},
         },
       },
       ...(supportsTerminalAuth
@@ -650,6 +674,19 @@ export function createTuiAcpAgent(options: CreateTuiAcpAgentOptions): acp.AgentA
     };
   });
 
+  // One persisted Session by id, described as `session/list` describes it. A client
+  // opening an old Session would otherwise have to page through all of them.
+  app.onRequest(
+    'alran/session/get',
+    (params) => ({ sessionId: String((params as { sessionId?: unknown } | null)?.sessionId ?? '') }),
+    async ({ params }) => {
+      await assertAuthenticated(options.runtime);
+      const [session] = toAcpSessionInfo(await getPersistedSession(options.runtime, params.sessionId));
+      if (!session) throw acp.RequestError.resourceNotFound(params.sessionId);
+      return { session };
+    },
+  );
+
   app.onRequest(acp.methods.agent.session.fork, async (context) => {
     if (activeForkOperations >= MAX_ACTIVE_FORK_OPERATIONS) {
       throw acp.RequestError.requestCancelled(
@@ -671,7 +708,12 @@ export function createTuiAcpAgent(options: CreateTuiAcpAgentOptions): acp.AgentA
         params.mcpServers === undefined
           ? (sessions.get(source.sessionId)?.mcpServers ?? [])
           : mapClientMcpServers(params.mcpServers);
-      const forkOptions = await options.runtime.getSessionForkOptions(source.sessionId);
+      const fromMessage = params._meta?.['alran-code/forkMessageId'];
+      const assistantMessageId = typeof fromMessage === 'string' ? fromMessage : undefined;
+      const forkOptions = await options.runtime.getSessionForkOptions(
+        source.sessionId,
+        ...(assistantMessageId ? [assistantMessageId] : []),
+      );
       assertLifecycleActive(context.signal);
       if (!forkOptions.canFork) {
         throw acp.RequestError.invalidParams(
@@ -684,6 +726,7 @@ export function createTuiAcpAgent(options: CreateTuiAcpAgentOptions): acp.AgentA
         clientRequestId: randomUUID(),
         useSuggestedTitle: true,
         createIsolatedWorktree: false,
+        ...(assistantMessageId ? { assistantMessageId } : {}),
       });
       return runSessionLifecycle.reserved(result.session.sessionId, async (lifecycleSignal) => {
         const existing = sessions.get(result.session.sessionId);
@@ -930,6 +973,22 @@ export function createTuiAcpAgent(options: CreateTuiAcpAgentOptions): acp.AgentA
         await options.runtime.clearSessionMcpServers(active.session.sessionId);
       }).catch(() => undefined);
     }
+    return {};
+  });
+
+  app.onRequest(acp.methods.agent.session.delete, async ({ params, client }) => {
+    await assertAuthenticated(options.runtime);
+    const session = await getPersistedSession(options.runtime, params.sessionId);
+    assertAcpSessionUsable(session);
+    const active = sessions.get(params.sessionId);
+    if (active?.activePrompt) throw sessionBusyError();
+    runSessionLifecycle.reset(params.sessionId, new Error('ACP Session deleted.'));
+    if (active) {
+      active.attachmentController.abort(new Error('ACP Session deleted.'));
+      sessions.delete(params.sessionId);
+      clearDetachedClientState(params.sessionId, client, active);
+    }
+    await options.runtime.deleteSession(session.sessionId);
     return {};
   });
 
@@ -1790,8 +1849,22 @@ function toAcpSessionInfo(session: TuiSession): acp.SessionInfo[] {
       cwd,
       ...(session.title ? { title: session.title } : {}),
       ...(updatedAt ? { updatedAt } : {}),
+      ...sessionMeta(session),
     },
   ];
+}
+
+/** Session facts ACP's `SessionInfo` has no field for. */
+function sessionMeta(session: TuiSession): { _meta?: Record<string, unknown> } {
+  const createdAt = toIsoTimestamp(session.createdAt);
+  const facts = {
+    ...(session.status ? { status: session.status } : {}),
+    ...(session.errorMessage ? { errorMessage: session.errorMessage } : {}),
+    ...(session.archived ? { archived: true } : {}),
+    ...(session.model ? { model: session.model } : {}),
+    ...(createdAt ? { createdAt } : {}),
+  };
+  return Object.keys(facts).length > 0 ? { _meta: { 'alran-code/session': facts } } : {};
 }
 
 function toIsoTimestamp(value: number | string | undefined): string | undefined {
@@ -1834,6 +1907,10 @@ async function replayHistory(
 ): Promise<void> {
   const projector = new TuiAcpUpdateProjector();
   for (const message of messages) {
+    const meta =
+      message.timestamp === undefined
+        ? undefined
+        : { 'alran-code/message': { timestamp: message.timestamp } };
     const updates =
       message.role === 'user'
         ? [
@@ -1851,7 +1928,10 @@ async function replayHistory(
         : projector.project({ type: 'message', message });
     for (const update of updates) {
       assertReplayCurrent(isCurrent);
-      await client.notify(acp.methods.client.session.update, { sessionId, update });
+      await client.notify(acp.methods.client.session.update, {
+        sessionId,
+        update: meta ? { ...update, _meta: { ...update._meta, ...meta } } : update,
+      });
       assertReplayCurrent(isCurrent);
     }
   }

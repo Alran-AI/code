@@ -27,11 +27,15 @@ interface Harness {
   config: LocalRuntimeConfig;
   cache: LocalModelCache;
   selectModel: ReturnType<typeof vi.fn>;
-  testCalls: Array<{ key: string; target: ModelConnectionTestTarget }>;
+  testCalls: Array<{ key: string; target: ModelConnectionTestTarget; options?: { skipVisionProbe?: boolean } }>;
   discoverCalls: ModelDiscoveryTarget[];
   setTestResult(result: ModelConnectionTestResult): void;
   setTestHandler(
-    handler: (key: string, target: ModelConnectionTestTarget) => Promise<ModelConnectionTestResult>,
+    handler: (
+      key: string,
+      target: ModelConnectionTestTarget,
+      options?: { skipVisionProbe?: boolean },
+    ) => Promise<ModelConnectionTestResult>,
   ): void;
   setDiscoverResult(result: ModelDiscoveryResult): void;
   failNextConfigWrite(error: Error): void;
@@ -62,7 +66,11 @@ function makeHarness(
   };
   let testResult: ModelConnectionTestResult = { ok: true };
   let testHandler:
-    | ((key: string, target: ModelConnectionTestTarget) => Promise<ModelConnectionTestResult>)
+    | ((
+        key: string,
+        target: ModelConnectionTestTarget,
+        options?: { skipVisionProbe?: boolean },
+      ) => Promise<ModelConnectionTestResult>)
     | undefined;
   let configWriteError: Error | undefined;
   let discoverResult: ModelDiscoveryResult = { ok: true, models: [] };
@@ -111,9 +119,9 @@ function makeHarness(
     },
     cache,
     tester: {
-      test: async (key, target) => {
-        testCalls.push({ key, target });
-        if (testHandler) return testHandler(key, target);
+      test: async (key, target, testOptions) => {
+        testCalls.push({ key, target, options: testOptions });
+        if (testHandler) return testHandler(key, target, testOptions);
         return testResult;
       },
     },
@@ -446,6 +454,19 @@ describe('Alran model context', () => {
       }),
     ).resolves.toEqual({ ok: true });
     expect(h.config.provider.alran?.models?.['Alran-M4']?.limit?.context).toBe(768_000);
+  });
+
+  it('does not send custom vision probes to the Alran gateway', async () => {
+    const h = makeHarness({
+      alran_api: { apiKey: RAW_KEY },
+      alranModelSource: 'alran_api_key',
+    });
+
+    await expect(h.service.testModel('alran_api', 'Alran-M3')).resolves.toMatchObject({
+      ok: true,
+    });
+
+    expect(h.testCalls.map((call) => call.options?.skipVisionProbe)).toEqual([true, true]);
   });
 
   it('tests a Paygo M3 context candidate before committing config and cache together', async () => {
@@ -970,6 +991,65 @@ describe('custom providers', () => {
     expect(h.cache.load().model_status).toEqual({});
   });
 
+  it('runs the vision probe only once across saved Think Effort checks', async () => {
+    const h = makeHarness({
+      custom_provider: {
+        work: {
+          api: 'anthropic-messages',
+          options: { apiKey: CUSTOM_KEY, baseURL: 'https://api.example.com' },
+          models: {
+            'vision-model': {
+              thinking: { effortOptions: ['low', 'high', 'max'] },
+            },
+          },
+        },
+      },
+    });
+    h.setTestHandler(async (_key, _target, options) => ({
+      ok: true,
+      ...(options?.skipVisionProbe ? {} : { vision: 'supported' }),
+    }));
+
+    await expect(
+      h.service.testModel('custom_provider:work', 'vision-model'),
+    ).resolves.toMatchObject({
+      ok: true,
+      vision: 'supported',
+      status: { state: 'available' },
+    });
+
+    expect(h.testCalls.map((call) => call.target.effort)).toEqual(['low', 'high', 'max']);
+    expect(h.testCalls.map((call) => call.options?.skipVisionProbe)).toEqual([
+      false,
+      true,
+      true,
+    ]);
+  });
+
+  it('skips vision probes when a saved custom model already declares image support', async () => {
+    const h = makeHarness({
+      custom_provider: {
+        work: {
+          api: 'anthropic-messages',
+          options: { apiKey: CUSTOM_KEY, baseURL: 'https://api.example.com/v1' },
+          models: {
+            'modalities-model': {
+              modalities: { input: ['text', 'image'], output: ['text'] },
+            },
+            'capabilities-model': {
+              capabilities: { support_image: true },
+            },
+          },
+        },
+      },
+    });
+
+    await h.service.testModel('custom_provider:work', 'modalities-model');
+    await h.service.testModel('custom_provider:work', 'capabilities-model');
+
+    expect(h.testCalls.map((call) => call.options?.skipVisionProbe)).toEqual([true, true]);
+  });
+
   it('tests every saved Think Effort option from the model refresh action', async () => {
     const h = makeHarness({
       custom_provider: {
@@ -1230,6 +1310,7 @@ describe('custom provider candidate persistence', () => {
         },
       },
     });
+    h.setTestResult({ ok: true, vision: 'supported' });
     const revision = h.service.listUserProviders()[0]?.configRevision;
     if (!revision) throw new Error('missing provider revision');
 
@@ -1286,6 +1367,10 @@ describe('custom provider candidate persistence', () => {
       limit: { context: 120_000, output: 16_000 },
       thinking: { effortOptions: ['low', 'medium', 'high'] },
     });
+    expect(h.config.custom_provider?.work?.models?.['m-1']?.modalities?.input).toEqual([
+      'text',
+      'image',
+    ]);
     expect(h.config.custom_provider?.work?.models?.['m-2']).toBeUndefined();
     expect(h.config.custom_provider?.work?.models?.['m-3']).toEqual({
       name: 'Added',
@@ -1491,6 +1576,38 @@ describe('custom provider legacy candidates', () => {
 });
 
 describe('custom provider model parameters', () => {
+  it('persists verified image input when a parameter update is the first successful model test', async () => {
+    const h = makeHarness({
+      custom_provider: {
+        work: {
+          enabled: true,
+          api: 'openai-completions',
+          options: { apiKey: CUSTOM_KEY, baseURL: 'https://api.example.com/v1' },
+          models: {
+            'm-1': { limit: { context: 100_000, output: 8_000 } },
+          },
+        },
+      },
+    });
+    h.setTestResult({ ok: true, vision: 'supported' });
+
+    const outcome = await h.service.updateUserModelParameters({
+      providerId: 'custom_provider:work',
+      modelId: 'm-1',
+      contextLimit: 120_000,
+      maxOutputTokens: 16_000,
+      expectedContextLimit: 100_000,
+      expectedMaxOutputTokens: 8_000,
+    });
+
+    expect(outcome).toMatchObject({ ok: true, vision: 'supported' });
+    expect(h.config.custom_provider?.work?.models?.['m-1']?.attachment).toBe(true);
+    expect(h.config.custom_provider?.work?.models?.['m-1']?.modalities?.input).toEqual([
+      'text',
+      'image',
+    ]);
+  });
+
   it('updates model limits without changing configured effort options', async () => {
     const h = makeHarness({
       custom_provider: {
