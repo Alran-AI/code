@@ -51,6 +51,7 @@ Configuration loading checks that the value is an array. The TUI validates indiv
 | `session-title` | Session title |
 | `git-branch` | Current Git branch |
 | `review-link` | GitHub PR / GitLab MR associated with the branch |
+| `run-hints` | Key hints for the active run (steer, queue, stop) |
 | `plan-mode` | Plan mode state |
 | `approval-mode` | Permission / approval mode |
 | `model-with-reasoning` | Model and reasoning level |
@@ -87,7 +88,7 @@ Configuration loading checks that the value is an array. The TUI validates indiv
 Without `tui.statusLine`, items render in this order:
 
 ```text
-current-dir · session-title · git-branch · review-link · plan-mode · approval-mode · model-with-reasoning · context-window · subagent · token-quota · context-remaining
+approval-mode · run-hints · current-dir · session-title · git-branch · review-link · plan-mode · model-with-reasoning · context-window · subagent · token-quota · context-remaining
 ```
 
 `build-mode` is **not a default**. Explicitly listing it is the only way to enable the machine-readable protocol; the build type does not matter. It may appear anywhere in the list and takes over the entire line to keep free text out of the strict record. Remove it to disable the protocol.
