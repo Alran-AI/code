@@ -40,6 +40,9 @@ const ALRAN_ATTACHMENT_CAPABILITIES: ModelCapabilitiesConfig = {
   max_video_bytes_inline: 52_428_800,
   max_request_body_bytes: 67_108_864,
   max_attachments_count: 4,
+  // Alle drei Gateway-Modelle lesen Text und Bilder (modalities.input enthält "image"); deshalb dürfen
+  // angehängte Bilder inline an den Modell-Request gesendet werden. Video wird nicht angeboten.
+  support_image: true,
 };
 
 /** Capabilities shared by the partner models (Claude, routed by the Ottili AI Gateway). */
@@ -49,6 +52,8 @@ const ALRAN_EXTERNAL_ATTACHMENT_CAPABILITIES: ModelCapabilitiesConfig = {
   max_request_body_bytes: 67_108_864,
   max_attachments_count: 4,
   max_images_per_request: 20,
+  // Claude Sonnet/Opus 5.5 lesen Bilder; Bild-Anhänge dürfen inline an den Modell-Request gesendet werden.
+  support_image: true,
 };
 
 /**

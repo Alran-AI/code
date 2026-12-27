@@ -35,6 +35,14 @@ describe("ALRAN_MODELS catalog", () => {
     for (const id of Object.keys(ALRAN_MODEL_TO_GATEWAY_ID)) expect(ALRAN_MODELS).toHaveProperty(id);
   });
 
+  it("declares inline image support for every model whose modality accepts images", () => {
+    for (const model of Object.values(ALRAN_MODELS)) {
+      const acceptsImages = Array.isArray(model.modalities?.input) && model.modalities.input.includes("image");
+      expect(model.capabilities?.support_image).toBe(acceptsImages);
+      expect(model.capabilities?.support_video).toBeUndefined();
+    }
+  });
+
   it("offers a reasoning level for the models that reason, and none the gateway would refuse", () => {
     // The gateway accepts exactly these levels for the Claude models and always reasons. "none" is
     // not offered, because the upstream rejects it; "minimal"/"max" are Werk's vocabulary, not
