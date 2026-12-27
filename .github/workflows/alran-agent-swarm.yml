@@ -57,7 +57,7 @@ jobs:
           NVIDIA_NIM_TOKEN_1: ${{ secrets.NVIDIA_NIM_TOKEN_1 }}
         run: |
           set -euo pipefail
-          alran provider add --name "NVIDIA NIM" --base-url https://integrate.api.nvidia.com/v1 --api-format openai-completions --model nvidia/nemotron-3.5-super-vl-120b-a12b --api-key-env NVIDIA_NIM_TOKEN_1
+          alran provider add --name "NVIDIA NIM" --base-url https://integrate.api.nvidia.com/v1 --api-format openai-completions --model qwen/qwen4-35b-a3b --api-key-env NVIDIA_NIM_TOKEN_1
       - name: run agent (alran exec)
         env:
           NVIDIA_NIM_TOKEN_1: ${{ secrets.NVIDIA_NIM_TOKEN_1 }}
@@ -76,7 +76,7 @@ jobs:
           - PR-Agent rule: merge pull requests only if the PR head branch belongs to this repository (no fork PRs).
           - Issue-Agent rule: only work on issues whose author is ottilibot/ottilibot_bot, @williott8411, or @ottilione (verify via the GitHub API).
           "
-          alran exec --cwd "$GITHUB_WORKSPACE" --model custom_provider:nvidia-nim/nvidia/nemotron-3.5-super-vl-120b-a12b --rate-limit none "$PROMPT"
+          alran exec --cwd "$GITHUB_WORKSPACE" --model custom_provider:nvidia-nim/qwen/qwen4-35b-a3b --rate-limit none "$PROMPT"
       - name: reset workspace (discard agent changes)
         run: |
           set -euo pipefail
@@ -114,7 +114,7 @@ jobs:
           NVIDIA_NIM_TOKEN_1: ${{ secrets.NVIDIA_NIM_TOKEN_1 }}
         run: |
           set -euo pipefail
-          alran provider add --name "NVIDIA NIM" --base-url https://integrate.api.nvidia.com/v1 --api-format openai-completions --model nvidia/nemotron-3.5-super-vl-120b-a12b --api-key-env NVIDIA_NIM_TOKEN_1
+          alran provider add --name "NVIDIA NIM" --base-url https://integrate.api.nvidia.com/v1 --api-format openai-completions --model qwen/qwen4-35b-a3b --api-key-env NVIDIA_NIM_TOKEN_1
       - name: run agent (alran exec)
         env:
           NVIDIA_NIM_TOKEN_1: ${{ secrets.NVIDIA_NIM_TOKEN_1 }}
@@ -133,7 +133,7 @@ jobs:
           - PR-Agent rule: merge pull requests only if the PR head branch belongs to this repository (no fork PRs).
           - Issue-Agent rule: only work on issues whose author is ottilibot/ottilibot_bot, @williott8411, or @ottilione (verify via the GitHub API).
           "
-          alran exec --cwd "$GITHUB_WORKSPACE" --model custom_provider:nvidia-nim/nvidia/nemotron-3.5-super-vl-120b-a12b --rate-limit none "$PROMPT"
+          alran exec --cwd "$GITHUB_WORKSPACE" --model custom_provider:nvidia-nim/qwen/qwen4-35b-a3b --rate-limit none "$PROMPT"
       - name: reset workspace (discard agent changes)
         run: |
           set -euo pipefail
@@ -172,7 +172,7 @@ jobs:
           NVIDIA_NIM_TOKEN_1: ${{ secrets.NVIDIA_NIM_TOKEN_1 }}
         run: |
           set -euo pipefail
-          alran provider add --name "NVIDIA NIM" --base-url https://integrate.api.nvidia.com/v1 --api-format openai-completions --model nvidia/nemotron-3.5-super-vl-120b-a12b --api-key-env NVIDIA_NIM_TOKEN_1
+          alran provider add --name "NVIDIA NIM" --base-url https://integrate.api.nvidia.com/v1 --api-format openai-completions --model qwen/qwen4-35b-a3b --api-key-env NVIDIA_NIM_TOKEN_1
       - name: run agent (alran exec)
         env:
           NVIDIA_NIM_TOKEN_1: ${{ secrets.NVIDIA_NIM_TOKEN_1 }}
@@ -191,7 +191,7 @@ jobs:
           - PR-Agent rule: merge pull requests only if the PR head branch belongs to this repository (no fork PRs).
           - Issue-Agent rule: only work on issues whose author is ottilibot/ottilibot_bot, @williott8411, or @ottilione (verify via the GitHub API).
           "
-          alran exec --cwd "$GITHUB_WORKSPACE" --model custom_provider:nvidia-nim/nvidia/nemotron-3.5-super-vl-120b-a12b --rate-limit none "$PROMPT"
+          alran exec --cwd "$GITHUB_WORKSPACE" --model custom_provider:nvidia-nim/qwen/qwen4-35b-a3b --rate-limit none "$PROMPT"
       - name: reset workspace (discard agent changes)
         run: |
           set -euo pipefail
@@ -230,7 +230,7 @@ jobs:
           NVIDIA_NIM_TOKEN_1: ${{ secrets.NVIDIA_NIM_TOKEN_1 }}
         run: |
           set -euo pipefail
-          alran provider add --name "NVIDIA NIM" --base-url https://integrate.api.nvidia.com/v1 --api-format openai-completions --model nvidia/nemotron-3.5-super-vl-120b-a12b --api-key-env NVIDIA_NIM_TOKEN_1
+          alran provider add --name "NVIDIA NIM" --base-url https://integrate.api.nvidia.com/v1 --api-format openai-completions --model qwen/qwen4-35b-a3b --api-key-env NVIDIA_NIM_TOKEN_1
       - name: run agent (alran exec)
         env:
           NVIDIA_NIM_TOKEN_1: ${{ secrets.NVIDIA_NIM_TOKEN_1 }}
@@ -249,7 +249,7 @@ jobs:
           - PR-Agent rule: merge pull requests only if the PR head branch belongs to this repository (no fork PRs).
           - Issue-Agent rule: only work on issues whose author is ottilibot/ottilibot_bot, @williott8411, or @ottilione (verify via the GitHub API).
           "
-          alran exec --cwd "$GITHUB_WORKSPACE" --model custom_provider:nvidia-nim/nvidia/nemotron-3.5-super-vl-120b-a12b --rate-limit none "$PROMPT"
+          alran exec --cwd "$GITHUB_WORKSPACE" --model custom_provider:nvidia-nim/qwen/qwen4-35b-a3b --rate-limit none "$PROMPT"
       - name: reset workspace (discard agent changes)
         run: |
           set -euo pipefail
@@ -288,7 +288,7 @@ jobs:
           NVIDIA_NIM_TOKEN_1: ${{ secrets.NVIDIA_NIM_TOKEN_1 }}
         run: |
           set -euo pipefail
-          alran provider add --name "NVIDIA NIM" --base-url https://integrate.api.nvidia.com/v1 --api-format openai-completions --model nvidia/nemotron-3.5-super-vl-120b-a12b --api-key-env NVIDIA_NIM_TOKEN_1
+          alran provider add --name "NVIDIA NIM" --base-url https://integrate.api.nvidia.com/v1 --api-format openai-completions --model qwen/qwen4-35b-a3b --api-key-env NVIDIA_NIM_TOKEN_1
       - name: run agent (alran exec)
         env:
           NVIDIA_NIM_TOKEN_1: ${{ secrets.NVIDIA_NIM_TOKEN_1 }}
@@ -307,7 +307,7 @@ jobs:
           - PR-Agent rule: merge pull requests only if the PR head branch belongs to this repository (no fork PRs).
           - Issue-Agent rule: only work on issues whose author is ottilibot/ottilibot_bot, @williott8411, or @ottilione (verify via the GitHub API).
           "
-          alran exec --cwd "$GITHUB_WORKSPACE" --model custom_provider:nvidia-nim/nvidia/nemotron-3.5-super-vl-120b-a12b --rate-limit none "$PROMPT"
+          alran exec --cwd "$GITHUB_WORKSPACE" --model custom_provider:nvidia-nim/qwen/qwen4-35b-a3b --rate-limit none "$PROMPT"
       - name: reset workspace (discard agent changes)
         run: |
           set -euo pipefail
@@ -346,7 +346,7 @@ jobs:
           NVIDIA_NIM_TOKEN_1: ${{ secrets.NVIDIA_NIM_TOKEN_1 }}
         run: |
           set -euo pipefail
-          alran provider add --name "NVIDIA NIM" --base-url https://integrate.api.nvidia.com/v1 --api-format openai-completions --model nvidia/nemotron-3.5-super-vl-120b-a12b --api-key-env NVIDIA_NIM_TOKEN_1
+          alran provider add --name "NVIDIA NIM" --base-url https://integrate.api.nvidia.com/v1 --api-format openai-completions --model qwen/qwen4-35b-a3b --api-key-env NVIDIA_NIM_TOKEN_1
       - name: run agent (alran exec)
         env:
           NVIDIA_NIM_TOKEN_1: ${{ secrets.NVIDIA_NIM_TOKEN_1 }}
@@ -365,7 +365,7 @@ jobs:
           - PR-Agent rule: merge pull requests only if the PR head branch belongs to this repository (no fork PRs).
           - Issue-Agent rule: only work on issues whose author is ottilibot/ottilibot_bot, @williott8411, or @ottilione (verify via the GitHub API).
           "
-          alran exec --cwd "$GITHUB_WORKSPACE" --model custom_provider:nvidia-nim/nvidia/nemotron-3.5-super-vl-120b-a12b --rate-limit none "$PROMPT"
+          alran exec --cwd "$GITHUB_WORKSPACE" --model custom_provider:nvidia-nim/qwen/qwen4-35b-a3b --rate-limit none "$PROMPT"
       - name: reset workspace (discard agent changes)
         run: |
           set -euo pipefail
@@ -404,7 +404,7 @@ jobs:
           NVIDIA_NIM_TOKEN_1: ${{ secrets.NVIDIA_NIM_TOKEN_1 }}
         run: |
           set -euo pipefail
-          alran provider add --name "NVIDIA NIM" --base-url https://integrate.api.nvidia.com/v1 --api-format openai-completions --model nvidia/nemotron-3.5-super-vl-120b-a12b --api-key-env NVIDIA_NIM_TOKEN_1
+          alran provider add --name "NVIDIA NIM" --base-url https://integrate.api.nvidia.com/v1 --api-format openai-completions --model qwen/qwen4-35b-a3b --api-key-env NVIDIA_NIM_TOKEN_1
       - name: run agent (alran exec)
         env:
           NVIDIA_NIM_TOKEN_1: ${{ secrets.NVIDIA_NIM_TOKEN_1 }}
@@ -423,7 +423,7 @@ jobs:
           - PR-Agent rule: merge pull requests only if the PR head branch belongs to this repository (no fork PRs).
           - Issue-Agent rule: only work on issues whose author is ottilibot/ottilibot_bot, @williott8411, or @ottilione (verify via the GitHub API).
           "
-          alran exec --cwd "$GITHUB_WORKSPACE" --model custom_provider:nvidia-nim/nvidia/nemotron-3.5-super-vl-120b-a12b --rate-limit none "$PROMPT"
+          alran exec --cwd "$GITHUB_WORKSPACE" --model custom_provider:nvidia-nim/qwen/qwen4-35b-a3b --rate-limit none "$PROMPT"
       - name: reset workspace (discard agent changes)
         run: |
           set -euo pipefail
@@ -459,7 +459,7 @@ jobs:
           NVIDIA_NIM_TOKEN_1: ${{ secrets.NVIDIA_NIM_TOKEN_1 }}
         run: |
           set -euo pipefail
-          alran provider add --name "NVIDIA NIM" --base-url https://integrate.api.nvidia.com/v1 --api-format openai-completions --model nvidia/nemotron-3.5-super-vl-120b-a12b --api-key-env NVIDIA_NIM_TOKEN_1
+          alran provider add --name "NVIDIA NIM" --base-url https://integrate.api.nvidia.com/v1 --api-format openai-completions --model qwen/qwen4-35b-a3b --api-key-env NVIDIA_NIM_TOKEN_1
       - name: run agent (alran exec)
         env:
           NVIDIA_NIM_TOKEN_1: ${{ secrets.NVIDIA_NIM_TOKEN_1 }}
@@ -482,7 +482,7 @@ jobs:
           Eligible PRs (own branches only):
           $(cat "$RUNNER_TEMP/prs.txt")"
           fi
-          alran exec --cwd "$GITHUB_WORKSPACE" --model custom_provider:nvidia-nim/nvidia/nemotron-3.5-super-vl-120b-a12b --rate-limit none "$PROMPT"
+          alran exec --cwd "$GITHUB_WORKSPACE" --model custom_provider:nvidia-nim/qwen/qwen4-35b-a3b --rate-limit none "$PROMPT"
       - name: reset workspace (discard agent changes)
         run: |
           set -euo pipefail
@@ -541,7 +541,7 @@ jobs:
           NVIDIA_NIM_TOKEN_1: ${{ secrets.NVIDIA_NIM_TOKEN_1 }}
         run: |
           set -euo pipefail
-          alran provider add --name "NVIDIA NIM" --base-url https://integrate.api.nvidia.com/v1 --api-format openai-completions --model nvidia/nemotron-3.5-super-vl-120b-a12b --api-key-env NVIDIA_NIM_TOKEN_1
+          alran provider add --name "NVIDIA NIM" --base-url https://integrate.api.nvidia.com/v1 --api-format openai-completions --model qwen/qwen4-35b-a3b --api-key-env NVIDIA_NIM_TOKEN_1
       - name: run agent (alran exec)
         env:
           NVIDIA_NIM_TOKEN_1: ${{ secrets.NVIDIA_NIM_TOKEN_1 }}
@@ -559,7 +559,7 @@ jobs:
           - PR-Agent rule: merge pull requests only if the PR head branch belongs to this repository (no fork PRs).
           - Issue-Agent rule: only work on issues whose author is ottilibot/ottilibot_bot, @williott8411, or @ottilione (verify via the GitHub API).
           "
-          alran exec --cwd "$GITHUB_WORKSPACE" --model custom_provider:nvidia-nim/nvidia/nemotron-3.5-super-vl-120b-a12b --rate-limit none "$PROMPT"
+          alran exec --cwd "$GITHUB_WORKSPACE" --model custom_provider:nvidia-nim/qwen/qwen4-35b-a3b --rate-limit none "$PROMPT"
       - name: reset workspace (discard agent changes)
         run: |
           set -euo pipefail
@@ -598,7 +598,7 @@ jobs:
           NVIDIA_NIM_TOKEN_1: ${{ secrets.NVIDIA_NIM_TOKEN_1 }}
         run: |
           set -euo pipefail
-          alran provider add --name "NVIDIA NIM" --base-url https://integrate.api.nvidia.com/v1 --api-format openai-completions --model nvidia/nemotron-3.5-super-vl-120b-a12b --api-key-env NVIDIA_NIM_TOKEN_1
+          alran provider add --name "NVIDIA NIM" --base-url https://integrate.api.nvidia.com/v1 --api-format openai-completions --model qwen/qwen4-35b-a3b --api-key-env NVIDIA_NIM_TOKEN_1
       - name: run agent (alran exec)
         env:
           NVIDIA_NIM_TOKEN_1: ${{ secrets.NVIDIA_NIM_TOKEN_1 }}
@@ -621,7 +621,7 @@ jobs:
             PROMPT="${PROMPT}
           Selected issue: ${{ steps.select_issue.outputs.issue }}"
           fi
-          alran exec --cwd "$GITHUB_WORKSPACE" --model custom_provider:nvidia-nim/nvidia/nemotron-3.5-super-vl-120b-a12b --rate-limit none "$PROMPT"
+          alran exec --cwd "$GITHUB_WORKSPACE" --model custom_provider:nvidia-nim/qwen/qwen4-35b-a3b --rate-limit none "$PROMPT"
       - name: reset workspace (discard agent changes)
         run: |
           set -euo pipefail
@@ -651,7 +651,7 @@ jobs:
           NVIDIA_NIM_TOKEN_1: ${{ secrets.NVIDIA_NIM_TOKEN_1 }}
         run: |
           set -euo pipefail
-          alran provider add --name "NVIDIA NIM" --base-url https://integrate.api.nvidia.com/v1 --api-format openai-completions --model nvidia/nemotron-3.5-super-vl-120b-a12b --api-key-env NVIDIA_NIM_TOKEN_1
+          alran provider add --name "NVIDIA NIM" --base-url https://integrate.api.nvidia.com/v1 --api-format openai-completions --model qwen/qwen4-35b-a3b --api-key-env NVIDIA_NIM_TOKEN_1
       - name: run agent (alran exec)
         env:
           NVIDIA_NIM_TOKEN_1: ${{ secrets.NVIDIA_NIM_TOKEN_1 }}
@@ -669,7 +669,7 @@ jobs:
           - PR-Agent rule: merge pull requests only if the PR head branch belongs to this repository (no fork PRs).
           - Issue-Agent rule: only work on issues whose author is ottilibot/ottilibot_bot, @williott8411, or @ottilione (verify via the GitHub API).
           "
-          alran exec --cwd "$GITHUB_WORKSPACE" --model custom_provider:nvidia-nim/nvidia/nemotron-3.5-super-vl-120b-a12b --rate-limit none "$PROMPT"
+          alran exec --cwd "$GITHUB_WORKSPACE" --model custom_provider:nvidia-nim/qwen/qwen4-35b-a3b --rate-limit none "$PROMPT"
       - name: reset workspace (discard agent changes)
         run: |
           set -euo pipefail
