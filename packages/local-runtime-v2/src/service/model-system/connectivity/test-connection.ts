@@ -67,16 +67,16 @@ export class ModelConnectionTester {
   }
 
   /**
-   * After a successful ping, probe vision input support for OpenAI-compatible
-   * models: `/v1/models` does not expose input modalities, so discovered models
-   * would otherwise be treated as text-only even when the model supports images.
-   * The probe never fails the test; any error yields `vision: 'unknown'`.
+   * After a successful ping, probe image input for every supported custom-provider
+   * protocol. Provider model-list endpoints generally omit input modalities, so
+   * discovered custom models would otherwise be treated as text-only.
+   * The probe never fails the connection test; inconclusive results stay unknown.
    */
   private async attachVisionProbe(
     result: ModelConnectionTestResult,
     target: ModelConnectionTestTarget,
   ): Promise<ModelConnectionTestResult> {
-    if (this.skipVisionProbe || target.api !== 'openai-completions') return result;
+    if (this.skipVisionProbe) return result;
     try {
       const { state, detail } = await probeModelVision(target, { fetchImpl: this.fetchImpl });
       return {
