@@ -306,7 +306,13 @@ export async function updateUserModelParameters(
   input: UpdateModelParametersInput,
 ): Promise<ModelProviderTestOutcome> {
   const prepared = prepareModelParameterUpdate(context, input);
-  const result = await context.testResolvedTarget(prepared.target);
+  const dedupKey = `${prepared.target.cacheKey}@${prepared.target.fingerprint}`;
+  // Parameter edits test the selected model once, rather than replaying every
+  // saved reasoning-effort variant. ModelConnectionTester still performs the
+  // one-time vision probe unless the saved model already declares image input.
+  const result = await context.deps.tester.test(dedupKey, prepared.target.target, {
+    skipVisionProbe: prepared.target.probeVision === false,
+  });
   const entry = context.toCacheEntry(result, prepared.target.fingerprint);
   if (!result.ok) return { ok: false, status: requireCacheStatusView(entry) };
 
