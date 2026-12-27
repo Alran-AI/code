@@ -21,8 +21,9 @@ Date: 2026-12-05
   via the steering chain; held messages show in `/link held` until the user
   approves or denies them (TTL 5 min, max 100).
 - **Idle notice:** a send to a session that is still busy can carry a
-  one-shot notice; if the receiver has not read anything for 12 h (config:
-  `link.idleNoticeAfterMinutes`), the sender is told exactly once.
+  one-shot notice; the sender is told exactly once when the receiver next goes
+  idle or exits. A pending notice is dropped instead if the receiver does not
+  go idle within `link.idleNoticeAfterMinutes` (default 12 h, at most 24 h).
 
 ## Goal
 
@@ -210,14 +211,18 @@ link:
   enabled: true                     # default: true; false disables Link
   name: my-agent                    # optional display name for this session
   inbound: accept                   # accept | hold | refuse; unset → table
-  idleNoticeAfterMinutes: 12        # one-shot notice for unread held messages
+  idleNoticeAfterMinutes: 720       # default: 720 (12 h); a pending one-shot
+                                    # idle notice is dropped after this many
+                                    # minutes (at most 1440 = 24 h)
   peerJoinNotice: true              # default: true; notify live peers on join
 ```
 
 Invalid values are non-fatal warnings (same pattern as `retry:`). The
 transport limits (16 KB message, 10 msg/min, 60 s repeat window, 50 queue,
 100 held, 5 min held TTL, 10 loop turns) are spec defaults in
-`@alran/link` (`LINK_LIMITS_DEFAULTS`), not per-session config.
+`@alran/link` (`LINK_LIMITS_DEFAULTS`), not per-session config; the one
+exception is the idle-notice lifetime, which `link.idleNoticeAfterMinutes`
+sets on the receiving session.
 
 ## Boundaries (not built)
 

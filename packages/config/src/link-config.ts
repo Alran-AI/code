@@ -6,7 +6,8 @@
  *   enabled: true               # default: true; `false` disables Link entirely
  *   name: my-agent              # optional display name for this session
  *   inbound: accept             # accept | hold | refuse — default by session kind
- *   idleNoticeAfterMinutes: 12  # one-shot notice if a held message was never read
+ *   idleNoticeAfterMinutes: 720 # default: 720 (12 h); a pending one-shot idle notice
+ *                               # expires after this many minutes (at most 1440 = 24 h)
  *   peerJoinNotice: true        # default: true; notify live peers when this session joins
  * ```
  */
@@ -20,7 +21,13 @@ export interface LinkConfig {
   name?: string;
   /** Inbound policy override (default per session kind; see @alran/link). */
   inbound?: LinkInboundPolicy;
-  /** Minutes of inactivity after which held messages get a one-shot notice. */
+  /**
+   * How long (in whole minutes) a pending one-shot idle notice stays pending
+   * before it expires. A `notifyWhenIdle` send registers the notice; it is
+   * delivered the moment the receiver next goes idle or exits, or dropped once
+   * this many minutes have passed. Unset uses the @alran/link default (12 h);
+   * values above 1440 (24 h) are clamped to it.
+   */
   idleNoticeAfterMinutes?: number;
   /**
    * When this session first registers, tell the already-live peers about it
@@ -81,14 +88,15 @@ export function parseLinkConfig(raw: unknown): LinkConfigParseResult {
   }
 
   if (rec.idleNoticeAfterMinutes !== undefined) {
-    if (
-      typeof rec.idleNoticeAfterMinutes === 'number' &&
-      Number.isFinite(rec.idleNoticeAfterMinutes) &&
-      rec.idleNoticeAfterMinutes > 0
-    ) {
-      config.idleNoticeAfterMinutes = Math.min(1440, Math.round(rec.idleNoticeAfterMinutes));
+    const value = rec.idleNoticeAfterMinutes;
+    // Whole minutes only, the same rule the `subagents:` block follows;
+    // out-of-range integers are clamped to the 24 h cap instead of rejected.
+    if (typeof value === 'number' && Number.isInteger(value) && value > 0) {
+      config.idleNoticeAfterMinutes = Math.min(1440, value);
     } else {
-      warnings.push('link.idleNoticeAfterMinutes must be a positive number; using default (12)');
+      warnings.push(
+        'link.idleNoticeAfterMinutes must be a whole number of minutes above 0; using the default (12 h)',
+      );
     }
   }
 

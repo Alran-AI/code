@@ -14,7 +14,6 @@ import { randomBytes } from 'node:crypto';
 import path from 'node:path';
 
 import {
-  LINK_LIMITS_DEFAULTS,
   LinkLogger,
   LinkRegistry,
   LinkServer,
@@ -23,6 +22,7 @@ import {
   disambiguateName,
   formatPeerList,
   generateLinkName,
+  resolveLinkLimits,
   sendToSession,
   type HeldMessage,
   type InboundPolicy,
@@ -51,17 +51,24 @@ export interface TuiLinkHostOptions {
   readonly dataDir: string;
   /** Steer-capable runtime; inbound messages become `source: 'link'` steers. */
   readonly runtime: TuiLinkSteerPort;
-  /** `link:` config block (enabled, name, inbound, peerJoinNotice). */
+  /** `link:` config block (enabled, name, inbound, peerJoinNotice, idleNoticeAfterMinutes). */
   readonly linkConfig: {
     readonly enabled: boolean;
     readonly name?: string;
     readonly inbound?: InboundPolicy;
     /** Tell live peers about this session on first registration. Default true. */
     readonly peerJoinNotice?: boolean;
+    /**
+     * How long (minutes) a pending one-shot idle notice stays pending before
+     * it expires. Unset uses the @alran/link default (12 h); capped at 24 h.
+     */
+    readonly idleNoticeAfterMinutes?: number;
   };
   cwd?: string;
   gitBranch?: string | null;
   model?: string | null;
+  /** Clock injection for tests; defaults to Date.now inside the server. */
+  readonly clock?: () => number;
   /** Permission mode of this session (maps to the permission class). */
   readonly permissionMode: string;
   /**
@@ -230,7 +237,10 @@ export class TuiLinkHost {
       entry: () => this.currentEntry(),
       registry: this.registry,
       logger: this.logger,
-      limits: LINK_LIMITS_DEFAULTS,
+      // The `link.idleNoticeAfterMinutes` setting bounds how long a pending
+      // one-shot idle notice stays pending; every other limit is a default.
+      limits: resolveLinkLimits(this.opts.linkConfig.idleNoticeAfterMinutes),
+      clock: this.opts.clock,
       inbound: () => this.inboundOverride ?? this.opts.linkConfig.inbound,
       permissionClass: () => this.currentEntry().permissionClass,
       // The host counts the turns (deliver port); the server refuses while

@@ -1,8 +1,46 @@
 import { describe, expect, it } from 'vitest';
 
-import { SendRateLimiter, validateMessageText, byteLength } from '../../src/limits.js';
+import { SendRateLimiter, resolveLinkLimits, validateMessageText, byteLength } from '../../src/limits.js';
+import { LINK_LIMITS_CAPS, LINK_LIMITS_DEFAULTS } from '../../src/types.js';
 
 const limits = { maxMessageBytes: 1024, ratePerMinute: 10, repeatWindowMs: 60_000 };
+
+describe('resolveLinkLimits', () => {
+  it('keeps the package defaults when the setting is unset', () => {
+    expect(resolveLinkLimits()).toBe(LINK_LIMITS_DEFAULTS);
+    expect(resolveLinkLimits(undefined)).toBe(LINK_LIMITS_DEFAULTS);
+    // The historical default behaviour: pending idle notices live 12 hours.
+    expect(LINK_LIMITS_DEFAULTS.notifyTtlMs).toBe(12 * 60 * 60_000);
+  });
+
+  it('keeps the defaults for values that are not a positive duration', () => {
+    for (const value of [0, -5, Number.NaN, Number.POSITIVE_INFINITY, Number.NEGATIVE_INFINITY]) {
+      expect(resolveLinkLimits(value)).toBe(LINK_LIMITS_DEFAULTS);
+    }
+  });
+
+  it('turns whole minutes into the notice lifetime and keeps other limits', () => {
+    expect(resolveLinkLimits(30)).toEqual({
+      ...LINK_LIMITS_DEFAULTS,
+      notifyTtlMs: 30 * 60_000,
+    });
+  });
+
+  it('rounds fractional minutes for direct callers', () => {
+    expect(resolveLinkLimits(1.4).notifyTtlMs).toBe(60_000);
+    expect(resolveLinkLimits(1.6).notifyTtlMs).toBe(2 * 60_000);
+  });
+
+  it('never produces a lifetime below one minute', () => {
+    // A caller that rounds a fraction down to zero must not get a 0 ms TTL.
+    expect(resolveLinkLimits(0.4).notifyTtlMs).toBe(60_000);
+  });
+
+  it('caps the lifetime at the package cap (24 h)', () => {
+    expect(resolveLinkLimits(1440).notifyTtlMs).toBe(LINK_LIMITS_CAPS.notifyTtlMs);
+    expect(resolveLinkLimits(5000).notifyTtlMs).toBe(LINK_LIMITS_CAPS.notifyTtlMs);
+  });
+});
 
 describe('validateMessageText', () => {
   it('accepts a short text', () => {

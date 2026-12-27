@@ -6,7 +6,30 @@
  * messages dropped after 5 minutes (at most 10).
  */
 
-import type { LinkLimits } from './types.js';
+import { LINK_LIMITS_CAPS, LINK_LIMITS_DEFAULTS, type LinkLimits } from './types.js';
+
+const MS_PER_MINUTE = 60_000;
+
+/**
+ * Link limits for one host, with the one-shot idle-notice lifetime taken
+ * from the `link.idleNoticeAfterMinutes` config value (minutes).
+ *
+ * Unset or invalid values (non-finite, zero, negative) keep the package
+ * defaults; the lifetime is rounded to whole minutes and never exceeds the
+ * package cap (24 h). Every other limit stays at its default.
+ */
+export function resolveLinkLimits(idleNoticeAfterMinutes?: number): LinkLimits {
+  if (
+    idleNoticeAfterMinutes === undefined ||
+    !Number.isFinite(idleNoticeAfterMinutes) ||
+    idleNoticeAfterMinutes <= 0
+  ) {
+    return LINK_LIMITS_DEFAULTS;
+  }
+  const capMinutes = LINK_LIMITS_CAPS.notifyTtlMs / MS_PER_MINUTE;
+  const minutes = Math.max(1, Math.min(Math.round(idleNoticeAfterMinutes), capMinutes));
+  return { ...LINK_LIMITS_DEFAULTS, notifyTtlMs: minutes * MS_PER_MINUTE };
+}
 
 export interface MessageValidation {
   ok: boolean;
