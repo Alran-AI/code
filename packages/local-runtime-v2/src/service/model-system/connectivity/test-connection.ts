@@ -95,7 +95,7 @@ export class ModelConnectionTester {
     const controller = new AbortController();
     const timer = setTimeout(() => controller.abort(), timeoutMs);
     try {
-      if (target.api === 'google-generative-ai') return await testGoogle(target, controller.signal);
+      if (target.api === 'google-generative-ai') return await testGoogle(target, controller.signal, this.fetchImpl);
       const { url, init } = buildTestRequest(target);
       const response = await this.fetchImpl(url, { ...init, signal: controller.signal });
       if (response.ok) return await validateSuccessResponse(response, target.api, target);
@@ -130,6 +130,7 @@ export class ModelConnectionTester {
 async function testGoogle(
   target: ModelConnectionTestTarget,
   signal: AbortSignal,
+  fetchImpl: typeof fetch,
 ): Promise<ModelConnectionTestResult> {
   const reasoning = isThinkingEffortDisabled(target.effort)
     ? undefined
@@ -154,6 +155,7 @@ async function testGoogle(
       signal,
       reasoning,
       headers: withOpenCodeGoHeaders(target.baseUrl, target.headers),
+      fetch: fetchImpl,
     },
   );
   signal.throwIfAborted();
