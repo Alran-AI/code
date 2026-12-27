@@ -1552,6 +1552,38 @@ describe('custom provider legacy candidates', () => {
 });
 
 describe('custom provider model parameters', () => {
+  it('persists verified image input when a parameter update is the first successful model test', async () => {
+    const h = makeHarness({
+      custom_provider: {
+        work: {
+          enabled: true,
+          api: 'openai-completions',
+          options: { apiKey: CUSTOM_KEY, baseURL: 'https://api.example.com/v1' },
+          models: {
+            'm-1': { limit: { context: 100_000, output: 8_000 } },
+          },
+        },
+      },
+    });
+    h.setTestResult({ ok: true, vision: 'supported' });
+
+    const outcome = await h.service.updateUserModelParameters({
+      providerId: 'custom_provider:work',
+      modelId: 'm-1',
+      contextLimit: 120_000,
+      maxOutputTokens: 16_000,
+      expectedContextLimit: 100_000,
+      expectedMaxOutputTokens: 8_000,
+    });
+
+    expect(outcome).toMatchObject({ ok: true, vision: 'supported' });
+    expect(h.config.custom_provider?.work?.models?.['m-1']?.attachment).toBe(true);
+    expect(h.config.custom_provider?.work?.models?.['m-1']?.modalities?.input).toEqual([
+      'text',
+      'image',
+    ]);
+  });
+
   it('updates model limits without changing configured effort options', async () => {
     const h = makeHarness({
       custom_provider: {
