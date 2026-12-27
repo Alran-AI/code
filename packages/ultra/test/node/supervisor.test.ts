@@ -3,7 +3,7 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { describe, expect, it } from 'vitest';
 import { replay } from '../../src/engine/index.js';
-import { createRun, pause, readLog, pastRuns, runDir, RunIndex, supervise, verify } from '../../src/node/index.js';
+import { createRun, pause, readLog, pastRuns, runDir, RunIndex, supervise, verify, type NetworkProbeResult } from '../../src/node/index.js';
 import { runPolicy, tell, tellContract, tellEnd } from '../../src/policy/index.js';
 import { git, repository, tempDir } from './helpers.js';
 
@@ -21,7 +21,7 @@ const PLAY = {
   request: [{ say: CHECKED }],
 };
 
-async function lab() {
+async function lab(options: { network?: boolean } = {}) {
   const project = repository({ 'a.txt': 'a\n' });
   const [state, home] = [tempDir(), tempDir()];
   const notes = path.join(state, 'notes');
@@ -32,12 +32,28 @@ async function lab() {
     project,
     home,
     limits: { usd: 10, tokens: null, requests: null, deadline: null },
-    setup: { governor: { endpoints: [], roles: { default: [{ endpoint: 'e', model: 'one' }, { endpoint: 'e', model: 'two' }] }, agents: 2, checks: 1, reserve: 0.25 } },
+    setup: {
+      governor: { endpoints: [], roles: { default: [{ endpoint: 'e', model: 'one' }, { endpoint: 'e', model: 'two' }] }, agents: 2, checks: 1, reserve: 0.25 },
+      ...(options.network ? { network: true } : {}),
+    },
     request: { goal: 'Make hello.txt that says hello', gates: [], ask: false, estimates: { work: estimate, look: estimate } },
   });
   const host = [process.execPath, AGENT, path.join(state, 'play.json'), notes];
-  return { project, home, run, paths: runDir(run.project, run.runId), drive: (signal?: AbortSignal) => supervise({ ...run, home, host, ...(signal ? { signal } : {}) }), notes };
+  const drive = (signal?: AbortSignal, networkProbe?: (signal?: AbortSignal) => Promise<NetworkProbeResult>) =>
+    supervise({ ...run, home, host, ...(signal ? { signal } : {}), ...(networkProbe ? { networkProbe } : {}) });
+  return { project, home, run, paths: runDir(run.project, run.runId), drive, notes };
 }
+
+/** A probe that says the sandbox cannot reach the network, the way a sealed one looks. */
+const sealed: NetworkProbeResult = {
+  ok: false,
+  dns: false,
+  tcp: false,
+  isolation: 'bwrap',
+  host: 'github.com',
+  port: 443,
+  error: 'the name github.com did not resolve (ENOTFOUND)',
+};
 
 describe.concurrent('a supervised run', () => {
   it('goes on where the last supervisor left, hands over a branch and cleans up', async () => {
@@ -85,4 +101,69 @@ describe.concurrent('a supervised run', () => {
     writeFileSync(path.join(paths.root, 'judges', version, 'hidden', 'a.sh'), 'grep -qx goodbye hello.txt\n');
     expect((await verify(run))!.proofs).toMatchObject([{ ok: false }]);
   }, 60_000);
+
+  it('stops at the start when the run asked for --network and the sandbox cannot reach it', async () => {
+    const { project, home, run, paths, drive, notes } = await lab({ network: true });
+    const end = await drive(undefined, async () => sealed);
+    expect(end).toMatchObject({ status: 'blocked' });
+    expect(end!.reason).toContain('the worker sandbox cannot reach the network');
+    expect(end!.reason).toContain('the name github.com did not resolve');
+    expect(end!.reason).toContain('without --network');
+    // Nothing was built and nothing was spent: no agent was ever called.
+    expect(readdirSync(notes)).toHaveLength(0);
+    const events = readLog(paths.events);
+    expect(events.filter((event) => event.type === 'run.finished')).toHaveLength(1);
+    expect(events.at(-1)).toMatchObject({ type: 'run.finished', status: 'blocked' });
+    expect(tellEnd(replay(runPolicy, events).policy!, events).join('\n')).toContain('BLOCKED');
+    expect(readFileSync(paths.report, 'utf8')).toContain('**blocked**');
+    expect(new RunIndex(home).list()).toEqual([]);
+    // The project is untouched: no branch, no workspace, no change.
+    expect(git(project, 'status', '--porcelain')).toBe('');
+    expect(git(project, 'worktree', 'list').split('\n')).toHaveLength(1);
+    expect(existsSync(path.join(home, 'workspaces', run.runId))).toBe(false);
+  }, 30_000);
+
+  it('does not probe a run that did not ask for --network', async () => {
+    const { drive, notes } = await lab();
+    let asked = 0;
+    const gone = new AbortController();
+    const first = drive(gone.signal, async () => {
+      asked += 1;
+      return sealed;
+    });
+    for (let tries = 0; tries < 200 && readdirSync(notes).length === 0; tries += 1) await pause(50);
+    expect(readdirSync(notes).length > 0).toBe(true);
+    gone.abort();
+    expect(await first).toMatchObject({ status: 'interrupted' });
+    expect(asked).toBe(0);
+  }, 60_000);
+
+  it('goes on when the sandbox has the network it asked for', async () => {
+    const { drive, notes } = await lab({ network: true });
+    let asked = 0;
+    const gone = new AbortController();
+    const first = drive(gone.signal, async () => {
+      asked += 1;
+      return { ok: true, dns: true, tcp: true, isolation: 'bwrap', host: 'github.com', port: 443 } satisfies NetworkProbeResult;
+    });
+    for (let tries = 0; tries < 200 && readdirSync(notes).length === 0; tries += 1) await pause(50);
+    expect(readdirSync(notes).length > 0).toBe(true);
+    gone.abort();
+    expect(await first).toMatchObject({ status: 'interrupted' });
+    expect(asked).toBe(1);
+  }, 60_000);
+
+  it('does not probe a run that already ended', async () => {
+    const { drive, paths, notes } = await lab({ network: true });
+    let asked = 0;
+    const probe = async (): Promise<NetworkProbeResult> => {
+      asked += 1;
+      return sealed;
+    };
+    expect(await drive(undefined, probe)).toMatchObject({ status: 'blocked' });
+    expect(await drive(undefined, probe)).toMatchObject({ status: 'blocked' });
+    expect(asked).toBe(1);
+    expect(readLog(paths.events).filter((event) => event.type === 'run.finished')).toHaveLength(1);
+    expect(readdirSync(notes)).toHaveLength(0);
+  }, 30_000);
 });

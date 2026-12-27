@@ -12,6 +12,7 @@ import { FileInbox } from './inbox.js';
 import { leafExecutors } from './leaf-executors.js';
 import { acquireLease } from './lease.js';
 import { agentCapacity } from './machine.js';
+import { networkBlockReason, probeWorkerNetwork, type NetworkProbeResult } from './network-probe.js';
 import { Processes } from './processes.js';
 import { readJson, runDir, RunIndex, ultraHome, writeAtomic, type KnownRun } from './run-dir.js';
 import { SystemWaker } from './waker.js';
@@ -55,6 +56,8 @@ export async function supervise(input: KnownRun & {
   /** Command of the agent host. */
   readonly host: readonly string[];
   readonly probe?: EndpointProbe;
+  /** Checks that a run which asked for `--network` can really have it; handed in by tests. */
+  readonly networkProbe?: (signal?: AbortSignal) => Promise<NetworkProbeResult>;
   readonly home?: string;
   readonly signal?: AbortSignal;
 }): Promise<EngineEnd | undefined> {
@@ -67,6 +70,16 @@ export async function supervise(input: KnownRun & {
   if (!release) return undefined;
   const log = new FileLog(paths.events);
   try {
+    // `--network` asks the machine for something the sandbox may not be able to give. It is
+    // checked before the first model call is paid for: a run that cannot have the network it
+    // was asked for ends here, with the reason named, instead of spending its budget
+    // discovering a dead end. A run that already ended is not probed again.
+    if (setup.network && !input.signal?.aborted && log.read().every((event) => event.type !== 'run.finished')) {
+      const probe = await (input.networkProbe ?? ((signal?: AbortSignal) => probeWorkerNetwork({ signal })))(input.signal);
+      if (!probe.ok && !input.signal?.aborted) {
+        log.append({ type: 'run.finished', status: 'blocked', reason: networkBlockReason(probe) }, Date.now());
+      }
+    }
     const root = path.join(home, 'workspaces', runId);
     const workspaces = new Worktrees({ repository: project, root, processes: new Processes(paths.effects) });
     const engine: Engine<unknown> = new Engine({

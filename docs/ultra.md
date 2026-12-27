@@ -55,7 +55,7 @@ and `report`.
 | `--strategy build` | The kind of work; the planner may choose another one for single tasks |
 | `--when "<command>"` | Waits without a model until the command succeeds, then starts from the state of then |
 | `--worker`, `--reviewer` | Models as `<provider>/<model>`, several with commas |
-| `--network` | Lets workers and checks use the network. It is off otherwise |
+| `--network` | Lets workers and checks use the network. It is off otherwise. At the start, one probe checks that the sandbox can really reach the network; a run that cannot stops at once, with the reason named |
 | `--yes`, `--detach`, `--screen-reader` | Ask nothing; do not watch; full sentences instead of a board |
 
 ## The board
@@ -104,6 +104,10 @@ The sections are `Contract`, `Checks`, `Plan`, `Work` and `Review`; all of them 
 - The rules of your session apply in every worker, and no agent can loosen them.
 - Workers cannot push, publish or deploy. On Linux with `bwrap` they see only their own copy and have no
   network but the model. Where no sandbox exists, the report says "not isolated".
+- `--network` is asked of the machine, and the machine may not be able to give it. Before the first
+  model call is paid for, a probe resolves a name and opens a connection inside the same sandbox the
+  workers use. A run that cannot have the network it was asked for ends at the start, blocked, with the
+  reason named in the board and the report, instead of spending its budget on a dead end.
 - Keys never reach a worker, and secrets are masked in the log.
 - Limits hold across crashes: what a call may cost is reserved before it starts.
 - The budget counts what the provider reports, else the `cost` of the model in your config (dollars per

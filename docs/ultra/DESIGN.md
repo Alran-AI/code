@@ -192,3 +192,4 @@ Stage 6 replaced its surface and deleted the rest.
 | D11 | Autostart through a systemd user unit, only when the user enables it | Survives reboots, needs no root |
 | D12 | Strategies are data (Markdown with front matter) | Users can add and share them without code |
 | D13 | The full set of checks runs on every merge | "Affected only" needs a dependency graph that is right in every language; a wrong one moves `green` to a broken commit |
+| D14 | `--network` is verified by a probe inside the workers' own sandbox before the first model call; a run that cannot have it is blocked at the start, with the reason named | A machine can have a network its sandbox cannot reach; a silent dead end would spend the whole budget finding out |
