@@ -223,7 +223,10 @@ export function withVisionInputCapability(model: LocalModelConfig): LocalModelCo
 }
 
 export function hasVisionInputCapability(model: LocalModelConfig | undefined): boolean {
-  return (model?.modalities?.input ?? []).includes('image');
+  return (
+    (model?.modalities?.input ?? []).includes('image') ||
+    model?.capabilities?.support_image === true
+  );
 }
 
 function connectionTestFailureMessage(result: ModelConnectionTestResult): string {
@@ -447,6 +450,7 @@ export class ModelProviderServiceContext {
       cacheKey: providerTestCacheKey(fullProviderId, modelId),
       fingerprint: modelConnectionTestFingerprint(target, provider?.models?.[chosenModelId]),
       target,
+      probeVision: !hasVisionInputCapability(model),
       ...(effortOptions ? { effortOptions } : {}),
     };
   }
