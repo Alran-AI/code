@@ -1073,7 +1073,7 @@ describe('ModelConnectionTester vision probe', () => {
               content: { role: 'model', parts: [{ text: 'pong' }] },
               finishReason: 'STOP',
             }],
-          }) + '\\n\\n',
+          }) + '\n\n',
           { headers: { 'content-type': 'text/event-stream' } },
         );
       }
@@ -1092,7 +1092,7 @@ describe('ModelConnectionTester vision probe', () => {
       });
       expect(result).toMatchObject({ ok: true, vision: 'supported' });
       expect(fetchImpl).toHaveBeenCalledTimes(2);
-      const [url, init] = fetchImpl.mock.calls[1];
+      const [url, init] = fetchImpl.mock.calls[1] as unknown as [RequestInfo | URL, RequestInit];
       expect(String(url)).toBe(
         'https://generativelanguage.googleapis.com/v1beta/models/gemini-vision:generateContent',
       );
