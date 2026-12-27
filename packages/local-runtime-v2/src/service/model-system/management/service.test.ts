@@ -456,6 +456,19 @@ describe('Alran model context', () => {
     expect(h.config.provider.alran?.models?.['Alran-M4']?.limit?.context).toBe(768_000);
   });
 
+  it('does not send custom vision probes to the Alran gateway', async () => {
+    const h = makeHarness({
+      alran_api: { apiKey: RAW_KEY },
+      alranModelSource: 'alran_api_key',
+    });
+
+    await expect(h.service.testModel('alran_api', 'Alran-M3')).resolves.toMatchObject({
+      ok: true,
+    });
+
+    expect(h.testCalls.map((call) => call.options?.skipVisionProbe)).toEqual([true, true]);
+  });
+
   it('tests a Paygo M3 context candidate before committing config and cache together', async () => {
     const h = makeHarness({
       alran_api: { apiKey: RAW_KEY },
