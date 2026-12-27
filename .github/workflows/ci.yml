@@ -6,8 +6,8 @@ on:
   workflow_dispatch:
 concurrency:
   group: ${{ github.workflow }}-${{ github.ref }}
-  # Let an active matrix finish; a new commit can queue a fresh run without
-  # making a cancelled required check look successful.
+  # Let active verification matrices finish; newer pushes can queue a fresh run.
+  # The aggregate gate below still rejects cancelled or incomplete matrices.
   cancel-in-progress: false
 permissions:
   contents: read
@@ -116,8 +116,7 @@ jobs:
             test "$DOCS_RESULT" = success
             test "$MATRIX_RESULT" = skipped
           elif [ "$DOCS_ONLY" = false ]; then
-            # Every planned platform check must complete successfully. Active runs
-            # are not cancelled by newer pushes (see workflow concurrency above).
+            # Never turn an incomplete or cancelled platform matrix into a passing gate.
             test "$MATRIX_RESULT" = success
             test "$DOCS_RESULT" = skipped
           else
