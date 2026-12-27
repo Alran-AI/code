@@ -66,7 +66,7 @@ export async function probeModelVision(
   const timeoutMs = options.timeoutMs ?? VISION_PROBE_TIMEOUT_MS;
   const thinkingFallbackAllowed = target.api === 'openai-completions';
 
-  let attempt: ProbeAttempt | undefined;
+  let attempt: ProbeAttempt;
   try {
     attempt = await sendImageRequest(fetchImpl, target, timeoutMs, {
       disableThinking: thinkingFallbackAllowed,
@@ -130,12 +130,11 @@ async function sendImageRequest(
     });
     if (response.ok) {
       const payload = await readResponseJson(response);
+      const accepted = isValidProbeResponse(target, payload);
       return {
         status: response.status,
-        accepted: isValidProbeResponse(target, payload),
-        ...(!isValidProbeResponse(target, payload)
-          ? { detail: 'invalid image-probe response' }
-          : {}),
+        accepted,
+        ...(!accepted ? { detail: 'invalid image-probe response' } : {}),
       };
     }
     const detail = await readErrorDetail(response, target);
@@ -347,9 +346,9 @@ async function readErrorDetail(
       .sort((left, right) => right.length - left.length);
     for (const secret of secrets) sanitized = sanitized.split(secret).join('***');
     sanitized = sanitized
-      .replace(/\bsk-[A-Za-z0-9._-]{8,}\\b/gu, 'sk-***')
-      .replace(/(authorization\s*[:=]\\s*bearer\s+)[^\s"',}]+/giu, '$1***')
-      .replace(/((?:api[_-]?key|x-api-key)\s*[:=]\\s*)[^\s"',}]+/giu, '$1***');
+      .replace(/\bsk-[A-Za-z0-9._-]{8,}\b/gu, 'sk-***')
+      .replace(/(authorization\s*[:=]\s*bearer\s+)[^\s"',}]+/giu, '$1***')
+      .replace(/((?:api[_-]?key|x-api-key)\s*[:=]\s*)[^\s"',}]+/giu, '$1***');
     return truncateDetail(sanitized);
   } catch {
     return undefined;
