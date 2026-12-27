@@ -54,6 +54,7 @@ describe('ModelConnectionTester requests', () => {
     const fetchImpl = vi.fn(async () => messagesOkResponse());
     const tester = new ModelConnectionTester({
       fetchImpl: fetchImpl as unknown as typeof fetch,
+      skipVisionProbe: true,
     });
 
     const result = await tester.test('p1', {
@@ -180,7 +181,7 @@ describe('ModelConnectionTester requests', () => {
 
   it('sends openai-responses to <base>/responses and validates a Responses payload', async () => {
     const fetchImpl = vi.fn(async () => openAiResponsesOkResponse());
-    const tester = new ModelConnectionTester({ fetchImpl: fetchImpl as unknown as typeof fetch });
+    const tester = new ModelConnectionTester({ fetchImpl: fetchImpl as unknown as typeof fetch, skipVisionProbe: true });
 
     const result = await tester.test('responses', {
       api: 'openai-responses',
@@ -323,7 +324,7 @@ describe('ModelConnectionTester output budget', () => {
     'sends the configured output limit for the Alran M3 provider-level Thinking %s probe',
     async (mode, expectedPatch) => {
       const fetchImpl = vi.fn(async () => messagesOkResponse());
-      const tester = new ModelConnectionTester({ fetchImpl: fetchImpl as unknown as typeof fetch });
+      const tester = new ModelConnectionTester({ fetchImpl: fetchImpl as unknown as typeof fetch, skipVisionProbe: true });
 
       await expect(
         tester.test(`alran-m3-provider-${mode}`, {
@@ -356,7 +357,7 @@ describe('ModelConnectionTester output budget', () => {
       }
       return messagesOkResponse();
     });
-    const tester = new ModelConnectionTester({ fetchImpl: fetchImpl as unknown as typeof fetch });
+    const tester = new ModelConnectionTester({ fetchImpl: fetchImpl as unknown as typeof fetch, skipVisionProbe: true });
 
     await expect(
       tester.test('alran-m3-provider-thinking-on-output-floor', {
