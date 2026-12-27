@@ -516,7 +516,11 @@ export interface LocalModelProviderServiceDeps {
   ) => Promise<unknown>;
   cache: LocalModelCacheLike;
   tester: {
-    test(dedupKey: string, target: ModelConnectionTestTarget): Promise<ModelConnectionTestResult>;
+    test(
+      dedupKey: string,
+      target: ModelConnectionTestTarget,
+      options?: { skipVisionProbe?: boolean },
+    ): Promise<ModelConnectionTestResult>;
   };
   discoverer?: ModelDiscoveryClientLike;
   compareAndSetModelContext?: (
