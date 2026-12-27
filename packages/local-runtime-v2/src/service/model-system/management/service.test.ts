@@ -27,11 +27,15 @@ interface Harness {
   config: LocalRuntimeConfig;
   cache: LocalModelCache;
   selectModel: ReturnType<typeof vi.fn>;
-  testCalls: Array<{ key: string; target: ModelConnectionTestTarget }>;
+  testCalls: Array<{ key: string; target: ModelConnectionTestTarget; options?: { skipVisionProbe?: boolean } }>;
   discoverCalls: ModelDiscoveryTarget[];
   setTestResult(result: ModelConnectionTestResult): void;
   setTestHandler(
-    handler: (key: string, target: ModelConnectionTestTarget) => Promise<ModelConnectionTestResult>,
+    handler: (
+      key: string,
+      target: ModelConnectionTestTarget,
+      options?: { skipVisionProbe?: boolean },
+    ) => Promise<ModelConnectionTestResult>,
   ): void;
   setDiscoverResult(result: ModelDiscoveryResult): void;
   failNextConfigWrite(error: Error): void;
@@ -62,7 +66,11 @@ function makeHarness(
   };
   let testResult: ModelConnectionTestResult = { ok: true };
   let testHandler:
-    | ((key: string, target: ModelConnectionTestTarget) => Promise<ModelConnectionTestResult>)
+    | ((
+        key: string,
+        target: ModelConnectionTestTarget,
+        options?: { skipVisionProbe?: boolean },
+      ) => Promise<ModelConnectionTestResult>)
     | undefined;
   let configWriteError: Error | undefined;
   let discoverResult: ModelDiscoveryResult = { ok: true, models: [] };
@@ -111,9 +119,9 @@ function makeHarness(
     },
     cache,
     tester: {
-      test: async (key, target) => {
-        testCalls.push({ key, target });
-        if (testHandler) return testHandler(key, target);
+      test: async (key, target, testOptions) => {
+        testCalls.push({ key, target, options: testOptions });
+        if (testHandler) return testHandler(key, target, testOptions);
         return testResult;
       },
     },
@@ -968,6 +976,41 @@ describe('custom providers', () => {
     expect(h.testCalls.map((call) => call.target.effort)).toEqual(['low', 'high', 'max', 'xhigh']);
     expect(h.config.custom_provider).toBeUndefined();
     expect(h.cache.load().model_status).toEqual({});
+  });
+
+  it('runs the vision probe only once across saved Think Effort checks', async () => {
+    const h = makeHarness({
+      custom_provider: {
+        work: {
+          api: 'anthropic-messages',
+          options: { apiKey: CUSTOM_KEY, baseURL: 'https://api.example.com' },
+          models: {
+            'vision-model': {
+              thinking: { effortOptions: ['low', 'high', 'max'] },
+            },
+          },
+        },
+      },
+    });
+    h.setTestHandler(async (_key, _target, options) => ({
+      ok: true,
+      ...(options?.skipVisionProbe ? {} : { vision: 'supported' }),
+    }));
+
+    await expect(
+      h.service.testModel('custom_provider:work', 'vision-model'),
+    ).resolves.toMatchObject({
+      ok: true,
+      vision: 'supported',
+      status: { state: 'available' },
+    });
+
+    expect(h.testCalls.map((call) => call.target.effort)).toEqual(['low', 'high', 'max']);
+    expect(h.testCalls.map((call) => call.options?.skipVisionProbe)).toEqual([
+      false,
+      true,
+      true,
+    ]);
   });
 
   it('tests every saved Think Effort option from the model refresh action', async () => {
