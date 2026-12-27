@@ -45,10 +45,14 @@ export class ModelConnectionTester {
 
   // One in-flight test per dedup key (provider or provider/model): concurrent
   // callers share the same pending promise instead of firing duplicates.
-  test(dedupKey: string, target: ModelConnectionTestTarget): Promise<ModelConnectionTestResult> {
+  test(
+    dedupKey: string,
+    target: ModelConnectionTestTarget,
+    options: { skipVisionProbe?: boolean } = {},
+  ): Promise<ModelConnectionTestResult> {
     const pending = this.inFlight.get(dedupKey);
     if (pending) return pending;
-    const run = this.runAndRelease(dedupKey, target);
+    const run = this.runAndRelease(dedupKey, target, options.skipVisionProbe === true);
     this.inFlight.set(dedupKey, run);
     return run;
   }
@@ -56,10 +60,11 @@ export class ModelConnectionTester {
   private async runAndRelease(
     dedupKey: string,
     target: ModelConnectionTestTarget,
+    skipVisionProbe: boolean,
   ): Promise<ModelConnectionTestResult> {
     try {
       const result = await this.runTest(target);
-      if (!result.ok) return result;
+      if (!result.ok || skipVisionProbe) return result;
       return await this.attachVisionProbe(result, target);
     } finally {
       this.inFlight.delete(dedupKey);
