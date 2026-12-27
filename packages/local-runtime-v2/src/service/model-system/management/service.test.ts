@@ -1026,6 +1026,30 @@ describe('custom providers', () => {
     ]);
   });
 
+  it('skips vision probes when a saved custom model already declares image support', async () => {
+    const h = makeHarness({
+      custom_provider: {
+        work: {
+          api: 'anthropic-messages',
+          options: { apiKey: CUSTOM_KEY, baseURL: 'https://api.example.com/v1' },
+          models: {
+            'modalities-model': {
+              modalities: { input: ['text', 'image'], output: ['text'] },
+            },
+            'capabilities-model': {
+              capabilities: { support_image: true },
+            },
+          },
+        },
+      },
+    });
+
+    await h.service.testModel('custom_provider:work', 'modalities-model');
+    await h.service.testModel('custom_provider:work', 'capabilities-model');
+
+    expect(h.testCalls.map((call) => call.options?.skipVisionProbe)).toEqual([true, true]);
+  });
+
   it('tests every saved Think Effort option from the model refresh action', async () => {
     const h = makeHarness({
       custom_provider: {
