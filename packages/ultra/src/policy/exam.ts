@@ -130,7 +130,7 @@ export function examActions({ stage }: Exam, subject: Subject, estimate: Usage):
 }
 
 /** `step` is the key of the action without the subject's prefix. */
-export function reduceExam(exam: Exam, subject: Subject, step: string, outcome: SettledOutcome): Exam {
+export function reduceExam(exam: Exam, subject: Subject, step: string, outcome: SettledOutcome, model?: string): Exam {
   const { stage } = exam;
   const value = outcome.status === 'ok' ? outcome.value : undefined;
 
@@ -152,8 +152,16 @@ export function reduceExam(exam: Exam, subject: Subject, step: string, outcome: 
     const seat = stage.reviews[angle] ?? { tries: 0 };
     if (seat.review || step !== `review-${angle}-${String(seat.tries + 1)}`) return exam;
     const answer = typeof value === 'string' ? parseReview(value, subject.brief.criteria) : undefined;
-    const next: Seat = { tries: seat.tries + 1, ...(answer ? { review: answer } : {}) };
-    return review({ ...exam, stage: { at: 'review', reviews: { ...stage.reviews, [angle]: next } } }, subject);
+    // A reviewer that is the builder's own model is not an independent review: label it,
+    // and do not let it count as a gate (per issue #153).
+    const reviewer = model;
+    const independent = reviewer === undefined || !subject.authors.includes(reviewer);
+    const next: Seat = {
+      tries: seat.tries + 1,
+      ...(answer && independent ? { review: answer } : {}),
+    };
+    const nextExam = !independent ? remark(exam, [`self-review, not independent (${angle})`]) : exam;
+    return review({ ...nextExam, stage: { at: 'review', reviews: { ...stage.reviews, [angle]: next } } }, subject);
   }
 
   if (stage.at === 'reproduce' && step === (stage.again ? 'reproduce-again' : 'reproduce')) {

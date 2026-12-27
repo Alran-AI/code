@@ -473,6 +473,7 @@
       "packages/ultra/test/policy/steer.test.ts",
       "packages/ultra/test/policy/strategies.test.ts",
       "packages/ultra/test/policy/without.test.ts",
+      "packages/ultra/test/policy/exam.test.ts",
       "test/ultra-bench.test.mjs"
     ],
     "status-contract": [

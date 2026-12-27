@@ -203,7 +203,7 @@ export function reduceLeaf(leaf: LeafState, { action, outcome, model }: Settled)
   const step = action.key.slice(about.id.length + 1);
 
   if (stage.at === 'exam') {
-    const exam = reduceExam(stage.exam, about, step, outcome);
+    const exam = reduceExam(stage.exam, about, step, outcome, model);
     const result = exam.stage;
     if (result.at !== 'passed' && result.at !== 'failed' && result.at !== 'unjudged') {
       return { ...leaf, stage: { ...stage, exam } };
