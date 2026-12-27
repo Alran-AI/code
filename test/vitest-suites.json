@@ -51,6 +51,7 @@
       "packages/agent-tools/src/desktop/edit-diff-bounds.test.ts",
       "packages/agent-tools/src/shared/cron-schedule-input.test.ts",
       "packages/agent-tools/src/shared/edit-encoding.test.ts",
+      "packages/agent-tools/src/shared/edit-line-number-retry.test.ts",
       "packages/agent-tools/src/shared/replace-all-edit.test.ts",
       "packages/agent-tools/src/shared/rg-scan-policy.test.ts",
       "packages/agent-tools/test/desktop/local-alran-session-messages.test.ts",
