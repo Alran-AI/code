@@ -95,7 +95,7 @@ export async function probeModelVision(
       }
       attempt = fallback;
     } catch (error) {
-      return { state: 'unknown', detail: describeProbeError(error, timeoutMs) };
+      return { state: 'unknown', detail: describeProbeError(error, timeoutMs, target) };
     }
   }
 
