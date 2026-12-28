@@ -70,11 +70,12 @@ export async function supervise(input: KnownRun & {
   if (!release) return undefined;
   const log = new FileLog(paths.events);
   try {
-    // `--network` asks the machine for something the sandbox may not be able to give. It is
-    // checked before the first model call is paid for: a run that cannot have the network it
-    // was asked for ends here, with the reason named, instead of spending its budget
-    // discovering a dead end. A run that already ended is not probed again.
-    if (setup.network && !input.signal?.aborted && log.read().every((event) => event.type !== 'run.finished')) {
+    const inbox = new FileInbox(paths.inbox);
+    // `--network` asks the machine for something the sandbox may not be able to give. Check
+    // before the first model call, and again when a new inbox message reopens a finished run.
+    // Otherwise a previously blocked run could resume without the network it was promised.
+    const finished = log.read().some((event) => event.type === 'run.finished');
+    if (setup.network && !input.signal?.aborted && (!finished || inbox.list().length > 0)) {
       const probe = await (input.networkProbe ?? ((signal?: AbortSignal) => probeWorkerNetwork({ signal })))(input.signal);
       if (!probe.ok && !input.signal?.aborted) {
         log.append({ type: 'run.finished', status: 'blocked', reason: networkBlockReason(probe) }, Date.now());
@@ -87,7 +88,7 @@ export async function supervise(input: KnownRun & {
       policy: runPolicy as never,
       clock: { now: Date.now },
       waker: new SystemWaker({ cwd: project }),
-      inbox: new FileInbox(paths.inbox),
+      inbox,
       // Without a cheaper way to find out, the next real call is the probe.
       probe: input.probe ?? { probe: () => Promise.resolve(true) },
       governor: () => ({
