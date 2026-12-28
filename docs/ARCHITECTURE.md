@@ -57,6 +57,13 @@ way of working for all models, large or small, and four rules behind it:
   probably meant, and a remark when the same call gave the same result three times or one tool failed
   three times in a row (`stuck-hints.ts`). A strong model rarely sees any of this and pays nothing for
   it; a weak one needs it. These remarks only add text. They never block a call.
+- **Two mistakes that fail nothing are caught as well.** When the model wants to finish and no program
+  has run since its last change to code, it is asked once per turn to check the change or to say that it
+  is unchecked (`runner/finish-check.ts`). Changes by `bash` count as far as the command shows them
+  (`describeShellEffects`); documents do not. Any program that is not known to be harmless counts as a
+  check, whether or not it has to do with the change, and a script that changes files on its own is not
+  recognized. And `write` does not replace an existing file that the session has not seen completely in
+  its present form (`file-knowledge.ts`); the refusal names the next step.
 
 ## Account commands
 

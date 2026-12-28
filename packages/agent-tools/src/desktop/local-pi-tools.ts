@@ -89,6 +89,7 @@ import {
   normalizeEditsForLineNumberRetry,
 } from '../shared/edit-line-number-retry.js';
 import { closestTextHint } from './closest-text.js';
+import { fileKnowledgeOf, learnFromRead } from './file-knowledge.js';
 import { createCapturingEditOperations } from '../shared/edit-capture.js';
 import {
   withCompatibleBashToolResponseFromPiDetails,
@@ -157,7 +158,10 @@ export class LocalReadTool implements ToolImpl<
     signal?: AbortSignal,
   ): Promise<ToolResult> {
     try {
-      return await this.read(ctx, input, signal);
+      const result = await this.read(ctx, input, signal);
+      const path = await resolveLocalReadPath(input.path, this.workspaceRoot);
+      await learnFromRead(fileKnowledgeOf(ctx.sessionId), path, result);
+      return result;
     } catch (error) {
       // Pi keeps only the message; PTC data still says what kind of read failed.
       attachProgrammaticErrorData(error, { kind: readKind(input.path) });
@@ -490,11 +494,19 @@ export class LocalWriteTool implements ToolImpl<
   constructor(private readonly workspaceRoot: string) {}
 
   async execute(
-    _ctx: LocalRuntimeToolContext,
+    ctx: LocalRuntimeToolContext,
     input: LocalWriteToolInput,
     signal?: AbortSignal,
   ): Promise<ToolResult> {
     if (signal?.aborted) throw new Error('Operation aborted');
+    const knowledge = fileKnowledgeOf(ctx.sessionId);
+    const target = resolveLocalCandidatePath(input.path, this.workspaceRoot);
+    const refusal = await knowledge.refuseOverwrite(target, input.path, input.content);
+    if (refusal) {
+      const error = new Error(refusal);
+      attachProgrammaticErrorData(error, { path: input.path });
+      throw error;
+    }
     // Per-execute capture context. This tool instance is a process-level
     // singleton (buildLocalToolRegistry), so an instance-level pending map
     // would be shared across concurrent writes; binding capture to a single
@@ -505,7 +517,8 @@ export class LocalWriteTool implements ToolImpl<
     const { operations, takeCapture } = createCapturingWriteOperations();
     const tool = createWriteTool(this.workspaceRoot, { operations });
     const res = await executeWithFailurePath(input.path, () => tool.execute('', input, signal));
-    const capture = takeCapture(resolveLocalCandidatePath(input.path, this.workspaceRoot));
+    await knowledge.learnAll(target);
+    const capture = takeCapture(target);
     const result = buildWriteToolResult(
       LocalWriteToolDef.name,
       input.path,
@@ -533,11 +546,14 @@ export class LocalEditTool implements ToolImpl<
   constructor(private readonly workspaceRoot: string) {}
 
   async execute(
-    _ctx: LocalRuntimeToolContext,
+    ctx: LocalRuntimeToolContext,
     input: LocalEditToolInput,
     signal?: AbortSignal,
   ): Promise<ToolResult> {
     if (signal?.aborted) throw new Error('Operation aborted');
+    const knowledge = fileKnowledgeOf(ctx.sessionId);
+    const target = resolveLocalCandidatePath(input.file_path, this.workspaceRoot);
+    const knewAll = await knowledge.knowsAll(target);
 
     // Translate the compatible style public schema (file_path + old_string +
     // new_string + optional replace_all) into pi's internal
@@ -559,6 +575,8 @@ export class LocalEditTool implements ToolImpl<
         ),
       };
     });
+    // Whoever knew all of the file also knows it after an edit of their own.
+    if (knewAll) await knowledge.learnAll(target);
     const res =
       piInput.replacedCount === undefined
         ? piResult

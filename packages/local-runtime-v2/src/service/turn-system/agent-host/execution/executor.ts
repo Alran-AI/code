@@ -82,6 +82,7 @@ import {
 import { withPluginAutomaticCompactionLifecycle } from './plugin-hook-compaction-lifecycle.js';
 import { createControlledToolHooks } from './plugin-hook-tool-lifecycle.js';
 import { createExecutionBudgetReminder } from '../runner/execution-budget-reminder.js';
+import { createFinishCheck } from '../runner/finish-check.js';
 import {
   createTurnPromptSuggestionCapture,
   PromptSuggestionCommitRelay,
@@ -389,6 +390,7 @@ export class LocalRuntimeTurnExecutor<
               toolPolicyGuard: this.options.toolPolicyGuard,
               finalizeToolResultForHistory: this.options.finalizeToolResultForHistory,
               ptcFactCollector: prepared.ptcFactCollector,
+              tools: [...prepared.tools, ...(prepared.ptcTools ?? [])],
             }),
             promptSuggestion?.capture,
           ),
@@ -923,7 +925,15 @@ function mergeHooks<TAgent extends AgentExecutionSnapshot, TContext extends Tool
     toolPolicyGuard,
     finalizeToolResultForHistory,
     ptcFactCollector,
+    tools,
   } = options;
+  const finishCheck = toolsDisabled
+    ? undefined
+    : createFinishCheck({
+        sessionId: input.lease.sessionId,
+        workspaceDir: input.session.workspaceDir,
+        tools,
+      });
   const toolHooks = createControlledToolHooks({
     input,
     permissionGuard: toolResolution.permissionGuard,
@@ -939,6 +949,10 @@ function mergeHooks<TAgent extends AgentExecutionSnapshot, TContext extends Tool
   return {
     ...input.assembly.hooks,
     ...toolHooks,
+    afterToolCallHook: [
+      ...(finishCheck?.afterToolCallHook ?? []),
+      ...(toolHooks.afterToolCallHook ?? []),
+    ],
     beforeLlmCallHook: [
       ...(input.assembly.hooks.beforeLlmCallHook ?? []),
       ...hostBeforeLlmCallHooks,
@@ -951,7 +965,11 @@ function mergeHooks<TAgent extends AgentExecutionSnapshot, TContext extends Tool
       },
       ...(input.assembly.hooks.onHistoryChangedHook ?? []),
     ],
-    onStepEndHook: input.assembly.hooks.onStepEndHook ?? [],
+    onStepEndHook: [
+      ...(input.assembly.hooks.onStepEndHook ?? []),
+      // Last, because it only speaks up when nothing else keeps the turn going.
+      ...(finishCheck?.onStepEndHook ?? []),
+    ],
   };
 }
 

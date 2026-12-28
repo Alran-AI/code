@@ -52,7 +52,7 @@ export const LocalWriteToolDef = {
   // Usage guidance stays aligned with CloudWriteToolDef; path scopes differ.
   description:
     'Writes a whole file and creates missing directories. For new files and complete rewrites; change parts of a file with `edit`. ' +
-    'Read an existing file before you replace it. Create documentation only when asked.',
+    'An existing file is replaced only after you have read all of it. Create documentation only when asked.',
   schema: Type.Object({
     path: Type.String({ description: 'Absolute, or relative to the workspace.' }),
     content: Type.String({ description: 'The complete content.' }),

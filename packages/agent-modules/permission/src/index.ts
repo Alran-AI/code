@@ -97,6 +97,7 @@ export {
 } from './execution-plan.js';
 export type { CreatePermissionExecutionPlanInput } from './execution-plan.js';
 export { isKnownSafeCommand } from './tools/safe-command.js';
+export { describeShellEffects, type ShellEffect } from './tools/shell-effects.js';
 export { isKnownSafePowerShellCommand } from './tools/safe-command.js';
 export { isSameResolvedPath } from './tools/path-identity.js';
 export type { ToolPermissionChecker } from './engine.js';

@@ -19,6 +19,9 @@ Package `alran` (`npm install -g alran`), binary `alran`.
 - **Help for models that get stuck.** A failed `edit` shows the passage that was probably meant, a call
   with wrong arguments is answered with the arguments the tool takes, and repeating a call without any
   effect is pointed out.
+- **No untested "done", no blind overwriting.** When code was changed and nothing has run since, the
+  agent is asked once to check it or to say that it is unchecked. `write` replaces an existing file only
+  after the agent has read all of it, and again after the file changed on disk.
 
 ### Added
 
