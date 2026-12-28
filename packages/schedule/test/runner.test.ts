@@ -196,6 +196,38 @@ describe('the scheduler process', () => {
     expect(daemonLog(dir)).toBe('No log yet.');
   });
 
+  it('keeps the tick cadence when a tick runs long', async () => {
+    // A tick that takes longer than the period must not push every later tick back:
+    // the clock is looked at every period, not every period plus the work of the
+    // last tick (the docs promise the clock is looked at every five seconds).
+    const period = 20;
+    const work = 300;
+    const started: number[] = [];
+    const ended: number[] = [];
+    const stop = new AbortController();
+    const running = runDaemon({
+      dataDir: dir,
+      version: '1',
+      tickMs: period,
+      write: () => undefined,
+      signal: stop.signal,
+      tick: async () => {
+        started.push(Date.now());
+        if (started.length < 4) await new Promise((done) => setTimeout(done, work));
+        ended.push(Date.now());
+      },
+    });
+    await until(() => started.length >= 4);
+    stop.abort();
+    await running;
+    // Tick 1 runs long. The next tick must follow one period after it, not one period
+    // plus the work of tick 1: a tick that slept the period after its work would leave
+    // a gap of about work + period.
+    const gap = started[1]! - ended[0]!;
+    expect(gap).toBeGreaterThanOrEqual(period);
+    expect(gap).toBeLessThan(period + work / 2);
+  });
+
   it('installs a user unit that leaves running work alone when it stops', async () => {
     const calls: string[] = [];
     const env = { XDG_CONFIG_HOME: path.join(dir, 'config'), PATH: '/usr/bin' };

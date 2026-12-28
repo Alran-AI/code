@@ -73,7 +73,15 @@ export async function runDaemon(input: {
   let complaint = '';
   try {
     stamp(`scheduler ${input.version} started (process ${process.pid})`);
+    // A tick is followed one period later, measured from when it started, so a slow
+    // tick, a busy machine or a laptop that was asleep stretches that one gap instead
+    // of pushing every later tick back (the docs promise the clock is looked at every
+    // period, not every period plus the work of the last one). A tick that took longer
+    // than the period is followed one period after it ends, so a long tick does not
+    // turn the loop into a busy wait.
+    const period = input.tickMs ?? TICK_MS;
     while (!ended && !input.signal?.aborted) {
+      const started = Date.now();
       try {
         await input.tick();
         complaint = '';
@@ -86,7 +94,7 @@ export async function runDaemon(input: {
       writeAtomic(stateFile(dataDir), JSON.stringify({ pid: process.pid, lastTickAt: Date.now(), version: input.version }));
       if (ended) break;
       await new Promise<void>((done) => {
-        const timer = setTimeout(done, input.tickMs ?? TICK_MS);
+        const timer = setTimeout(done, Math.max(period, started + period - Date.now()));
         wake = () => {
           clearTimeout(timer);
           done();
