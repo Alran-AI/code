@@ -14,7 +14,7 @@ import {
   type AssistantMessage,
   type ToolResultMessage,
 } from '@earendil-works/pi-ai';
-import { explainMissingTool, explainRejectedArguments } from './argument-help.js';
+import { alignArgumentNames, explainMissingTool, explainRejectedArguments } from './argument-help.js';
 
 /** One tool call from admission to its final result. Nothing here knows about batches or history. */
 
@@ -128,8 +128,8 @@ export async function admitToolCall(
 
   let prepared = toolCall;
   try {
-    const prepare = tool.prepareArguments;
-    if (prepare) prepared = { ...toolCall, arguments: prepare(toolCall.arguments) as never };
+    const named = alignArgumentNames(tool, toolCall.arguments);
+    prepared = { ...toolCall, arguments: (tool.prepareArguments?.(named) ?? named) as never };
   } catch (error) {
     return refuse({ kind: 'argument_preparation', message: messageOf(error) });
   }

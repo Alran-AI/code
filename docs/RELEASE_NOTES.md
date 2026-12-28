@@ -18,7 +18,11 @@ Package `alran` (`npm install -g alran`), binary `alran`.
   `output_mode: "files_with_matches"` for those.
 - **Help for models that get stuck.** A failed `edit` shows the passage that was probably meant, a call
   with wrong arguments is answered with the arguments the tool takes, and repeating a call without any
-  effect is pointed out.
+  effect is pointed out. An argument under a name that other tools use for it, such as `path` for
+  `file_path`, is accepted when it is clear what is meant.
+- **Clear refusals in headless runs.** Where nobody can approve a command, `alran exec` now says so and
+  names what still works, instead of answering `HOST_CAPABILITY_UNAVAILABLE`. What is allowed has not
+  changed.
 - **No untested "done", no blind overwriting.** When code was changed and nothing has run since, the
   agent is asked once to check it or to say that it is unchecked. `write` replaces an existing file only
   after the agent has read all of it, and again after the file changed on disk.

@@ -56,7 +56,9 @@ way of working for all models, large or small, and four rules behind it:
   to do: which arguments the tool takes, which tools there are, the passage of the file that an `edit`
   probably meant, and a remark when the same call gave the same result three times or one tool failed
   three times in a row (`stuck-hints.ts`). A strong model rarely sees any of this and pays nothing for
-  it; a weak one needs it. These remarks only add text. They never block a call.
+  it; a weak one needs it. These remarks only add text. They never block a call. A call that would be
+  rejected only because a required argument has the name another tool uses for it is run as it was
+  meant (`alignArgumentNames`).
 - **Two mistakes that fail nothing are caught as well.** When the model wants to finish and no program
   has run since its last change to code, it is asked once per turn to check the change or to say that it
   is unchecked (`runner/finish-check.ts`). Changes by `bash` count as far as the command shows them

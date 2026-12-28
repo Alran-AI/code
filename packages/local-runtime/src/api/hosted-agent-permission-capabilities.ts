@@ -104,8 +104,11 @@ export function createHostedAgentPermissionCapabilities(
       }) => {
         if (!host.supportsInteraction('permissionPrompt')) {
           return Promise.reject(
-            new Error(
-              'HOST_CAPABILITY_UNAVAILABLE: this Runtime host cannot prompt for permission.',
+            Object.assign(
+              new Error(
+                'HOST_CAPABILITY_UNAVAILABLE: this Runtime host cannot prompt for permission.',
+              ),
+              { code: 'PERMISSION_PROMPT_UNAVAILABLE' },
             ),
           );
         }

@@ -332,6 +332,7 @@ export class LocalTurnPermissionGate {
       behavior: 'ask',
       reason: SIDE_SESSION_APPROVAL_REASON,
     });
+    if (approval === 'nobody') return this.refuseWithoutApprover(input, request, true);
     if (approval === 'deny') {
       this.logEnforcement(input, request, {
         policy_behavior: 'ask',
@@ -559,6 +560,7 @@ export class LocalTurnPermissionGate {
       return undefined;
     }
     const approval = await this.requestApproval(input, request, decision);
+    if (approval === 'nobody') return this.refuseWithoutApprover(input, request);
     if (approval === 'deny') {
       this.logEnforcement(input, request, {
         policy_behavior: 'ask',
@@ -582,6 +584,35 @@ export class LocalTurnPermissionGate {
       transform_count: executionPlan?.transforms.length ?? 0,
     });
     return undefined;
+  }
+
+  /**
+   * A headless run has nobody to ask. The call stays refused like any other without an approval; the
+   * model only has to learn that asking again is pointless, and what it can do instead.
+   */
+  private refuseWithoutApprover(
+    input: BeforeToolCallInput,
+    request: PermissionToolRequest,
+    sideSession = false,
+  ): { readonly block: true; readonly reason: string } {
+    this.logEnforcement(input, request, {
+      policy_behavior: 'ask',
+      gate_result: 'blocked',
+      decision_source: 'no_approver',
+      rewrite_applied: false,
+      ...(sideSession ? { side_session: true } : {}),
+    });
+    const { toolName } = request;
+    const alternative =
+      toolName === 'bash'
+        ? " Commands that need no approval still work, such as the project's own test or build script."
+        : '';
+    return {
+      block: true,
+      reason:
+        `Refused: this ${toolName} call needs the approval of a person, and nobody can give it in this run.${alternative} ` +
+        'Do not look for a way around it. If you cannot go on without it, finish and say what is missing.',
+    };
   }
 
   private logEnforcement(
@@ -615,7 +646,7 @@ export class LocalTurnPermissionGate {
     },
     request: PermissionToolRequest,
     decision: Extract<LocalTurnPermissionDecision, { readonly behavior: 'ask' }>,
-  ): Promise<'allowOnce' | 'allowAlways' | 'deny'> {
+  ): Promise<ApprovalOutcome> {
     const approval = this.options.approval;
     if (!approval || typeof approval.request !== 'function') {
       assertAgentHostCapabilityAvailable('permission-approval-owner', false);
@@ -818,11 +849,21 @@ function userDeniedBlock(
   return { ...permissionBlock(toolName, reason, 'user'), approvalStatus: 'denied' };
 }
 
+/** What the approval owner rejects with when its host has no way to ask anybody. */
+const PROMPT_UNAVAILABLE = 'PERMISSION_PROMPT_UNAVAILABLE';
+
+type ApprovalOutcome = 'allowOnce' | 'allowAlways' | 'deny' | 'nobody';
+
 async function requestApproval(
   owner: LocalTurnPermissionApprovalOwner,
   input: Parameters<LocalTurnPermissionApprovalOwner['request']>[0],
-): Promise<'allowOnce' | 'allowAlways' | 'deny'> {
-  return validateApprovalDecision(await owner.request(input));
+): Promise<ApprovalOutcome> {
+  try {
+    return validateApprovalDecision(await owner.request(input));
+  } catch (error) {
+    if (error instanceof Error && Reflect.get(error, 'code') === PROMPT_UNAVAILABLE) return 'nobody';
+    throw error;
+  }
 }
 
 function validatePermissionDecision(decision: unknown): LocalTurnPermissionDecision {

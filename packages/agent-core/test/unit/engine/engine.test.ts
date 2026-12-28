@@ -240,6 +240,37 @@ describe('AgentEngine', () => {
     expect(log).toEqual(['+late-0', '-late-0']);
   });
 
+  it('takes an argument under a name that other tools use for it', async () => {
+    const seen: unknown[] = [];
+    const { tool } = recorder();
+    const edit = tool('edit', {
+      parameters: Type.Object(
+        { file_path: Type.String(), old_string: Type.String(), note: Type.Optional(Type.String()) },
+        { additionalProperties: false },
+      ) as never,
+      async execute(_id, args) {
+        seen.push(args);
+        return { content: [{ type: 'text', text: 'ok' }], details: {} };
+      },
+    });
+    const { engine } = setup(
+      [
+        answer('', [
+          ['edit', { path: 'a.js', oldText: 'x', note: 'n' }],
+          ['edit', { path: 'a.js', file: 'b.js', old_string: 'x' }],
+          ['edit', { file_path: 'a.js', path: 'b.js', old_string: 'x' }],
+        ]),
+        answer('done'),
+      ],
+      [edit],
+    );
+    await engine.prompt([user('go')]);
+    expect(seen).toEqual([{ file_path: 'a.js', old_string: 'x', note: 'n' }]);
+    // Two values for one parameter: the model has to say which one it means.
+    const results = engine.state.messages.filter(({ role }) => role === 'toolResult');
+    expect(results.map((result) => Reflect.get(result, 'isError'))).toEqual([false, true, true]);
+  });
+
   it('ends a broken request with an error message, and can go on afterwards', async () => {
     const { engine } = setup([new Error('offline'), answer('back')]);
     await engine.prompt([user('go')]);
