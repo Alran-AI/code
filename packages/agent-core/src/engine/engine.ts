@@ -14,6 +14,7 @@ import type {
   SimpleStreamOptions,
 } from '@earendil-works/pi-ai';
 import { runToolBatch, type EngineTool, type ToolBatchOutcome } from './tool-batch.js';
+import { StuckHints } from './stuck-hints.js';
 import type { ToolCallHooks } from './tool-call.js';
 import { ToolOffer, type OnDemandTool } from './tool-offer.js';
 
@@ -95,6 +96,7 @@ export class AgentEngine {
 
   private readonly options: AgentEngineOptions;
   private readonly offer: ToolOffer;
+  private readonly hints = new StuckHints();
   private readonly pendingToolCalls = new Set<string>();
   private readonly listeners = new Set<AgentEngineListener>();
   /** Each entry is taken as a whole at one step boundary. */
@@ -311,6 +313,7 @@ export class AgentEngine {
         emit: (event) => this.emit(event),
       },
       toolCalls,
+      this.hints,
     );
   }
 

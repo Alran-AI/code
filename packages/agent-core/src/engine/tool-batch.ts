@@ -10,6 +10,7 @@ import {
   type FinishedToolCall,
   type ToolCallScope,
 } from './tool-call.js';
+import type { StuckHints } from './stuck-hints.js';
 
 /**
  * Runs the tool calls of one response.
@@ -39,6 +40,7 @@ export interface ToolBatchOutcome {
 export async function runToolBatch(
   scope: ToolCallScope,
   toolCalls: readonly AgentToolCall[],
+  hints?: StuckHints,
 ): Promise<ToolBatchOutcome> {
   const finished: (FinishedToolCall | undefined)[] = toolCalls.map(() => undefined);
   const messages: ToolResultMessage[] = [];
@@ -60,7 +62,9 @@ export async function runToolBatch(
     }
   };
 
-  const finish = async (index: number, call: FinishedToolCall): Promise<void> => {
+  const finish = async (index: number, outcome: FinishedToolCall): Promise<void> => {
+    const readsOnly = isReadOnlyCall(scope.context.tools, outcome.toolCall);
+    const call = hints?.review(outcome, readsOnly) ?? outcome;
     if (call.terminateAgent === true) stopped = true;
     await concludeToolCall(scope, call);
     finished[index] = call;

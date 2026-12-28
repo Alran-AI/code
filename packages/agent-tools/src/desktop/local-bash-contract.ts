@@ -32,7 +32,7 @@ export function createLocalBashToolDefinition(
   const base = Clone(LocalBashToolDef.schema);
   const schema = capabilities.background ? base : Type.Omit(base, ['run_in_background']);
   schema.properties.timeout.description = capabilities.background
-    ? `Total command timeout in seconds. Foreground with automatic backgrounding: default/max ${MAX_MANAGED_BASH_TIMEOUT_SECONDS}s, including foreground time. Explicit background: uses the specified timeout, or the BASH_DEFAULT_BACKGROUND_TIMEOUT_MS environment default (milliseconds) if set, or a 1-hour runtime limit if omitted.`
+    ? `Seconds until the command is stopped, at most ${MAX_MANAGED_BASH_TIMEOUT_SECONDS}s. Default: ${MAX_MANAGED_BASH_TIMEOUT_SECONDS}s; in the background BASH_DEFAULT_BACKGROUND_TIMEOUT_MS if set, or 1 hour.`
     : `Timeout in seconds. Foreground: default ${DEFAULT_FOREGROUND_BASH_TIMEOUT_SECONDS}s; values above ${MAX_FOREGROUND_BASH_TIMEOUT_SECONDS}s are capped.`;
   return {
     ...LocalBashToolDef,
@@ -45,13 +45,9 @@ function renderBashUsage(capabilities: LocalBashTurnCapabilities): string {
   return [
     ...(capabilities.background
       ? [
-          `- Foreground calls wait up to ${DEFAULT_FOREGROUND_BASH_SOFT_YIELD_MS / 1000}s, then return a task_id if unfinished. The same command continues in the background; do not start it again.`,
-          '- Set run_in_background=true to return a task_id without waiting for completion.',
-          '- Background completion notifies you automatically. Continue independent work; use task_output for current output and task_stop, when available, to cancel.',
-          '- Backgrounding and reading output do not reset the command timeout.',
+          `- A command that runs longer than ${DEFAULT_FOREGROUND_BASH_SOFT_YIELD_MS / 1000}s goes on in the background and returns a task_id; do not start it again. You are resumed when it is done; task_output shows the output so far.`,
         ]
-      : ['- This Turn supports foreground execution only.']),
-    "- Large output preserves the beginning and end. Follow the result's instructions to read omitted output.",
+      : ['- This turn supports foreground execution only.']),
     ...shellRules(capabilities.shell),
     ...deletionRules(capabilities.nativeDelete === true),
   ].join('\n');
@@ -60,8 +56,7 @@ function renderBashUsage(capabilities: LocalBashTurnCapabilities): string {
 function deletionRules(nativeDelete: boolean): string[] {
   if (nativeDelete) return [];
   return [
-    '- For file or directory deletion, use one top-level `rm -- <path> ...`; the local runtime routes it through recoverable deletion.',
-    '- Do not bypass recoverable deletion with absolute paths to deletion commands or inline scripts. If it fails, report the failure instead of falling back to permanent deletion. Permission checks still apply.',
+    '- Delete with one top-level `rm -- <path> ...`; the runtime makes it recoverable. If that fails, report it instead of falling back to permanent deletion.',
   ];
 }
 
@@ -72,11 +67,11 @@ function shellRules(shell: LocalBashTurnCapabilities['shell']): string[] {
     ];
   if (shell === 'bash')
     return [
-      '- Selected shell: Bash. Use Bash syntax, including on Windows when Bash is the selected fallback.',
+      '- Shell: Bash.',
     ];
   if (shell === 'sh')
     return [
-      '- Selected shell: POSIX sh. Use POSIX shell syntax; Bash arrays, [[ ... ]] and process substitution are unavailable.',
+      '- Shell: POSIX sh, without arrays, [[ ... ]] and process substitution.',
     ];
   return [
     shell === 'pwsh'

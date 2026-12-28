@@ -7,7 +7,7 @@
  * a marker; after a wide batch of tool calls the end alone would miss it, and the whole
  * conversation would be paid for again.
  *
- * The other two stay where the provider layer puts them: after the tools and after the system
+ * The others stay where the provider layer puts them: after the tools and after the system
  * prompt. Without any marker in the payload caching is off, or the provider does it by itself, and
  * nothing changes.
  */
@@ -35,7 +35,10 @@ export function createCacheMarkers(): (payload: unknown) => unknown {
     for (const block of markedBlocks(conversation)) delete block[MARKER];
     previousEnd = conversation[end] && identity(conversation[end]);
 
-    const wanted = before >= 0 && before < end ? [end, before] : [end];
+    // Some gateways drop a marker on a tool result. The last message with text of its own then
+    // still keeps everything before it cached.
+    const speech = conversation[end]?.role === 'tool' ? conversation.findLastIndex(isSpeech) : -1;
+    const wanted = [...new Set([end, before, speech])].filter((index) => index >= 0);
     // The earliest marker of the system prompt is the one that a later marker makes redundant.
     const fixed = [payload.system, instructions, payload.tools].flatMap(markedBlocks);
     for (const block of fixed.slice(0, Math.max(0, fixed.length + wanted.length - MAX_MARKERS))) {
@@ -61,6 +64,12 @@ function mark(conversation: readonly Block[], from: number, marker: unknown): vo
     block[MARKER] = marker;
     return;
   }
+}
+
+function isSpeech({ role, content }: Block): boolean {
+  if (role === 'tool') return false;
+  if (typeof content === 'string') return content.length > 0;
+  return Array.isArray(content) && content.filter(isBlock).some(canCarryMarker);
 }
 
 /** Providers refuse a marker on thinking and on empty text. */

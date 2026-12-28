@@ -14,6 +14,7 @@ import {
   type AssistantMessage,
   type ToolResultMessage,
 } from '@earendil-works/pi-ai';
+import { explainMissingTool, explainRejectedArguments } from './argument-help.js';
 
 /** One tool call from admission to its final result. Nothing here knows about batches or history. */
 
@@ -120,7 +121,8 @@ export async function admitToolCall(
   const tool = scope.context.tools?.find((candidate) => candidate.name === toolCall.name);
   if (!tool) {
     const message =
-      scope.hooks.missingToolMessage?.(toolCall.name) ?? `Tool ${toolCall.name} not found`;
+      scope.hooks.missingToolMessage?.(toolCall.name) ??
+      explainMissingTool(toolCall.name, scope.context.tools ?? []);
     return refuse({ kind: 'tool_not_found', message });
   }
 
@@ -136,7 +138,8 @@ export async function admitToolCall(
   try {
     args = validateToolArguments(tool, prepared);
   } catch (error) {
-    return refuse({ kind: 'argument_validation', message: messageOf(error) });
+    const message = explainRejectedArguments(tool, messageOf(error));
+    return refuse({ kind: 'argument_validation', message });
   }
 
   const before = scope.hooks.beforeToolCall;

@@ -13,7 +13,7 @@ export const MAX_LINE_LENGTH = 2_000;
 
 export type GrepOutputMode = 'files_with_matches' | 'content' | 'count';
 
-export const DEFAULT_GREP_OUTPUT_MODE: GrepOutputMode = 'files_with_matches';
+export const DEFAULT_GREP_OUTPUT_MODE: GrepOutputMode = 'content';
 
 export function grepModeFlags(mode: GrepOutputMode): string[] {
   switch (mode) {
@@ -181,6 +181,29 @@ export interface GrepMatchEntry {
 export interface GrepCountEntry {
   readonly path: string;
   readonly count: number;
+}
+
+/**
+ * Names each file once, above its lines, instead of in front of every line. Nothing is left out;
+ * a result with many matches per file gets a good deal shorter.
+ */
+export function groupGrepLinesByFile(text: string, filenames: readonly string[]): string {
+  let current: string | undefined;
+  const belongsTo = (line: string, file: string): boolean =>
+    line.startsWith(`${file}:`) && /^\d+[:-]/u.test(line.slice(file.length + 1));
+  return text
+    .split('\n')
+    .flatMap((line) => {
+      const file =
+        current !== undefined && belongsTo(line, current)
+          ? current
+          : filenames.find((name) => belongsTo(line, name));
+      if (file === undefined) return [line];
+      const heading = file === current ? [] : [file];
+      current = file;
+      return [...heading, line.slice(file.length + 1)];
+    })
+    .join('\n');
 }
 
 export function parseGrepOutput(

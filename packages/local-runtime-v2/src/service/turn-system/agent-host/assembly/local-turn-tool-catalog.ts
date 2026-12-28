@@ -34,6 +34,7 @@ import { createPtcRunCodeTool } from '../runner/ptc/run-code-tool.js';
 import { registerPtcNativeCatalog, registerPtcTurnReminder } from '../execution/ptc/catalog.js';
 import type { PtcReturnArtifactWriter } from '../execution/ptc/return-spill.js';
 import { applyMcpDisclosureWindow } from './mcp-tool-disclosure-window.js';
+import { withToolOccasions } from './tool-occasions.js';
 import {
   isPtcChildTool,
   isPtcDirectMcpTarget,
@@ -451,7 +452,8 @@ export function buildLocalTurnToolCatalog(
     : nativeTools;
   const catalog = resolvedTurnCatalog(merged.tools, ptc, trustedNativeTools, input);
   return {
-    tools: catalog.tools,
+    // A PTC turn describes its tools inside run_code, where all of them have to be listed.
+    tools: ptc ? catalog.tools : withToolOccasions(catalog.tools),
     userPromptPrefix: [
       renderUserPromptPrefix(
         merged.reminder,

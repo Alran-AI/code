@@ -43,6 +43,21 @@ describe('cache markers', () => {
     expect(payload.messages.at(-1)?.content).toEqual([text('result', true)]);
   });
 
+  it('also marks the last text, for a gateway that drops markers on tool results', () => {
+    const payload = {
+      messages: [
+        { role: 'system', content: [text('system', true)] },
+        { role: 'user', content: 'go' },
+        { role: 'assistant', content: 'I will look.', tool_calls: [{ id: '1' }] },
+        { role: 'tool', tool_call_id: '1', content: 'result' },
+      ],
+      tools: [{ type: 'function', cache_control: marker }],
+    };
+    createCacheMarkers()(payload);
+    expect(payload.messages.map(count)).toEqual([1, 0, 1, 1]);
+    expect(count(payload)).toBe(4);
+  });
+
   it('never uses more than four markers', () => {
     const place = createCacheMarkers();
     const request = (messages: unknown[]) => ({

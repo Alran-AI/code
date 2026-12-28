@@ -88,6 +88,7 @@ import {
   executeEditWithLineNumberRetry,
   normalizeEditsForLineNumberRetry,
 } from '../shared/edit-line-number-retry.js';
+import { closestTextHint } from './closest-text.js';
 import { createCapturingEditOperations } from '../shared/edit-capture.js';
 import {
   withCompatibleBashToolResponseFromPiDetails,
@@ -415,9 +416,9 @@ function readTextData(
   let lines = content.split('\n');
   let lineCount = numLines;
   if (result.details?.desktop_output_truncation !== undefined) {
-    // The Desktop cap kept a prefix of numbered lines; the last one it kept ends the data.
-    const lastShown = lastNumberedLine(result.text);
-    lines = lines.slice(0, lastShown === undefined ? 0 : Math.max(0, lastShown - startLine + 1));
+    // The Desktop cap kept the first lines and says where to go on.
+    const nextOffset = result.details?.next_offset;
+    lines = lines.slice(0, typeof nextOffset === 'number' ? Math.max(0, nextOffset - startLine) : 0);
     lineCount = lines.length;
   }
   const cutLines = new Set(
@@ -429,15 +430,6 @@ function readTextData(
       : line,
   );
   return { kind: 'text', content: shown.join('\n'), startLine, lineCount, totalLines };
-}
-
-function lastNumberedLine(text: string): number | undefined {
-  const lines = text.split('\n');
-  for (let index = lines.length - 1; index >= 0; index -= 1) {
-    const match = lines[index]?.match(/^\s*(\d+)→/);
-    if (match?.[1]) return Number(match[1]);
-  }
-  return undefined;
 }
 
 function isPositiveInteger(value: unknown): value is number {
@@ -455,14 +447,10 @@ function limitDesktopReadTextResult(result: ToolResult, requestedOffset?: number
     return result;
   }
 
-  const fallbackOffset = requestedOffset !== undefined && requestedOffset > 0 ? requestedOffset : 1;
-  const nextOffsetFor = (lines: readonly string[]): number => {
-    for (let index = lines.length - 1; index >= 0; index -= 1) {
-      const match = lines[index]?.match(/^\s*(\d+)→/);
-      if (match?.[1]) return Number(match[1]) + 1;
-    }
-    return fallbackOffset;
-  };
+  const firstLine = requestedOffset !== undefined && requestedOffset > 0 ? requestedOffset : 1;
+  const fileLines = (result.details?.textFile as { numLines?: number } | undefined)?.numLines;
+  const nextOffsetFor = (lines: readonly string[]): number =>
+    firstLine + Math.min(lines.length, fileLines ?? lines.length);
   let limited = limitDesktopPrefixLines(result.text, {
     maxBytes: DESKTOP_READ_TEXT_MAX_BYTES,
     notice: ({ originalBytes, retainedLines }) => {
@@ -557,14 +545,18 @@ export class LocalEditTool implements ToolImpl<
     // pi's BOM strip / line-ending restore / unified-diff /
     // withFileMutationQueue locking for free. The execution is then routed
     // through the line-number-retry wrapper so a model that pasted read's
-    // `N→` prefixes into old_string still recovers (CR !4027 P1).
+    // line numbers into old_string still recovers (CR !4027 P1).
     const capture = createCapturingEditOperations();
     const { piInput, piResult } = await executeWithFailurePath(input.file_path, async () => {
       const prepared = await buildPiEditInput(input, this.workspaceRoot);
       const tool = createEditTool(this.workspaceRoot, { operations: capture.operations });
       return {
         piInput: prepared,
-        piResult: await executeEditWithLineNumberRetry(tool, prepared, signal),
+        piResult: await executeEditWithLineNumberRetry(tool, prepared, signal).catch(
+          async (error: unknown) => {
+            throw await withClosestText(error, prepared.path, this.workspaceRoot, input.old_string);
+          },
+        ),
       };
     });
     const res =
@@ -601,6 +593,17 @@ export class LocalEditTool implements ToolImpl<
       { data },
     );
   }
+}
+
+async function withClosestText(
+  error: unknown,
+  path: string,
+  workspaceRoot: string,
+  wanted: string,
+): Promise<unknown> {
+  if (!(error instanceof Error) || !error.message.startsWith('Could not find')) return error;
+  error.message += await closestTextHint(resolveLocalCandidatePath(path, workspaceRoot), wanted);
+  return error;
 }
 
 /** Runs a write or edit and, when it throws, leaves the path in PTC data. */

@@ -31,6 +31,7 @@ import {
   MAX_TOTAL_BYTES,
   parseCountOutput,
   parseFilesOutput,
+  groupGrepLinesByFile,
   parseGrepOutput,
   splitGlobFilters,
 } from '../shared/grep-parse.js';
@@ -421,13 +422,26 @@ export class LocalGrepTool implements ToolImpl<
       .map(({ path, line, text: matchText }) => ({ path, line, text: matchText }));
     return reportGrep(
       withMatchLimitContinuation(
-        applyDesktopTextLimit(toolResult, limited),
+        withLinesGroupedByFile(
+          applyDesktopTextLimit(toolResult, limited),
+          parsed.facts.filenames.map((name) => name.replace(/^\.\//u, '')),
+        ),
         details,
         offset + effectiveLimit,
       ),
       { matches: shownMatches },
     );
   }
+}
+
+/** Last step, because paging and limits count the ungrouped lines. */
+function withLinesGroupedByFile(result: ToolResult, filenames: readonly string[]): ToolResult {
+  const text = groupGrepLinesByFile(result.text, filenames);
+  return {
+    ...result,
+    text,
+    content: result.content.map((block) => (block.type === 'text' ? { ...block, text } : block)),
+  };
 }
 
 type GrepProgrammaticData =
