@@ -103,7 +103,9 @@ describe('output-style system prompt injection', () => {
   it('injects the concise addition exactly once into the built system prompt', async () => {
     const prompt = await buildSystemPrompt('concise');
     expect(prompt.split(CONCISE_OUTPUT_STYLE_PROMPT)).toHaveLength(2);
-    expect(prompt.endsWith(CONCISE_OUTPUT_STYLE_PROMPT)).toBe(true);
+    // Only the environment follows: it differs per project and would end the cached part before it.
+    const rest = prompt.slice(prompt.indexOf(CONCISE_OUTPUT_STYLE_PROMPT));
+    expect(rest.startsWith(`${CONCISE_OUTPUT_STYLE_PROMPT}\n\n# Environment\n`)).toBe(true);
   });
 
   it('injects the explanatory addition exactly once', async () => {
