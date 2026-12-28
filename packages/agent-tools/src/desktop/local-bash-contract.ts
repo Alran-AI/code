@@ -56,7 +56,7 @@ function renderBashUsage(capabilities: LocalBashTurnCapabilities): string {
 function deletionRules(nativeDelete: boolean): string[] {
   if (nativeDelete) return [];
   return [
-    '- Delete with one top-level `rm -- <path> ...`; the runtime makes it recoverable. If that fails, report it instead of falling back to permanent deletion.',
+    '- Delete with one top-level `rm -- <path> ...`; the runtime makes it recoverable. Do not get around that with a path to a delete command or a script. If it fails, report it instead of falling back to permanent deletion.',
   ];
 }
 
