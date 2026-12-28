@@ -13,6 +13,7 @@ import { execFileSync } from 'node:child_process';
 import { fileURLToPath } from "node:url";
 import path from "node:path";
 import { copyLocalRuntimeAssets } from "./lib/local-runtime-assets.mjs";
+import { writeSeedFingerprints } from './lib/seed-fingerprints.mjs';
 import { createTuiBundleModuleLocationConfig } from "./lib/tui-npm-bundle-profile.mjs";
 import { shouldCopyTuiRuntimeResource } from "./lib/tui-package-privacy.mjs";
 import { TUI_DISABLED_BUILTIN_SKILL_NAMES } from "./lib/builtin-skills.mjs";
@@ -138,6 +139,7 @@ copyLocalRuntimeAssets({
   filter: shouldCopyTuiRuntimeResource,
   excludedBuiltinSkillNames: TUI_DISABLED_BUILTIN_SKILL_NAMES,
 });
+writeSeedFingerprints(path.join(outdir, 'assets', 'skills'));
 for (const name of ["configs", "native"])
   cpSync(path.join(root, "packages/tui", name), path.join(outdir, name), {
     recursive: true,
