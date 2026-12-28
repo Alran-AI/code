@@ -4,6 +4,11 @@
 
 Package `alran` (`npm install -g alran`), binary `alran`.
 
+### Changed
+
+- **Less work at the start.** Token counting reads a compact table instead of building it in memory for
+  every process, and the fingerprints of the builtin skills come with the build.
+
 ### Added
 
 - **Ultra** — `alran ultra "<goal>"` does work that is too big for one agent. It turns the goal into
