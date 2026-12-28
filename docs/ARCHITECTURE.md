@@ -1,8 +1,9 @@
 # Architecture
 
 Alran Code is Ottili's terminal coding agent. It builds on MIT-licensed upstream material (see
-`THIRD_PARTY_NOTICES.md`); the agent loop, the tool system and the terminal UI come from there,
-and this document says what Alran Code adds around them and where the boundaries are.
+`THIRD_PARTY_NOTICES.md`); the tool system and the terminal UI come from there. The agent loop is
+our own (see "The agent engine"). This document says what Alran Code adds and where the boundaries
+are.
 
 ## The three parts and who owns what
 
@@ -30,6 +31,32 @@ alran (TUI / exec)
 
 There is no silent fallback from the gateway to a direct provider: if the gateway is unreachable the
 call fails with exit code 4 and says so.
+
+## The agent engine
+
+`packages/agent-core/src/engine` runs a turn: ask the model, run the tool calls of its answer, ask
+again. `pi-turn-runner` around it connects sessions, hooks, compaction and providers. There is one
+way of working for all models, large or small, and four rules behind it:
+
+- **Few requests.** Every step sends the whole conversation again. All calls of one answer are
+  accepted at once. Calls that only read run side by side (at most 8), everything else runs alone and
+  in the order of the answer, so the result is the one of running them one after another. Whether a
+  `bash` command only reads is decided by `isKnownSafeCommand` from `@alran/permission`; in doubt it
+  runs alone.
+- **Nothing in the request that is not needed.** Tools for goals, background tasks, other sessions and
+  website releases are offered once a message gives an occasion for them
+  (`assembly/tool-occasions.ts`). They are added at the end of the list, stay there for the turn, and
+  can be called all the time.
+- **What was sent stays as it was**, because providers reuse a prompt only up to the first difference.
+  The system prompt goes from the general to the particular: rules, skills, memory, then the
+  environment. `cache-markers.ts` places the markers for providers that need them (Claude, directly or
+  behind a gateway). Requests to all other providers contain no markers.
+- **Help comes when it is needed.** A rule in the system prompt costs every request and is forgotten
+  when it matters. So the system prompt is short, and the result of a call that went wrong says what
+  to do: which arguments the tool takes, which tools there are, the passage of the file that an `edit`
+  probably meant, and a remark when the same call gave the same result three times or one tool failed
+  three times in a row (`stuck-hints.ts`). A strong model rarely sees any of this and pays nothing for
+  it; a weak one needs it. These remarks only add text. They never block a call.
 
 ## Account commands
 

@@ -4,6 +4,22 @@
 
 Package `alran` (`npm install -g alran`), binary `alran`.
 
+### Changed
+
+- **New agent engine.** Alran Code now runs its own agent loop, built to need fewer tokens and fewer
+  requests. The fixed part of every request (system prompt and tool definitions) is much smaller,
+  rarely needed tools are offered only when there is an occasion for them, and calls that only read
+  run at the same time, `bash` commands included.
+- **Prompt caching for Claude behind a gateway.** Claude through the Ottili AI Gateway, and through
+  OpenRouter as a custom provider, now gets cache markers. Before, every step paid for the whole
+  conversation again.
+- **Compact tool results.** `read` writes line numbers as `12<TAB>text`, and `grep` names a file once
+  above its matches. `grep` returns the matching lines by default instead of only the file names; use
+  `output_mode: "files_with_matches"` for those.
+- **Help for models that get stuck.** A failed `edit` shows the passage that was probably meant, a call
+  with wrong arguments is answered with the arguments the tool takes, and repeating a call without any
+  effect is pointed out.
+
 ### Added
 
 - **Ultra** — `alran ultra "<goal>"` does work that is too big for one agent. It turns the goal into
