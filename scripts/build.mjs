@@ -149,6 +149,20 @@ for (const name of ["seccomp", "srt-win", "java-proxy-agent"]) {
     { recursive: true },
   );
 }
+// The token counter reads its ranks as one binary table from beside cli.js
+// instead of building gpt-tokenizer's maps in every process.
+const { buildO200kRankTable, O200K_RANK_TABLE_FILE } = await import(
+  '../packages/agent-modules/context-manager/src/o200k-counter.ts'
+);
+const tokenizerRequire = createRequire(
+  path.join(root, 'packages/agent-modules/context-manager/package.json'),
+);
+writeFileSync(
+  path.join(outdir, O200K_RANK_TABLE_FILE),
+  buildO200kRankTable(
+    readFileSync(tokenizerRequire.resolve('gpt-tokenizer/data/o200k_base.tiktoken'), 'utf8'),
+  ),
+);
 chmodSync(path.join(outdir, "cli.js"), 0o755);
 await copyAlranToolsArtifact(root, outdir);
 cpSync(path.join(root, 'packages/tui/src/cli/alran-tools-launchers'), path.join(outdir, 'internal-bin'), { recursive: true });
