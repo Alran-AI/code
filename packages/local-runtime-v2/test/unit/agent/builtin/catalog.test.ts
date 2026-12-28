@@ -853,14 +853,11 @@ describe("BuiltinAgentCatalog session surfaces", () => {
     expect(codingZh.persona).toBe(coding.persona);
     expect(codingZh.corePrompt).toBe(coding.corePrompt);
     expect(cli.corePrompt).toContain(
-      "user's active Alran Code terminal conversation",
+      "You are a coding agent running in the Alran Code terminal, developed by Ottili.",
     );
     expect(coding.corePrompt).toContain("this agent's root session");
     expect(cli.corePrompt).toContain("# Core Judgment");
     expect(cli.persona).toBeUndefined();
-    expect(cliZh.corePrompt).toContain(
-      "You help users with software engineering tasks.",
-    );
     expect(cliZh.corePrompt).not.toContain("You are Alran");
     expect(cliZh.corePrompt).not.toContain("Alran As a Jarvis");
     expect(cli.corePrompt).not.toContain("# Work Rules");
@@ -1108,7 +1105,7 @@ describe("BuiltinAgentCatalog TUI prompt profile", () => {
         "You are a coding agent running in the Alran Code terminal",
       );
       expect(enabled.corePrompt).toContain("markdown in a terminal");
-      expect(enabled.corePrompt).toContain("## Deliverable Files");
+      expect(enabled.corePrompt).toContain("Link files you made or changed for the user");
       expect(enabled.corePrompt).not.toContain("## Media Output");
       expect(enabled.surfacePrompt).toBe("");
       expect(child.surfacePrompt).toContain("hidden TUI child Agent");

@@ -1,10 +1,6 @@
 ---
 name: deploy-website
-description:
-  Publish the first release of an existing local website project or standalone local `.html` or
-  `.htm` file to a public URL. Use when a user asks to deploy or launch a local website, static
-  site, frontend project, or asks to deploy an absolute HTML file path; use edit-deployed-website to
-  edit an already deployed website.
+description: "Publish a local website or HTML file to a public URL for the first time. For a site that is already online use edit-deployed-website."
 displayNames:
   zh-Hans: '网站部署'
   en: 'Deploy Website'

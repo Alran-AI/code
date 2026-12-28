@@ -1,12 +1,6 @@
 ---
 name: visual-page
-description: >
-  Proactively create a visual HTML page when plain text cannot effectively convey the information.
-  Use this skill when: the content involves diagrams (flowcharts, architecture, sequence diagrams),
-  data comparisons (tables, charts), timelines, interactive demos, visual layouts, or any scenario
-  where a simple webpage would communicate more clearly than markdown text.
-  Also use when the user explicitly asks for a visual page, a webpage, or says "show me" / "画个图" / "做个页面" / "可视化".
-  This skill should be used proactively by the model — do not wait for the user to ask.
+description: "Build an HTML page for diagrams, charts, timelines or interactive demos. Use when the user asks to see something or for a page (\"show me\", \"画个图\", \"做个页面\", \"可视化\")."
 displayNames:
   zh-Hans: "可视化页面"
 ---

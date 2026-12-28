@@ -1,10 +1,6 @@
 ---
 name: skill-creator
-description: |
-  Create a new Alran skill with a short eval-driven loop. Use when the user asks to
-  create a skill, turn a repeated workflow into a skill, or build a new reusable procedure.
-  Do not use for improving or fixing an existing skill (use skill-refiner instead),
-  or when the user only wants to run a skill or learn what skills exist.
+description: "Create a new skill or turn a repeated workflow into one. For a flaw in an existing skill use skill-refiner."
 displayNames:
   zh-Hans: "创建 Skill"
 ---

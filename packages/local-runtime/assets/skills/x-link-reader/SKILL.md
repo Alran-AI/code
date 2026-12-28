@@ -1,6 +1,6 @@
 ---
 name: x-link-reader
-description: "Read X/Twitter content from x.com or twitter.com URLs. Use when the user shares an X or Twitter link (tweet or profile) and asks about its content. Also use when webfetch fails on x.com with anti-bot errors. Bypasses X's anti-scraping via the FxTwitter API — no API key needed."
+description: "Read a tweet or profile from an x.com or twitter.com link. No API key needed."
 ---
 
 # X/Twitter Link Reader

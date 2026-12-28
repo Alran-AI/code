@@ -1,10 +1,6 @@
 ---
 name: code-review
-description:
-  Review local uncommitted changes, commits, branches, pull requests, files, functions, or other
-  user-specified code scopes for concrete defects. Follow the scope and comparison base named by the
-  user. Do not use for ordinary code explanation, debugging, implementation, or fix requests that do
-  not ask for a review.
+description: "Review local changes, commits, branches, pull requests or files for real defects. Only when the user asks for a review."
 ---
 
 # Code Review

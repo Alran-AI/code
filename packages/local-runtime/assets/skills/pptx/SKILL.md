@@ -1,8 +1,6 @@
 ---
 name: pptx
-description: >-
-  Read, create, and edit PowerPoint PPTX/PPT presentations.
-  Covers: parsing, summarizing, extracting content, inspecting themes/layouts, creating new decks with PptxGenJS, and editing existing PPTX while preserving formatting.
+description: "Create, edit or read PowerPoint presentations."
 ---
 
 ## Scope

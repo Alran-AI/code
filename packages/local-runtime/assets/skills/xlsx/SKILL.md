@@ -1,9 +1,6 @@
 ---
 name: xlsx
-description: >-
-  Spreadsheet skill — read, edit, create, and convert .xlsx/.xlsm/.csv/.tsv files.
-  Trigger when a spreadsheet file is the primary input or output: editing columns, formulas, formatting, charting, cleaning messy data, or creating new spreadsheets.
-  Not for Word/HTML/PDF deliverables even if tabular data is involved.
+description: "Create, edit, read, clean up or convert spreadsheets (.xlsx, .xlsm, .csv, .tsv)."
 license: MIT
 ---
 
