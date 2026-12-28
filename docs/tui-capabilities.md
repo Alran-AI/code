@@ -103,9 +103,17 @@ the request but sends no response within 300 seconds, the attempt is aborted
 and reported as a retryable timeout, so the normal model-request retry runs
 instead of waiting for the 20-minute overall request limit. 300 seconds matches
 the transport's previous effective wait for response headers. After the first
-response event, a stream that stays silent for 300 seconds is failed the same
-way; once visible output has started, the turn fails rather than retrying.
-Override the bounds in milliseconds with `ALRAN_LLM_FIRST_EVENT_TIMEOUT_MS` and
+response event, a stream without a model event for one hour is failed the same
+way; once visible output has started, the turn fails rather than retrying. The
+idle bound is one hour because only parsed model events reset it: a gateway
+that buffers the upstream response and forwards only SSE comment heartbeats
+until generation finishes keeps the transport alive without model events, and
+long-thinking models can generate for over 30 minutes through such a gateway.
+On the default transport a connection that goes fully silent is still cut by
+the transport's body timeout (300 seconds since the last byte), so the idle
+bound mainly covers streams whose transport stays alive without model events,
+and custom fetch implementations without their own body timeout. Override the
+bounds in milliseconds with `ALRAN_LLM_FIRST_EVENT_TIMEOUT_MS` and
 `ALRAN_LLM_STREAM_IDLE_TIMEOUT_MS`; `0` disables a bound. Embedding hosts can
 also set `firstEventTimeoutMs` and `streamIdleTimeoutMs` per model. The timeout error names
 the setting that fired. The 20-minute overall request limit still applies.
