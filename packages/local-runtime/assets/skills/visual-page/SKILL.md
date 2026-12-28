@@ -1,6 +1,6 @@
 ---
 name: visual-page
-description: "Build an HTML page for diagrams, charts, timelines or interactive demos. Use when the user asks to see something or for a page (\"show me\", \"画个图\", \"做个页面\", \"可视化\")."
+description: "Build an HTML page for what plain text shows badly: diagrams, charts, timelines, interactive demos. Use it on your own when it helps, and when the user asks to see something or for a page (\"show me\", \"画个图\", \"做个页面\", \"可视化\")."
 displayNames:
   zh-Hans: "可视化页面"
 ---

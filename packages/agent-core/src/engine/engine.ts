@@ -16,7 +16,7 @@ import type {
 import { runToolBatch, type EngineTool, type ToolBatchOutcome } from './tool-batch.js';
 import { StuckHints } from './stuck-hints.js';
 import type { ToolCallHooks } from './tool-call.js';
-import { ToolOffer, type OnDemandTool } from './tool-offer.js';
+import { ToolOffer, withoutEngineFields, type OnDemandTool } from './tool-offer.js';
 
 /**
  * The agent: a conversation, and the loop that carries it on.
@@ -257,7 +257,7 @@ export class AgentEngine {
       {
         systemPrompt: state.systemPrompt,
         messages: llmMessages,
-        tools: [...this.offeredTools()],
+        tools: this.offeredTools().map(withoutEngineFields),
       },
       {
         ...(state.thinkingLevel === 'off' ? {} : { reasoning: state.thinkingLevel }),

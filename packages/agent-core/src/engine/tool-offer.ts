@@ -1,4 +1,4 @@
-import type { AgentMessage } from '@earendil-works/pi-agent-core';
+import type { AgentMessage, AgentTool } from '@earendil-works/pi-agent-core';
 import type { EngineTool } from './tool-batch.js';
 
 /**
@@ -38,6 +38,12 @@ export class ToolOffer {
     }
     return this.offered;
   }
+}
+
+/** When to offer a tool and what it may run next to is for the engine, not for the provider. */
+export function withoutEngineFields(tool: OnDemandTool): AgentTool {
+  const { offerWhen: _offerWhen, readsOnly: _readsOnly, ...definition } = tool;
+  return definition;
 }
 
 function isDue(tool: OnDemandTool, message: AgentMessage): boolean {

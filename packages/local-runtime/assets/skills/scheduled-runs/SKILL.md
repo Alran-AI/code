@@ -1,6 +1,6 @@
 ---
 name: scheduled-runs
-description: "Create, list, pause, change or delete scheduled runs (`alran schedule`): work that starts later or again and again. Only when the user asks for it."
+description: "Create, list, pause, change or delete scheduled runs (`alran schedule`): work that starts later or again and again. Only when the user asks for it, never on your own initiative."
 ---
 
 # Scheduled runs

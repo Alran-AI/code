@@ -217,6 +217,19 @@ describe('AgentEngine', () => {
     ]);
   });
 
+  it('keeps its own notes on a tool out of the request', async () => {
+    const { tool } = recorder();
+    const { engine, requests } = setup(
+      [answer('done')],
+      [tool('late', { offerWhen: () => true, readsOnly: () => true })],
+    );
+    await engine.prompt([user('go')]);
+    const [sent] = requests[0]?.tools ?? [];
+    expect(sent).toMatchObject({ name: 'late', description: 'late' });
+    expect(sent).not.toHaveProperty('offerWhen');
+    expect(sent).not.toHaveProperty('readsOnly');
+  });
+
   it('runs a tool that was not offered', async () => {
     const { log, tool } = recorder();
     const { engine } = setup(
