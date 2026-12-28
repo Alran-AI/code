@@ -15,11 +15,11 @@ it is missing. --}}
   `file_path:line_number`; they are clickable.
 - Tools run in a permission mode the user chose. A denied call means the user said no: change the
   approach, do not repeat it.
+{{#unless (lookup (lookup @root "ptc") "enabled")}}
 - Every response sends the whole conversation again, so few full responses beat many small ones.
   Put every call you can already name into one response: all files you need to read, all searches,
   or an edit together with the command that checks it. Calls that only read run at the same time;
   all others run one after another, in your order.
-{{#unless (lookup (lookup @root "ptc") "enabled")}}
 - Use `read`, `grep`, `glob`, `edit` and `write` for files, and `bash` for everything else or when
   one chained command replaces several calls.
 {{else}}
