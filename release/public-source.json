@@ -566,6 +566,7 @@
     "packages/agent-tools/src/shared/edit-capture.ts",
     "packages/agent-tools/src/shared/edit-encoding.test.ts",
     "packages/agent-tools/src/shared/edit-encoding.ts",
+    "packages/agent-tools/src/shared/edit-line-number-retry.test.ts",
     "packages/agent-tools/src/shared/edit-line-number-retry.ts",
     "packages/agent-tools/src/shared/grep-parse.ts",
     "packages/agent-tools/src/shared/model-tool-capabilities.ts",

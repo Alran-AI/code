@@ -63,35 +63,35 @@ export function stripLineNumberPrefix(line: string): string {
   return match?.[1] ?? line;
 }
 
+/** A block copied from read output: its text without the numbers, and the number it starts with. */
+export interface NumberedBlock {
+  readonly text: string;
+  readonly first: number;
+}
+
 /**
- * Normalize a text block that was copied verbatim from line-numbered read
- * output: if EVERY non-empty line carries a `N→` / `N\t` prefix, strip them
- * all and return the clean block; otherwise return null (the block is not
- * read-shaped — leave it untouched).
+ * Recognizes a block that was copied from read output with its line numbers: every line has a
+ * `N<TAB>` (or `N→`) prefix, and the numbers follow each other. Anything else is not read-shaped and
+ * gives null, such as a table whose first column happens to be a number.
  *
- * Consumed by the edit wrappers as a FAILURE-ONLY retry (Codex Review
- * !4027 P1): when the model copies `2\tfoo` from read output into
- * `edit.oldText`, pi's exact match fails; the wrapper then retries once
- * with the prefixes stripped. Never applied to a first attempt, so genuine
- * file content that happens to look line-numbered still matches exactly.
+ * Only for a retry after an exact match failed, so content that looks numbered can still be matched
+ * as it is.
  */
-export function stripLineNumberPrefixesFromBlock(text: string): string | null {
-  if (!text) return null;
+export function readNumberedBlock(text: string): NumberedBlock | null {
   const lines = text.split('\n');
-  let sawPrefix = false;
+  let first: number | undefined;
   const stripped: string[] = [];
-  for (const line of lines) {
-    if (line === '') {
-      // A block copied with a trailing newline ends in an unprefixed ''.
-      stripped.push(line);
-      continue;
+  for (const [index, line] of lines.entries()) {
+    // Copied empty lines, and the end of a block with a final newline, may have lost their number.
+    const match = /^\s*(\d+)[→\t](.*)$/u.exec(line);
+    if (!match && line !== '') return null;
+    if (match) {
+      first ??= Number(match[1]) - index;
+      if (first < 1 || Number(match[1]) !== first + index) return null;
     }
-    const match = line.match(/^\s*\d+[→\t](.*)$/);
-    if (!match) return null;
-    sawPrefix = true;
-    stripped.push(match[1] ?? '');
+    stripped.push(match?.[2] ?? '');
   }
-  return sawPrefix ? stripped.join('\n') : null;
+  return first === undefined ? null : { text: stripped.join('\n'), first };
 }
 
 export interface LongLineTruncationResult {
