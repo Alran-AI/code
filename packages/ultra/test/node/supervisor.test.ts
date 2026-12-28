@@ -3,7 +3,7 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { describe, expect, it } from 'vitest';
 import { replay } from '../../src/engine/index.js';
-import { createRun, pause, readLog, pastRuns, runDir, RunIndex, supervise, verify, type NetworkProbeResult } from '../../src/node/index.js';
+import { createRun, pause, readLog, pastRuns, runDir, RunIndex, send, supervise, verify, type NetworkProbeResult } from '../../src/node/index.js';
 import { runPolicy, tell, tellContract, tellEnd } from '../../src/policy/index.js';
 import { git, repository, tempDir } from './helpers.js';
 
@@ -152,6 +152,25 @@ describe.concurrent('a supervised run', () => {
     expect(await first).toMatchObject({ status: 'interrupted' });
     expect(asked).toBe(1);
   }, 60_000);
+
+  it('rechecks network before reopening a blocked run', async () => {
+    const { drive, paths } = await lab({ network: true });
+    expect(await drive(undefined, async () => sealed)).toMatchObject({ status: 'blocked' });
+    send(paths.inbox, { kind: 'steer', body: 'Continue after the network is available.' });
+
+    const stop = new AbortController();
+    let asked = 0;
+    const timeout = setTimeout(() => stop.abort(), 1_000);
+    const restarted = await drive(stop.signal, async () => {
+      asked += 1;
+      stop.abort();
+      return { ok: true, dns: true, tcp: true, isolation: 'bwrap', host: 'github.com', port: 443 };
+    });
+    clearTimeout(timeout);
+
+    expect(restarted).toMatchObject({ status: 'interrupted' });
+    expect(asked).toBe(1);
+  }, 30_000);
 
   it('does not probe a run that already ended', async () => {
     const { drive, paths, notes } = await lab({ network: true });
