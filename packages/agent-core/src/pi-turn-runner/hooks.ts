@@ -1,7 +1,6 @@
 import type {
   AfterToolCallContext,
   AfterToolCallResult,
-  Agent,
   AgentMessage,
   BeforeToolCallContext,
   BeforeToolCallResult,
@@ -9,6 +8,7 @@ import type {
   ThinkingLevel,
   StreamFn,
 } from '@earendil-works/pi-agent-core';
+import type { AgentEngine } from '../engine/index.js';
 import type {
   Api,
   AssistantMessage,
@@ -255,7 +255,7 @@ export type PiOnHistoryChangedHook = (input: PiHistoryChangedHookInput) => Promi
 export type PiToolExecutionStartHook = (input: BeforeToolCallContext) => void;
 
 export interface PiStepEndHookInput {
-  agent: Agent;
+  agent: AgentEngine;
   message: AgentMessage;
   toolResults: ToolResultMessage[];
   signal: AbortSignal;

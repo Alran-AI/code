@@ -1,13 +1,15 @@
+import type {
+  AgentContext,
+  AgentEvent,
+  AgentToolCall,
+  AgentToolResult,
+} from '@earendil-works/pi-agent-core';
 import {
   executeToolCall,
-  type Agent,
-  type AgentContext,
-  type AgentEvent,
-  type AgentToolCall,
-  type AgentToolResult,
+  type AgentEngine,
   type ToolCallFailure,
-  type ToolCallLifecycleConfig,
-} from '@earendil-works/pi-agent-core';
+  type ToolCallHooks,
+} from '../engine/index.js';
 import type { AssistantMessage } from '@earendil-works/pi-ai';
 import type {
   ProgrammaticToolResult,
@@ -49,7 +51,7 @@ const MAX_PTC_ERROR_MESSAGE_CHARS = 1_000;
 type PtcChildTerminalEvent = Extract<AgentEvent, { type: 'tool_execution_end' }>;
 
 interface PtcToolExecutorOptions<TCtx extends ToolExecutionContext> {
-  readonly agent: Agent;
+  readonly agent: AgentEngine;
   readonly turn: turnState<TCtx>;
   readonly emit: (event: AgentEvent) => Promise<void>;
   readonly nowMs: () => number;
@@ -194,7 +196,7 @@ export function createPtcToolExecutor<TCtx extends ToolExecutionContext>(
         arguments: { ...request.args },
       } as AgentToolCall;
       const beforeToolCall = options.agent.beforeToolCall;
-      const lifecycleConfig: ToolCallLifecycleConfig = {
+      const hooks: ToolCallHooks = {
         ...(beforeToolCall
           ? {
               beforeToolCall: pauseClockDuringAdmission(
@@ -226,18 +228,20 @@ export function createPtcToolExecutor<TCtx extends ToolExecutionContext>(
 
       try {
         const finalized = await executeToolCall(
-          childContext,
-          parent,
-          toolCall,
-          lifecycleConfig,
-          request.signal,
-          emitChildLifecycleEvent,
           {
-            parentToolCallId: request.parentToolCallId,
-            ...(request.parentDescription?.trim()
-              ? { parentDescription: request.parentDescription.trim() }
-              : {}),
+            context: childContext,
+            assistantMessage: parent,
+            hooks,
+            signal: request.signal,
+            emit: emitChildLifecycleEvent,
+            parent: {
+              parentToolCallId: request.parentToolCallId,
+              ...(request.parentDescription?.trim()
+                ? { parentDescription: request.parentDescription.trim() }
+                : {}),
+            },
           },
+          toolCall,
         );
         const outcome = completedOutcome(
           baseRecord,
@@ -358,7 +362,7 @@ function outcomeSources(
 }
 
 function findAssistantMessage(
-  agent: Agent,
+  agent: AgentEngine,
   parentToolCallId: string,
 ): AssistantMessage | undefined {
   if (!agent.state.pendingToolCalls.has(parentToolCallId)) return undefined;
@@ -723,7 +727,7 @@ function endPause(clock: BatchClock, nowMs: number): void {
   clock.pausedSinceMs = undefined;
 }
 
-type BeforeToolCall = NonNullable<ToolCallLifecycleConfig['beforeToolCall']>;
+type BeforeToolCall = NonNullable<ToolCallHooks['beforeToolCall']>;
 
 /** Pauses at least this long are logged; shorter ones are routine policy checks. */
 const LOGGED_ADMISSION_PAUSE_MS = 1_000;

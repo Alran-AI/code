@@ -1,11 +1,11 @@
 import type {
   AfterToolCallContext,
   AfterToolCallResult,
-  Agent,
   AgentTool,
   AgentToolResult,
   BeforeToolCallContext,
 } from '@earendil-works/pi-agent-core';
+import type { AgentEngine } from '../engine/index.js';
 import {
   createBashTool,
   createEditTool,
@@ -69,7 +69,7 @@ export function newTools<TCtx extends ToolExecutionContext>(
   return out;
 }
 
-export function setToolHooks(agent: Agent, turn: turnState): void {
+export function setToolHooks(agent: AgentEngine, turn: turnState): void {
   const sourceByToolName = new Map(
     turn.tools
       .map((tool) => [tool.name, readRuntimeToolSource(tool)] as const)

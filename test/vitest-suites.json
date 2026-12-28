@@ -18,6 +18,8 @@
       "packages/agent-core/test/unit/event-bridge/converters.test.ts",
       "packages/agent-core/test/unit/event-bridge/decode-timing.test.ts",
       "packages/agent-core/test/unit/image-dimensions.test.ts",
+      "packages/agent-core/test/unit/engine/engine.test.ts",
+      "packages/agent-core/test/unit/pi-turn-runner/cache-markers.test.ts",
       "packages/agent-core/test/unit/pi-turn-runner/degenerate-output-guard.test.ts",
       "packages/agent-core/test/unit/pi-turn-runner/llm-retry.test.ts",
       "packages/agent-core/test/unit/pi-turn-runner/llm-stream-timeout.test.ts",

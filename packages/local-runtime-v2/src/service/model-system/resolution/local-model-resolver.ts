@@ -762,14 +762,27 @@ function resolvedModelCompatibility(
     thinkingCompat = { forceAdaptiveThinking: true };
   }
   const firstPartyAlranRoute = isFirstPartyAlranRoute(input.provider);
-  const base = firstPartyAlranRoute
-    ? { ...thinkingCompat, supportsLongCacheRetention: false }
-    : thinkingCompat;
+  const base = {
+    ...thinkingCompat,
+    ...(firstPartyAlranRoute ? { supportsLongCacheRetention: false } : {}),
+    ...(needsCacheMarkers(input, firstPartyAlranRoute) ? { cacheControlFormat: 'anthropic' } : {}),
+  } as NonNullable<Model<Api>['compat']>;
   // Pi applies any field present on `model.compat` ahead of its own provider/baseUrl
   // detection, so a provider config that declares its upstream protocol surface wins
   // over a fingerprint the gateway host has already masked.
-  if (!input.modelCompat) return base;
-  return { ...base, ...input.modelCompat };
+  const compat = { ...base, ...input.modelCompat };
+  return Object.keys(compat).length > 0 ? compat : undefined;
+}
+
+/**
+ * Claude caches a prompt only where the request says so. Behind an OpenAI-compatible gateway that
+ * passes the markers on, a request without them pays for the whole conversation in every step.
+ */
+function needsCacheMarkers(input: FinishResolveInput, firstPartyAlranRoute: boolean): boolean {
+  if (input.api !== 'openai-completions') return false;
+  const model = resolveRequestModelId(input.provider, input.modelId);
+  if (firstPartyAlranRoute) return /(?:^|[/-])(?:claude|sonnet|opus|haiku)(?:[-.]|$)/iu.test(model);
+  return /\/\/(?:[^/]*\.)?openrouter\.ai(?:[:/]|$)/iu.test(input.baseUrl) && model.startsWith('anthropic/');
 }
 
 function resolveModelStream(

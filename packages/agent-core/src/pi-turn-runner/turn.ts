@@ -1,12 +1,12 @@
 import type {
   AgentEvent,
   AgentMessage,
-  AgentTool,
   StreamFn,
   ThinkingLevel,
 } from '@earendil-works/pi-agent-core';
 import type { AssistantMessage, AssistantMessageEventStream } from '@earendil-works/pi-ai';
 import { EventBridge } from '../event-bridge/index.js';
+import type { OnDemandTool } from '../engine/index.js';
 import type { ToolExecutionContext } from '../tools/index.js';
 import type {
   PiAfterLlmCallHook,
@@ -110,7 +110,8 @@ export interface turnState<TCtx extends ToolExecutionContext = ToolExecutionCont
   metrics: TurnMetricsRecorder;
   bridge: EventBridge;
   hooks: turnHooks;
-  tools: AgentTool[];
+  /** Everything that can run in this turn, offered to the model or not. */
+  tools: OnDemandTool[];
   streamFn: StreamFn;
   auxiliaryStreamFn?: StreamFn;
   thinkingLevel: ThinkingLevel;
@@ -119,8 +120,6 @@ export interface turnState<TCtx extends ToolExecutionContext = ToolExecutionCont
   blockedToolCalls: NonNullable<PiStepEndHookInput['blockedToolCalls']>[number][];
   /** One trusted host response consumed by the next provider boundary. */
   syntheticResponse: { pending?: { readonly text: string; readonly reason: string } };
-  /** Assistant responses rejected after message_end but still referenced by Pi's loop context. */
-  rejectedAssistantMessages: Set<AgentMessage>;
   /**
    * At most one recovered provider error per LLM call: `used` clears on the
    * next response that is not an error. `pending` waits for the runner to
@@ -260,7 +259,6 @@ export function newTurn<TCtx extends ToolExecutionContext>(
       withLlmCallPreparedObservers(mainStreamFn, {
         input,
         llm: resolved,
-        tools,
         thinkingLevel: resolved.thinkingLevel ?? 'off',
         hooks: hooks.onLLMPrepared,
         logger: deps.logger,
@@ -277,7 +275,6 @@ export function newTurn<TCtx extends ToolExecutionContext>(
     initialMessages: [...(input.history ?? [])],
     blockedToolCalls: [],
     syntheticResponse,
-    rejectedAssistantMessages: new Set(),
     recovery: { used: false },
     nextEventId,
     nextRuntimeSeq,
@@ -289,7 +286,6 @@ function withLlmCallPreparedObservers(
   options: {
     readonly input: PiRunTurnInput;
     readonly llm: LLMModelConfig;
-    readonly tools: readonly AgentTool[];
     readonly thinkingLevel: ThinkingLevel;
     readonly hooks: readonly PiOnLlmCallPreparedHook[];
     readonly logger: Required<PiTurnRunnerLogger>;
@@ -320,10 +316,10 @@ function withLlmCallPreparedObservers(
             ? {}
             : { cacheRetention: options.llm.cacheRetention }),
           systemPrompt: options.input.systemPrompt,
-          tools: options.tools.map((tool) => ({
-            name: tool.name,
-            description: tool.description,
-            parameters: tool.parameters,
+          tools: (context.tools ?? []).map(({ name, description, parameters }) => ({
+            name,
+            description,
+            parameters,
           })),
           thinkingLevel: options.thinkingLevel,
           ...(streamOptions?.signal ? { signal: streamOptions.signal } : {}),
