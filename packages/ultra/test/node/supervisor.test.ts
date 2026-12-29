@@ -36,7 +36,14 @@ async function lab(options: { network?: boolean } = {}) {
       governor: { endpoints: [], roles: { default: [{ endpoint: 'e', model: 'one' }, { endpoint: 'e', model: 'two' }] }, agents: 2, checks: 1, reserve: 0.25 },
       ...(options.network ? { network: true } : {}),
     },
-    request: { goal: 'Make hello.txt that says hello', gates: [], ask: false, estimates: { work: estimate, look: estimate }, allowRedBaseline: false },
+    request: {
+      goal: 'Make hello.txt that says hello',
+      gates: [],
+      ask: false,
+      estimates: { work: estimate, look: estimate },
+      allowRedBaseline: false,
+      worker: [{ endpoint: 'e', model: 'one' }],
+    },
   });
   const host = [process.execPath, AGENT, path.join(state, 'play.json'), notes];
   const drive = (signal?: AbortSignal, networkProbe?: (signal?: AbortSignal) => Promise<NetworkProbeResult>) =>
@@ -82,7 +89,9 @@ describe.concurrent('a supervised run', () => {
     expect(lines.join('\n')).toMatch(/they have to fail now[\s\S]*building, attempt 1[\s\S]*SUCCEEDED[\s\S]*C1 proven by a check[\s\S]*Result: branch ultra\//u);
     expect(readFileSync(path.join(project, '.alran', 'ultra', '.gitignore'), 'utf8')).toBe('*\n');
     expect(readFileSync(paths.report, 'utf8')).toContain(`git merge ultra/${run.runId}`);
-    expect(pastRuns(home)).toMatchObject([{ runId: run.runId, status: 'succeeded', criteria: 1, proven: 1 }]);
+    expect(pastRuns(home)).toMatchObject([
+      { runId: run.runId, status: 'succeeded', criteria: 1, proven: 1, worker: 'e/one' },
+    ]);
   }, 60_000);
 
   it('can be proven again on a clean copy, without a model and without trust in the log', async () => {

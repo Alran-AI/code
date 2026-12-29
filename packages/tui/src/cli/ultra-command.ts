@@ -13,6 +13,7 @@ import {
   alranCommandFor, askRun, drive, findRun, isDriven, keeper, openRuns, priceNote, priceOf, readRun, resumeRun, reviveRuns, runsOf, startRun, strategiesFor, tellRun, ultraProviders,
   type Run, type RunView, type StartOptions,
 } from './ultra-runs.js';
+import { pastRuns, type PastRun } from '@alran/ultra/node';
 
 export interface UltraCommandOptions {
   readonly cwd?: string;
@@ -23,7 +24,7 @@ export interface UltraCommandOptions {
   readonly columns?: () => number;
 }
 
-const COMMANDS = new Set(['run', 'plan', 'status', 'watch', 'ask', 'steer', 'pause', 'resume', 'stop', 'report', 'verify', 'strategies', 'autostart', 'revive', 'supervise', 'agent-host', 'help']);
+const COMMANDS = new Set(['run', 'plan', 'status', 'list', 'watch', 'ask', 'steer', 'pause', 'resume', 'stop', 'report', 'verify', 'strategies', 'autostart', 'revive', 'supervise', 'agent-host', 'help']);
 
 /** `alran ultra "<goal>"` means `alran ultra run "<goal>"`, also with options in front of the goal. */
 export function normalizeUltraArgv(argv: readonly string[]): string[] {
@@ -128,6 +129,25 @@ Commands without a run id mean the run of this project.`);
         if (index > 0) say('');
         const seen = revived.includes(run) ? { ...board, status: 'running' as const } : board;
         say(...(screenReader ? policy.readBoard(seen) : policy.drawBoard(seen, Math.min(columns(), 100))), `${screenReader ? 'Run id: ' : 'Run    '}${run.runId}${run.project === cwd ? '' : `  ${run.project}`}`);
+      });
+    }));
+
+  root.command('list')
+    .description('Finished runs, and who built them')
+    .option('--screen-reader', 'full sentences instead of columns')
+    .option('--json', 'for programs')
+    .action(safely(async ({ screenReader, json }: Look & { readonly json?: boolean }) => {
+      const finished = pastRuns();
+      if (json) return say(JSON.stringify(finished, null, 2));
+      if (finished.length === 0) return say('No finished runs yet. Start one with: alran ultra "<goal>"');
+      finished.forEach((run) => {
+        const worker = run.worker ?? '(your default model)';
+        const line = `${screenReader ? 'Run ' : ''}${run.runId}  ${worker}  ${run.status}  ${run.proven}/${run.criteria} criteria`;
+        if (screenReader) {
+          say(line, run.project);
+        } else {
+          say(line);
+        }
       });
     }));
 
