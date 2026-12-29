@@ -50,12 +50,15 @@ describe('SkillRegistry frontmatter 64KB guard', () => {
     expect(names).not.toContain('padded');
 
     const diagnostic = snapshot.diagnostics.find((d) => d.code === 'frontmatter_too_large');
+    expect(diagnostic).toBeDefined();
+    // Compare filesystem identity rather than raw path strings: on macOS the
+    // temp dir is reachable via both /var and /private/var aliases.
+    expect(await realpath(diagnostic!.path)).toBe(bigFile);
     expect(diagnostic).toMatchObject({
       level: 'warning',
-      path: bigFile,
       bytes: MAX_FRONTMATTER_BYTES + 1,
       limit: MAX_FRONTMATTER_BYTES,
     });
-    expect(diagnostic?.message).toContain(bigFile);
+    expect(diagnostic?.message).toContain(diagnostic?.path);
   });
 });
