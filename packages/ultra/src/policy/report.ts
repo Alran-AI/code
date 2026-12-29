@@ -2,6 +2,7 @@
 
 import { type EngineState, type Usage } from '../engine/index.js';
 import { duration } from './board.js';
+import { decisionText } from './contract.js';
 import { agreed, candidate, standing, type RunState } from './state.js';
 import { leavesOf } from './tree.js';
 
@@ -57,7 +58,7 @@ export function report(state: RunState, engine: EngineState): string {
       `- **${criterion.id}**${criterion.priority === 'must' ? '' : ` (${criterion.priority})`}: ${flat(criterion.text)}\n  - ${HOW[how]}${how === 'open' ? '' : unique(evidence).slice(0, 3).map((line) => `\n  - ${short(line, 300)}`).join('')}`).join('\n')),
     section('What you changed on the way', list(changes)),
     section('Decisions', list([
-      ...(contract?.decisions ?? []).map((text) => flat(text)),
+      ...(contract?.decisions ?? []).map((decision) => flat(decisionText(decision))),
       ...(tree?.decisions ?? []).map(({ text, reason }) => `${flat(text)} Reason: ${short(reason, 200)}`),
     ])),
     section('Assumptions that turned out to be wrong', list((tree?.amendments ?? []).map(({ said, truth, evidence }) => `"${flat(said)}" became "${flat(truth)}", shown by \`${evidence.join('; ')}\``))),

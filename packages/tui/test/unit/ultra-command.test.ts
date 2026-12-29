@@ -215,7 +215,7 @@ describe('/ultra', () => {
     await until(() => /1 of 1 proven/u.test(screen()));
     const run = findRun(project);
     await until(() => readRun(run)!.engine.finished !== undefined);
-    expect(readRun(run)!.state.contract).toMatchObject({ contract: { decisions: [expect.stringContaining('German')] } });
+    expect(readRun(run)!.state.contract).toMatchObject({ contract: { decisions: [expect.objectContaining({ question: 'Which language?', value: 'German', source: 'user' })] } });
     panel!.handleInput!('\u001B');
     expect(panel).toBeUndefined();
     await flow.show('report');

@@ -29,6 +29,30 @@ export interface Question {
   readonly preset: string;
 }
 
+/** Where the value of a decision comes from. */
+export type DecisionSource =
+  /** Taken for the user, because nobody answered. */
+  | 'default'
+  /** Answered by the user at the start. */
+  | 'user'
+  /** Replaced by something the user said while the run was under way. */
+  | 'steer';
+
+/** One answered question. Kept whole: a steer can replace its value, and only the latest value stands. */
+export interface ContractDecision {
+  /** Stable for the whole run, so that a steer can name what it replaces. Never used twice. */
+  readonly id: string;
+  readonly question: string;
+  readonly value: string;
+  readonly source: DecisionSource;
+  /** A machine confirmed a correction of the value. It is still Ultra's decision, not the user's word. */
+  readonly corrected?: boolean;
+}
+
+/** One decision as one line, shown to people and told to models. Only the latest value, with where it comes from. */
+export const decisionText = ({ question, value, source, corrected }: ContractDecision): string =>
+  `${question} ${value}${source === 'default' ? (corrected === true ? ' (corrected)' : ' (default)') : source === 'steer' ? ' (steered)' : ''}`;
+
 export interface Contract {
   readonly title: string;
   /** The request, word for word. */
@@ -42,8 +66,8 @@ export interface Contract {
   readonly tests: readonly string[];
   readonly outOfScope: readonly string[];
   readonly questions: readonly Question[];
-  /** Answers of the user, and defaults that were taken for them. */
-  readonly decisions: readonly string[];
+  /** Answers of the user, and defaults that were taken for them. A steer replaces the value of one, it never adds a second. */
+  readonly decisions: readonly ContractDecision[];
   /** Highest number a criterion ever had, once criteria can disappear. */
   readonly lastId?: number;
 }
@@ -74,17 +98,17 @@ End with this JSON and nothing after it:
 
 export type ContractState =
   /** `n` counts all calls, so that a new question never gets an old answer. */
-  | { readonly at: 'write'; readonly n: number; readonly tries: number; readonly answers: readonly string[] }
+  | { readonly at: 'write'; readonly n: number; readonly tries: number; readonly answers: readonly ContractDecision[] }
   | { readonly at: 'critic'; readonly n: number; readonly tries: number; readonly contract: Contract; readonly author?: string }
   | { readonly at: 'ready'; readonly n: number; readonly contract: Contract }
-  | { readonly at: 'failed'; readonly n: number; readonly answers: readonly string[]; readonly reason: string };
+  | { readonly at: 'failed'; readonly n: number; readonly answers: readonly ContractDecision[]; readonly reason: string };
 
 const TRIES = 3;
 
 export const NEW_CONTRACT: ContractState = { at: 'write', n: 1, tries: 0, answers: [] };
 
 /** From the beginning, with what the user has decided so far. */
-export function rewrite(state: ContractState, answers?: readonly string[]): ContractState {
+export function rewrite(state: ContractState, answers?: readonly ContractDecision[]): ContractState {
   return { at: 'write', n: state.n + 1, tries: 0, answers: answers ?? ('answers' in state ? state.answers : state.contract.decisions) };
 }
 
@@ -100,7 +124,7 @@ export function contractActions(state: ContractState, goal: string, base: string
   });
   if (state.at === 'write') {
     const prompt = state.answers.length > 0
-      ? `${quoted('request', goal)}\n\nThe user has already answered questions. These answers are decided, do not ask again:\n${state.answers.map((line) => `- ${line}`).join('\n')}`
+      ? `${quoted('request', goal)}\n\nThe user has already answered questions. These answers are decided, do not ask again:\n${state.answers.map((answer) => `- ${decisionText(answer)}`).join('\n')}`
       : quoted('request', goal);
     return [look(`contract/write-${String(state.n)}`, 'planner', AUTHOR, prompt)];
   }
@@ -133,12 +157,18 @@ export function reduceContract(state: ContractState, goal: string, key: string, 
 
 /** Ends the questions: with answers of the user, or with the defaults. */
 export function answer(contract: Contract, answers: Readonly<Record<string, string>>): { contract: Contract; changed: boolean } {
-  const decided = contract.questions.map(({ id, question, preset }) => {
+  const decided = contract.questions.map(({ id, question, preset }, index) => {
     const given = answers[id]?.trim();
-    return { line: `${question} ${given || preset}${given ? '' : ' (default)'}`, changed: Boolean(given) && given !== preset };
+    const decision: ContractDecision = {
+      id: `D${String(contract.decisions.length + index + 1)}`,
+      question,
+      value: given || preset,
+      source: given ? 'user' : 'default',
+    };
+    return { decision, changed: Boolean(given) && given !== preset };
   });
   return {
-    contract: { ...contract, questions: [], decisions: [...contract.decisions, ...decided.map(({ line }) => line)] },
+    contract: { ...contract, questions: [], decisions: [...contract.decisions, ...decided.map(({ decision }) => decision)] },
     changed: decided.some(({ changed }) => changed),
   };
 }
@@ -149,7 +179,7 @@ const dicts = (value: unknown): readonly Record<string, unknown>[] =>
   Array.isArray(value) ? value.filter((entry): entry is Record<string, unknown> => typeof entry === 'object' && entry !== null) : [];
 const proofOf = (value: unknown): ContractCriterion['proof'] => (value === 'review' || value === 'human' ? value : 'machine');
 
-export function parseContract(text: string, goal: string, decisions: readonly string[] = []): Contract | undefined {
+export function parseContract(text: string, goal: string, decisions: readonly ContractDecision[] = []): Contract | undefined {
   const found = lastObject(text, ['criteria']);
   const criteria = dicts(found?.criteria).map((entry): ContractCriterion => ({
     id: '',

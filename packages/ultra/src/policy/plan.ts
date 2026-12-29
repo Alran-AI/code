@@ -5,7 +5,7 @@
  * with changes to the plan, so an answer that says nothing changes nothing.
  */
 
-import type { Contract, ContractCriterion } from './contract.js';
+import { decisionText, type Contract, type ContractCriterion } from './contract.js';
 import { lastObject, lines } from './parse.js';
 import type { Risk } from './types.js';
 
@@ -105,7 +105,7 @@ export function planPrompt({ contract, criteria, area, standing, decisions, news
     section('Interfaces', list(contract.interfaces)),
     section('Nobody may change', list(contract.forbidden)),
     section('Not part of it', list(contract.outOfScope)),
-    section('Decided', list([...contract.decisions, ...decisions.map(({ id, text, reason }) => `${id}: ${text} (${reason})`)])),
+    section('Decided', list([...contract.decisions.map(decisionText), ...decisions.map(({ id, text, reason }) => `${id}: ${text} (${reason})`)])),
     area ? section('You plan only this part', [
       area.goal,
       list([...area.criteria, ...area.completes.map((id) => `completes ${id}`)]),

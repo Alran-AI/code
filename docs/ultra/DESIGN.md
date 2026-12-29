@@ -117,9 +117,10 @@ supervisor and draw the same `board`. They never write the log. Whoever watches 
 process again when it is gone; a process that ends every time is reported, not waited for.
 
 **Talking.** A message is a file in the inbox. `steer` takes no short cut to
-a worker: it becomes a change of the contract, new or changed criteria get checks, and the plan follows. A
-message to a finished run opens it again. `ask` is answered by a model without tools from the log, on
-its own slot, so the work never waits for it.
+a worker: it becomes a change of the contract, new or changed criteria get checks, a decision the
+words contradict is replaced by them — only the latest value is told to anybody from then on — and
+the plan follows. A message to a finished run opens it again. `ask` is answered by a model without
+tools from the log, on its own slot, so the work never waits for it.
 
 **Plan only.** The run ends as `stopped` with contract and plan in its log. `resume` builds exactly that.
 The forecast is the range that earlier runs of this machine needed per criterion

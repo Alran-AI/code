@@ -9,7 +9,7 @@
  */
 
 import type { Action, SettledOutcome } from '../engine/index.js';
-import type { Contract, ContractCriterion } from './contract.js';
+import { decisionText, type Contract, type ContractCriterion } from './contract.js';
 import { checkFailure, notPassed, type CheckInput, type LookInput } from './exam.js';
 import type { JudgeCheck } from './judge.js';
 import { leafActions, provenCommit, reduceLeaf, resumeLeaf, startLeaf, type Estimates, type LeafState, type Settled, type WrongCheck } from './leaf.js';
@@ -324,7 +324,7 @@ function specOf(tree: Tree, node: LeafNode, { contract, must, checks, judge, app
     forbidden: contract.forbidden,
     interfaces: [...new Set([...contract.interfaces, ...task.interfaces])],
     decisions: [
-      ...contract.decisions,
+      ...contract.decisions.map(decisionText),
       ...tree.decisions.map(({ id, text }) => `${id}: ${text}`),
       ...contract.outOfScope.map((text) => `Not part of this: ${text}`),
       ...(entire ? contract.criteria.filter(({ priority }) => priority === 'could').map(({ text }) => `Optional, only if it is cheap: ${text}`) : []),

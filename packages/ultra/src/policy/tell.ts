@@ -1,6 +1,7 @@
 /** What happened, in lines a person can read. Works without color and in 80 columns. */
 
 import { NO_USAGE, addUsage, type EngineEvent } from '../engine/index.js';
+import { decisionText } from './contract.js';
 import { agreed, standing, type RunState } from './state.js';
 import { leavesOf } from './tree.js';
 
@@ -80,7 +81,7 @@ export function tellContract(state: RunState): readonly string[] {
   return [
     '', 'What has to be true at the end:',
     ...contract.criteria.map(({ id, text, priority }) => `  ${id} ${priority === 'must' ? '' : `(${priority}) `}${text}`),
-    ...contract.decisions.map((text) => `  Decided: ${text}`), '',
+    ...contract.decisions.map((decision) => `  Decided: ${decisionText(decision)}`), '',
   ];
 }
 

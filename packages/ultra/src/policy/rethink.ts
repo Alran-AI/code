@@ -8,7 +8,7 @@
  * request of the user and the answers they gave are never corrected.
  */
 
-import type { Contract } from './contract.js';
+import { decisionText, type Contract, type ContractDecision } from './contract.js';
 import { lastObject } from './parse.js';
 import type { PlanDecision } from './plan.js';
 import type { ProofCommand } from './types.js';
@@ -56,12 +56,12 @@ You are in a throwaway copy of the project as it is now; you may run anything in
 End with this JSON and nothing after it:
 {"wrong": [{"id": "S2", "truth": "the complete statement as it should have been", "evidence": [{"command": "head -1 data/input.csv", "expect": "^date;amount"}]}], "advice": "...", "question": ""}`;
 
-/** Defaults and corrections are marked; everything else is an answer of the user. */
-const byUser = (decision: string): boolean => !/\((?:default|corrected)\)$/u.test(decision);
+/** Defaults, corrections and steered values are not the user's own answers. */
+const byUser = (decision: ContractDecision): boolean => decision.source !== 'default';
 
 /** What can be corrected: everything Ultra decided by itself. */
 export function statements(contract: Contract, decisions: readonly PlanDecision[]): readonly Statement[] {
-  const own = [...contract.decisions.filter((text) => !byUser(text)), ...contract.interfaces, ...decisions.map(({ text }) => text)];
+  const own = [...contract.decisions.filter((decision) => !byUser(decision)).map(decisionText), ...contract.interfaces, ...decisions.map(({ text }) => text)];
   return own.map((text, index) => ({ id: `S${String(index + 1)}`, text }));
 }
 
@@ -75,7 +75,7 @@ export function rethinkPrompt(input: {
   const fixed = contract.decisions.filter(byUser);
   return [
     `## The request, word for word\n${contract.goal}`,
-    fixed.length > 0 ? `## The user decided\n${fixed.map((text) => `- ${text}`).join('\n')}` : '',
+    fixed.length > 0 ? `## The user decided\n${fixed.map((decision) => `- ${decisionText(decision)}`).join('\n')}` : '',
     `## What everybody was told\n${said.map(({ id, text }) => `${id}: ${text}`).join('\n') || 'Nothing besides the task.'}`,
     `## Where it is stuck\n<report>\n${story.replaceAll('</report', '< /report')}\n</report>`,
   ].filter((part) => part !== '').join('\n\n');
@@ -99,10 +99,23 @@ export function parseInsight(text: string, said: readonly Statement[]): Insight 
   return { corrections, advice, ...(question === '' ? {} : { question }) };
 }
 
+/** A correction replaces the value; the question it answers stays. */
+const correctedValue = (decision: ContractDecision, next: string): string => {
+  const truth = next.replace(/ \(corrected\)$/u, '');
+  const question = decision.question === '' ? '' : `${decision.question} `;
+  return truth.startsWith(question) ? truth.slice(question.length) : truth;
+};
+
 /** The contract with everything that turned out to be different. */
 export function amended(contract: Contract, amendments: readonly Amendment[]): Contract {
   if (amendments.length === 0) return contract;
   // One after the other: a correction can be corrected again.
   const now = (text: string): string => amendments.reduce((current, { said, truth }) => (current === said ? truth : current), text);
-  return { ...contract, interfaces: contract.interfaces.map(now), decisions: contract.decisions.map((text) => (byUser(text) ? text : now(text))) };
+  const corrected = (decision: ContractDecision): ContractDecision => {
+    const said = decisionText(decision);
+    const next = now(said);
+    // A corrected decision renders differently, so it can never match the same amendment twice.
+    return next === said ? decision : { ...decision, value: correctedValue(decision, next), corrected: true };
+  };
+  return { ...contract, interfaces: contract.interfaces.map(now), decisions: contract.decisions.map((decision) => (byUser(decision) ? decision : corrected(decision))) };
 }

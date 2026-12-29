@@ -1,5 +1,6 @@
 /** Questions of the user about a run, answered from what the log knows. */
 
+import { decisionText } from './contract.js';
 import { agreed, candidate, standing, type Ask, type RunState } from './state.js';
 
 export const NARRATOR = `Work is under way, and the person it is done for asks something about it. You get a summary of the log and a throwaway copy of the project with everything that is proven so far. You change nothing.
@@ -26,7 +27,7 @@ export function digest(state: RunState): string {
     section('What has to be true, and what is known about it', standing(state).map(({ criterion, state: how }) => `- ${criterion.id} [${how === 'open' ? 'not proven yet' : how === 'yours' ? 'only the user can judge it' : 'proven'}] ${criterion.text}`)),
     contract ? '' : 'The criteria are still being written. Nothing has been built.',
     section('What the words of the user changed', changes.map((text) => `- ${text}`)),
-    section('Decisions', [...(contract?.decisions ?? []), ...(tree?.decisions ?? []).map(({ text, reason }) => `${text} (${reason})`)].map((text) => `- ${short(text, 400)}`)),
+    section('Decisions', [...(contract?.decisions ?? []).map(decisionText), ...(tree?.decisions ?? []).map(({ text, reason }) => `${text} (${reason})`)].map((text) => `- ${short(text, 400)}`)),
     section('Assumptions that turned out to be wrong', (tree?.amendments ?? []).map(({ said, truth }) => `- "${said}" -> "${truth}"`)),
     section('Tasks', (tree?.leaves ?? []).map(({ task, state: node, past }) => {
       const leaf = node.at === 'building' ? node.leaf : past.at(-1);

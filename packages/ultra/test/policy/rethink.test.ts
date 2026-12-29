@@ -68,7 +68,11 @@ describe.concurrent('stepping back', () => {
 
 describe('what can be corrected', () => {
   const contract = {
-    goal: 'g', interfaces: ['node a.mjs'], decisions: ['Which currency? Euro (default)', 'Which year? 2025'],
+    goal: 'g', interfaces: ['node a.mjs'],
+    decisions: [
+      { id: 'D1', question: 'Which currency?', value: 'Euro', source: 'default' },
+      { id: 'D2', question: 'Which year?', value: '2025', source: 'user' },
+    ],
   } as unknown as Contract;
 
   it('is what Ultra decided by itself, never what the user said', () => {
@@ -76,9 +80,14 @@ describe('what can be corrected', () => {
     expect(said.map(({ text }) => text)).toEqual(['Which currency? Euro (default)', 'node a.mjs', 'amounts are cents']);
     const amendment = (from: string, truth: string) => ({ contract: true, said: from, truth, evidence: [] });
     const changed = amended(contract, [
-      amendment('Which currency? Euro (default)', 'Franken (corrected)'), amendment('Franken (corrected)', 'Dollar (corrected)'), amendment('Which year? 2025', '2024'),
+      amendment('Which currency? Euro (default)', 'Which currency? Franken (corrected)'),
+      amendment('Which currency? Franken (corrected)', 'Which currency? Dollar (corrected)'),
+      amendment('Which year? 2025', 'Which year? 2024'),
     ]);
-    expect(changed.decisions).toEqual(['Dollar (corrected)', 'Which year? 2025']);
+    expect(changed.decisions).toEqual([
+      { id: 'D1', question: 'Which currency?', value: 'Dollar', source: 'default', corrected: true },
+      { id: 'D2', question: 'Which year?', value: '2025', source: 'user' },
+    ]);
   });
 
   it('needs a known statement, another text and evidence', () => {

@@ -10,7 +10,7 @@
 import type { Action, SettledOutcome, Usage } from '../engine/index.js';
 import type { CheckInput, LookInput } from './exam.js';
 import type { WrongCheck } from './leaf.js';
-import type { Contract } from './contract.js';
+import { decisionText, type Contract } from './contract.js';
 import { lastObject } from './parse.js';
 import type { CheckReport, CheckResult, ProofCommand } from './types.js';
 
@@ -88,7 +88,7 @@ function brief(contract: Contract): string {
     `## The request\n${contract.goal}`,
     `## Criteria\n${lines(contract.criteria.map(({ id, text, proof, keeps }) => `${id} (${proof}${keeps ? ', keeps' : ''}): ${text}`))}`,
     `## Interfaces\n${lines(contract.interfaces)}`,
-    contract.decisions.length > 0 ? `## Decided\n${lines(contract.decisions)}` : '',
+    contract.decisions.length > 0 ? `## Decided\n${lines(contract.decisions.map(decisionText))}` : '',
   ].filter((part) => part !== '').join('\n\n');
 }
 

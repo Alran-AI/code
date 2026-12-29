@@ -16,6 +16,14 @@ const LATER: Play = {
   work: [{ run: GOOD, say: DONE }, { run: CLI, say: DONE }],
 };
 
+/** A contract with one question; with nobody to answer, the default stands. */
+const ASKED: Play = {
+  contract: [{ say: contractOf([VALUES, ERRORS], { questions: [{ question: 'Which currency?', options: ['Euro', 'Dollar'], default: 'Euro' }] }) }],
+  judge: [{ run: VALUES_CHECK + ERRORS_CHECK, say: { checks: [check('values', 'C1'), check('errors', 'C2')] } }, JUDGE],
+  work: [{ run: GOOD, say: DONE }],
+};
+const CURRENCY = 'Which currency?';
+
 describe.concurrent('what the user says on the way', () => {
   it('becomes a criterion with a check of its own while the work goes on', async () => {
     const { end, run, project, jobs } = await play(LATER, { goal }, [{ id: 'm1', kind: 'steer', body: WISH, during: 'build/all/1/work' }]);
@@ -44,6 +52,43 @@ describe.concurrent('what the user says on the way', () => {
     expect(run.changes).toEqual([`noted: ${WISH}`]);
     expect(jobs('clerk')).toHaveLength(3);
     expect(jobs('request').at(-1)!.prompt).toContain(WISH);
+  }, 120_000);
+
+  it('replaces the value a default decided, and tells everybody only the latest', async () => {
+    const messages = [
+      { id: 'm1', kind: 'steer' as const, body: 'The amounts are in Dollar, not Euro.', during: 'judge/v1/write-1' },
+      { id: 'm2', kind: 'steer' as const, body: 'Make that Yen in the end.', during: 'judge/v1/write-1' },
+    ];
+    const { end, run, jobs } = await play({
+      ...ASKED,
+      clerk: [
+        { say: { decide: [{ id: 'D1', value: 'Dollar' }], summary: 'the currency is Dollar now' } },
+        { say: { decide: [{ id: 'D1', value: 'Yen' }], summary: 'the currency is Yen now' } },
+      ],
+    }, {}, messages);
+    expect(end.status).toBe('succeeded');
+    // One decision, one value: the last word of the user, and where it comes from.
+    expect(run.contract.contract.decisions).toEqual([{ id: 'D1', question: CURRENCY, value: 'Yen', source: 'steer' }]);
+    expect(run.changes).toEqual([
+      `D1 now decides: ${CURRENCY} Dollar (steered, before: Euro)`,
+      `D1 now decides: ${CURRENCY} Yen (steered, before: Dollar)`,
+    ]);
+    // The builders and the judge are told the steered value; the old default is gone.
+    const work = jobs('work').at(-1)!.prompt;
+    expect(work).toContain(`${CURRENCY} Yen (steered)`);
+    expect(work).not.toContain('Euro (default)');
+    expect(work).not.toContain('Dollar (steered)');
+    expect(jobs('judge').at(-1)!.prompt).toContain(`${CURRENCY} Yen (steered)`);
+    expect(jobs('judge').at(-1)!.prompt).not.toContain('Euro (default)');
+  }, 120_000);
+
+  it('leaves the decisions alone when the words replace none of them', async () => {
+    const { run, jobs } = await play({ ...ASKED, clerk: [{ say: { add: [], change: [], drop: [], interfaces: { add: [], drop: [] }, summary: 'a remark about how to work' } }] }, {}, [
+      { id: 'm1', kind: 'steer', body: 'Take your time with the error messages.', during: 'judge/v1/write-1' },
+    ]);
+    expect(run.contract.contract.decisions).toEqual([{ id: 'D1', question: CURRENCY, value: 'Euro', source: 'default' }]);
+    expect(run.changes).toEqual(['noted: Take your time with the error messages.']);
+    expect(jobs('work').at(-1)!.prompt).toContain(`${CURRENCY} Euro (default)`);
   }, 120_000);
 
   it('answers a question about a finished run and changes nothing', async () => {
@@ -97,5 +142,26 @@ describe('a change of the contract', () => {
   it('does not let a contract become empty, and says nothing when nothing changes', () => {
     expect(read({ add: [], change: [], drop: ['C1'] })).toBeUndefined();
     expect(read({ add: [], change: [{ id: 'C1', text: 'a prints the number' }], drop: [] })!.different).toEqual([]);
+  });
+
+  it('replaces the value of a decision, and keeps only the latest of two', () => {
+    const decided: Contract = { ...contract, decisions: [{ id: 'D1', question: CURRENCY, value: 'Euro', source: 'default' }] };
+    const read2 = (answer: object, from = decided) => parseChange(JSON.stringify(answer), from);
+    const first = read2({ decide: [{ id: 'D1', value: 'Dollar' }], summary: 'Dollar now' })!;
+    expect(first.contract.decisions).toEqual([{ id: 'D1', question: CURRENCY, value: 'Dollar', source: 'steer' }]);
+    expect(first.different).toEqual([`D1 now decides: ${CURRENCY} Dollar (steered, before: Euro)`]);
+    const second = read2({ decide: [{ id: 'D1', value: 'Yen' }], summary: 'Yen now' }, first.contract)!;
+    expect(second.contract.decisions).toEqual([{ id: 'D1', question: CURRENCY, value: 'Yen', source: 'steer' }]);
+    expect(second.different).toEqual([`D1 now decides: ${CURRENCY} Yen (steered, before: Dollar)`]);
+  });
+
+  it('leaves a decision alone that the words do not answer differently', () => {
+    const decided: Contract = { ...contract, decisions: [{ id: 'D1', question: CURRENCY, value: 'Euro', source: 'default' }] };
+    const read2 = (answer: object) => parseChange(JSON.stringify(answer), decided)!;
+    for (const answer of [{ decide: [{ id: 'D9', value: 'Dollar' }] }, { decide: [{ id: 'D1', value: 'Euro' }] }, { decide: [{ id: 'D1', value: '' }] }]) {
+      const change = read2(answer);
+      expect(change.contract.decisions).toEqual(decided.decisions);
+      expect(change.different).toEqual([]);
+    }
   });
 });

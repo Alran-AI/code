@@ -7,7 +7,7 @@
 
 import type { Action, Decision, EndStatus, InboxMessage, Policy, PolicyEvent, PolicyView, SettledOutcome } from '../engine/index.js';
 import { askPrompt, digest, NARRATOR } from './ask.js';
-import { answer, contractActions, NEW_CONTRACT, reduceContract, rewrite } from './contract.js';
+import { answer, contractActions, decisionText, NEW_CONTRACT, reduceContract, rewrite } from './contract.js';
 import { examActions, NEW_EXAM, notPassed, reduceExam, type CheckInput, type LookInput, type Subject } from './exam.js';
 import { correctJudge, judgeActions, judgeName, NEW_JUDGE, reduceJudge } from './judge.js';
 import { authorsOf } from './leaf.js';
@@ -150,10 +150,11 @@ function steered(state: RunState, key: string, outcome: SettledOutcome): RunStat
   if (!steer || !contract || state.contract.at !== 'ready' || key !== steerKey(state)) return state;
   const change = outcome.status === 'ok' ? parseChange(String(outcome.value), contract) : undefined;
   if (!change && steer.tries + 1 < STEER_TRIES) return { ...state, steers: [{ ...steer, tries: steer.tries + 1 }, ...steers] };
-  // Whatever a model makes of it, everybody gets the words themselves.
+  // Whatever a model makes of it, everybody gets the words themselves. A decision the words
+  // answer differently is replaced inside the contract, so the old value stops being told to anyone.
   const next = change?.contract ?? contract;
   const different = change?.different ?? [];
-  const decided = { ...next, goal: requestWith(state.input.goal, state.words), decisions: [...next.decisions, `The user said later: ${steer.text}`] };
+  const decided = { ...next, goal: requestWith(state.input.goal, state.words) };
   const news = `The user says: "${steer.text}"${different.length > 0 ? `\n\nThis changes what has to be true:\n${different.join('\n')}\n\nChange the plan accordingly, merged work included.` : '\n\nThis changes nothing about what has to be true. Change the plan if it changes the way there.'}`;
   const landed: RunState = {
     ...state,
@@ -264,7 +265,7 @@ function product(state: RunState): Subject | undefined {
       scope: ['**'],
       interfaces: contract.interfaces,
       decisions: [
-        ...contract.decisions,
+        ...contract.decisions.map(decisionText),
         ...tree.decisions.map(({ id, text }) => `${id}: ${text}`),
         ...contract.outOfScope.map((text) => `Not part of this: ${text}`),
       ],
