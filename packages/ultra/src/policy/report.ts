@@ -82,10 +82,12 @@ export function report(state: RunState, engine: EngineState): string {
 
 const amount = ({ usd, tokens, requests }: Usage): string => `$${usd.toFixed(2)} | ${tokens.toLocaleString('en-US')} | ${requests.toLocaleString('en-US')}`;
 
-function costs(state: RunState, { spent, spentByRole, limits, createdAt, finished }: EngineState, proven: number): string {
-  const rows = [...spentByRole].sort(([, a], [, b]) => b.tokens - a.tokens).map(([role, usage]) => `| ${role} | ${amount(usage)} |`);
+function costs(state: RunState, { spent, spentByRole, limits, createdAt, finished, models }: EngineState, proven: number): string {
+  const usedBy = (role: string): string =>
+    [...new Set(models.filter((choice) => choice.role === role).map(({ endpoint, model }) => `${endpoint}/${model}`))].join(', ');
+  const rows = [...spentByRole].sort(([, a], [, b]) => b.tokens - a.tokens).map(([role, usage]) => `| ${role} | ${amount(usage)} | ${usedBy(role) || 'none seen'} |`);
   return [
-    `| Role | Money | Tokens | Requests |\n|---|---|---|---|\n${rows.join('\n')}\n| **all** | ${amount(spent)} |`,
+    `| Role | Money | Tokens | Requests | Model |\n|---|---|---|---|---|\n${rows.join('\n')}\n| **all** | ${amount(spent)} | |`,
     [
       limits.usd === null ? '' : `The limit was $${String(limits.usd)}.`,
       proven > 0 ? `That is $${(spent.usd / proven).toFixed(3)} and ${Math.round(spent.tokens / proven).toLocaleString('en-US')} tokens for each proven criterion.` : '',

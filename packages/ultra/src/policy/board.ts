@@ -18,6 +18,8 @@ export interface Board {
   readonly usd: number;
   readonly limitUsd: number | null;
   readonly elapsedMs: number;
+  /** The models the workers used, as `endpoint/model`, in the order the run first used them. */
+  readonly models: readonly string[];
   readonly now: readonly string[];
   readonly proof: readonly string[];
   readonly next: readonly string[];
@@ -45,6 +47,7 @@ export function board(state: RunState, engine: EngineState, input: { readonly no
     usd: engine.spent.usd,
     limitUsd: engine.limits.usd,
     elapsedMs: (finished?.at ?? input.now) - engine.createdAt,
+    models: engine.models.filter(({ role }) => role === 'worker').map(({ endpoint, model }) => `${endpoint}/${model}`),
     now: nowLines(state, engine, status),
     proof: proofLines(state),
     next: finished ? [] : nextLines(state),
@@ -162,7 +165,7 @@ export function drawBoard(view: Board, width = 80): readonly string[] {
   const head = left >= 10
     ? [`Ultra  ${title}${' '.repeat(width - LABEL - widthOf(title) - widthOf(right))}${right}`]
     : [fit(`Ultra  ${view.title}`, width), fit(`       ${right.replaceAll('    ', '  ')}`, width)];
-  const rows = ([['Now', view.now], ['Proof', view.proof], ['Next', view.next], ['You', view.you]] as const).flatMap(([label, lines]) => {
+  const rows = ([['Now', view.now], ['Proof', view.proof], ['Models', view.models], ['Next', view.next], ['You', view.you]] as const).flatMap(([label, lines]) => {
     // What the user has to do is never cut off.
     const whole = label === 'You';
     const shown = whole || lines.length <= SHOWN ? lines : [...lines.slice(0, SHOWN - 1), `and ${String(lines.length - SHOWN + 1)} more`];
@@ -188,6 +191,7 @@ export function readBoard(view: Board): readonly string[] {
     `Ultra run ${harmless(view.title)}, ${view.status === 'left' ? 'left alone' : view.status}. ${view.total === 0 ? 'Nothing is proven yet' : `${String(view.proven)} of ${String(view.total)} criteria are proven`}. ${view.usd.toFixed(2)} dollars used${view.limitUsd === null ? '' : ` of ${String(view.limitUsd)}`}. Time: ${duration(view.elapsedMs)}.`,
     ...part('Now', view.now),
     ...part('Proof', view.proof),
+    ...part('Models', view.models),
     ...part('Next', view.next),
     ...part('For you to do', view.you),
   ];

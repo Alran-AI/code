@@ -19,6 +19,7 @@ const PLAN: Part = { say: { tasks: [
 
 const VIEW: Board = {
   runId: 'r1', title: 'invoice-import', status: 'running', proven: 7, total: 11, usd: 1.84, limitUsd: 5, elapsedMs: 11_520_000,
+  models: ['local/claude-opus-4-6', 'local/gpt-5.6-terra'],
   now: ['Reading credit notes · second attempt after: a rounding error'], proof: ['7 of 11 checks pass, with 3 parts put together'], next: ['Bank export', 'The full check of the finished product'], you: ['Nothing needed'],
 };
 
@@ -48,6 +49,8 @@ describe('the board', () => {
       'Ultra  invoice-import                    7 of 11 proven    $1.84 of $5    3h 12m',
       'Now    Reading credit notes · second attempt after: a rounding error',
       'Proof  7 of 11 checks pass, with 3 parts put together',
+      'Models local/claude-opus-4-6',
+      '       local/gpt-5.6-terra',
       'Next   Bank export',
       '       The full check of the finished product',
       'You    Nothing needed',
@@ -68,6 +71,7 @@ describe('the board', () => {
       'Ultra run invoice-import, running. 7 of 11 criteria are proven. 1.84 dollars used of 5. Time: 3h 12m.',
       'Now: Reading credit notes, second attempt after: a rounding error.',
       'Proof: 7 of 11 checks pass, with 3 parts put together.',
+      'Models: local/claude-opus-4-6. local/gpt-5.6-terra.',
       'Next: Bank export. The full check of the finished product.',
       'For you to do: Nothing needed.',
     ]);
@@ -87,6 +91,7 @@ describe('the report', () => {
     expect(text).toContain('Red before this run already, and not looked at: `lint`');
     expect(text).toMatch(/Lessons you could keep[\s\S]*npm run lint always fails here/u);
     expect(text).toMatch(/\| worker \| \$/u);
+    expect(text).toMatch(/\| worker \|.*free\/(?:cheap|other) \|/u);
     expect(text).not.toContain('SECRET');
     expect(git(project, 'status', '--porcelain')).toBe('');
   }, 120_000);

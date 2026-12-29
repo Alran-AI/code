@@ -59,6 +59,12 @@ export interface EngineState {
   readonly unusable: ReadonlyMap<string, string>;
   readonly spent: Usage;
   readonly spentByRole: ReadonlyMap<string, Usage>;
+  /**
+   * Every distinct model this run started an effect with, in the order first seen.
+   * The effect map only keeps the latest choice per key and a fallback overwrites
+   * it, so the log of choices is collected here instead, for whoever reports on a run.
+   */
+  readonly models: readonly ModelChoice[];
   /** Ids of messages already in the log; a second delivery is ignored. */
   readonly seenMessages: ReadonlySet<string>;
   /** Set while the run rests with nothing in flight. */
@@ -96,6 +102,7 @@ export function initialState(): EngineState {
     unusable: new Map(),
     spent: NO_USAGE,
     spentByRole: new Map(),
+    models: [],
     seenMessages: new Set(),
   };
 }
@@ -115,6 +122,11 @@ function backoff(first: number, max: number, strikes: number): number {
 
 export function modelKey(choice: { readonly endpoint: string; readonly model: string }): string {
   return `${choice.endpoint} ${choice.model}`;
+}
+
+/** Two choices are the same model for a role when role, endpoint and model all match. */
+function sameModel(a: ModelChoice, b: ModelChoice): boolean {
+  return a.role === b.role && a.endpoint === b.endpoint && a.model === b.model;
 }
 
 export function endpointOf(state: EngineState, id: string): EndpointState {
@@ -239,16 +251,20 @@ function apply(state: EngineState, event: EngineEvent): EngineState {
       return { ...state, runId: event.runId, createdAt: event.at, limits: event.limits };
 
     case 'effect.intent': {
-      const next = setEffect(state, event.action.key, {
+      const { model } = event;
+      const remembered = model && !state.models.some((used) => sameModel(used, model))
+        ? { ...state, models: [...state.models, model] }
+        : state;
+      const next = setEffect(remembered, event.action.key, {
         action: event.action,
         status: 'running',
         run: event.run,
         startedAt: event.at,
-        ...(event.model ? { model: event.model } : {}),
+        ...(model ? { model } : {}),
       });
-      if (!event.model) return next;
-      const endpoint = endpointOf(next, event.model.endpoint);
-      return withEndpoint(next, event.model.endpoint, {
+      if (!model) return next;
+      const endpoint = endpointOf(next, model.endpoint);
+      return withEndpoint(next, model.endpoint, {
         ...endpoint,
         // A cooldown that has passed is over as soon as somebody calls again.
         health: endpoint.health === 'cooling' ? 'ok' : endpoint.health,
