@@ -64,13 +64,17 @@ and `report`.
 Ultra  invoice-import                    7 of 11 proven    $1.84 of $5    3h 12m
 Now    Reading credit notes · second attempt after: a rounding error
 Proof  7 of 11 checks pass, with 3 parts put together
+Models local/claude-opus-4-6
+       local/gpt-5.6-terra
 Next   Bank export
        The full check of the finished product
 You    Nothing needed
 ```
 
 It counts proven criteria, not finished tasks: a criterion is proven when its check passes on the
-merged result. The last line says whether you have to do something.
+merged result. The Models lines name the models the workers used, so runs can be compared afterwards
+by what they cost and what they proved. The last line says whether you have to do something.
+The report's cost table names the model of every role.
 
 ## Models
 
