@@ -153,7 +153,11 @@ function steered(state: RunState, key: string, outcome: SettledOutcome): RunStat
   // Whatever a model makes of it, everybody gets the words themselves.
   const next = change?.contract ?? contract;
   const different = change?.different ?? [];
-  const decided = { ...next, goal: requestWith(state.input.goal, state.words), decisions: [...next.decisions, `The user said later: ${steer.text}`] };
+  // A steer that changes what has to be true invalidates every default that
+  // was taken for an open question: the assumptions under which it was taken
+  // no longer hold. The user's words are part of the request from now on.
+  const kept = next.decisions.filter((text) => !/ \(default\)$/u.test(text));
+  const decided = { ...next, goal: requestWith(state.input.goal, state.words), decisions: [...kept, `The user said later: ${steer.text}`] };
   const news = `The user says: "${steer.text}"${different.length > 0 ? `\n\nThis changes what has to be true:\n${different.join('\n')}\n\nChange the plan accordingly, merged work included.` : '\n\nThis changes nothing about what has to be true. Change the plan if it changes the way there.'}`;
   const landed: RunState = {
     ...state,
