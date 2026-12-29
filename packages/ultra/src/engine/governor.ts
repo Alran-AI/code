@@ -210,7 +210,10 @@ function pickModel(
         ? endpointReady(state, ref.endpoint, config, now, startedOn.get(ref.endpoint) ?? 0)
         : ({ reason: 'no-model', detail: `${ref.model} cannot be used: ${refused}` } as const);
     if (verdict === true) {
-      return { model: { role: need.role, model: ref.model, endpoint: ref.endpoint } };
+      // Reaching an avoided model means the fallback above took us here: the
+      // wish for another model could not be honoured. Say so in the choice.
+      const selfReview = need.avoid?.includes(ref.model) === true;
+      return { model: { role: need.role, model: ref.model, endpoint: ref.endpoint, ...(selfReview ? { selfReview } : {}) } };
     }
     first ??= verdict;
     if (wakeTime(verdict) < wakeTime(earliest)) earliest = verdict;

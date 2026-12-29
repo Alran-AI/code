@@ -57,6 +57,8 @@ interface Running {
   startedAt: number;
   model?: string;
   role?: string;
+  /** The step's model is the author's own: the review is not independent. */
+  selfReview?: boolean;
 }
 
 /** Steps that have been started and have no result yet. */
@@ -67,7 +69,9 @@ export function runningSteps(events: readonly EngineEvent[]): Running[] {
       running.set(event.action.key, {
         key: event.action.key,
         startedAt: event.at,
-        ...(event.model ? { model: event.model.model, role: event.model.role } : {}),
+        ...(event.model
+          ? { model: event.model.model, role: event.model.role, ...(event.model.selfReview === true ? { selfReview: true } : {}) }
+          : {}),
       });
     } else if (event.type === 'effect.result' || event.type === 'effect.lost') {
       running.delete(event.key);
@@ -124,14 +128,17 @@ export function detail(read: RunRead, driven: boolean, now: number): RunDetail {
   const lastEvent = events.at(-1)?.at ?? engine.createdAt;
   const steps = engine.finished
     ? []
-    : runningSteps(events).map((step): RunStep => ({
-        key: step.key,
-        label: policy.describe(step.key, true) ?? step.key,
-        ...(step.model ? { model: step.model } : {}),
-        ...(step.role ? { role: step.role } : {}),
-        startedAt: step.startedAt,
-        stuck: now - Math.max(step.startedAt, lastEvent) >= STUCK_AFTER_MS,
-      }));
+    : runningSteps(events).map((step): RunStep => {
+        const said = policy.describe(step.key, true) ?? step.key;
+        return {
+          key: step.key,
+          label: step.selfReview === true ? policy.selfReviewLabel(step.key, said) : said,
+          ...(step.model ? { model: step.model } : {}),
+          ...(step.role ? { role: step.role } : {}),
+          startedAt: step.startedAt,
+          stuck: now - Math.max(step.startedAt, lastEvent) >= STUCK_AFTER_MS,
+        };
+      });
   const contract =
     policy.agreed(state) ?? (state.contract.at === 'ready' ? state.contract.contract : undefined);
   const standing = new Map(policy.standing(state).map((entry) => [entry.criterion.id, entry.state]));
