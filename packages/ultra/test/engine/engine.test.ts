@@ -425,13 +425,14 @@ describe('the loop', () => {
   });
 });
 
+
 describe('the models a run used', () => {
   const LIMITS = { usd: null, tokens: null, requests: null, deadline: null };
   const event = (seq: number, body: EngineEventBody): EngineEvent => ({ ...body, seq, at: 1_700_000_000_000 + seq });
   const intent = (seq: number, key: string, model?: ModelChoice): EngineEvent =>
     event(seq, { type: 'effect.intent', action: { key, kind: 'model', input: null }, run: 1, ...(model ? { model } : {}) });
 
-  it('collects every distinct model, with its role, in the order first seen', () => {
+  it('collects every distinct model, with its role, in first-seen order', () => {
     const state = foldAll([
       event(1, { type: 'run.created', runId: 'r1', limits: LIMITS, input: null }),
       intent(2, 'build/a/1/work', { role: 'worker', model: 'one', endpoint: 'pool' }),
@@ -447,15 +448,13 @@ describe('the models a run used', () => {
     ]);
   });
 
-  it('records only what the log says: no capability is guessed from a model name', () => {
+  it('records only the model identity present in the event, never inferred capabilities', () => {
     const state = foldAll([
       event(1, { type: 'run.created', runId: 'r1', limits: LIMITS, input: null }),
       intent(2, 'build/a/1/work', { role: 'worker', model: 'gpt-5.6-terra', endpoint: 'pool' }),
     ]);
     const [only] = state.models;
     expect(only).toBeDefined();
-    // A choice is role, model and endpoint, and nothing else. The log holds no
-    // capability signal, so a run never claims to know what a model can do.
     expect(Object.keys(only!).sort()).toEqual(['endpoint', 'model', 'role']);
     expect('capability' in only!).toBe(false);
   });

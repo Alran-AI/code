@@ -59,11 +59,7 @@ export interface EngineState {
   readonly unusable: ReadonlyMap<string, string>;
   readonly spent: Usage;
   readonly spentByRole: ReadonlyMap<string, Usage>;
-  /**
-   * Every distinct model this run started an effect with, in the order first seen.
-   * The effect map only keeps the latest choice per key and a fallback overwrites
-   * it, so the log of choices is collected here instead, for whoever reports on a run.
-   */
+  /** Distinct role/endpoint/model choices seen in effect intents, in first-seen order. */
   readonly models: readonly ModelChoice[];
   /** Ids of messages already in the log; a second delivery is ignored. */
   readonly seenMessages: ReadonlySet<string>;

@@ -70,6 +70,13 @@ export interface ModelChoice {
   readonly role: string;
   readonly model: string;
   readonly endpoint: string;
+  /**
+   * The action asked to avoid this very model (its `avoid` list, e.g. the
+   * author's model for a review) and no other was configured, so the wish
+   * could not be honoured. A review by this model is self-review, not
+   * independent, and the surfaces say so.
+   */
+  readonly selfReview?: boolean;
 }
 
 /**
