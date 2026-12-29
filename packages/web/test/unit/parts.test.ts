@@ -139,6 +139,13 @@ it('finds running steps and adds up cost per role from the run log', () => {
   expect(costsByRole(events as never)).toEqual([{ role: 'worker', model: 'm', usd: 0.5, tokens: 100, requests: 2 }]);
 });
 
+it('carries the self-review mark from the run log into the running step', () => {
+  const events = [
+    { type: 'effect.intent', seq: 1, at: 10, run: 1, action: { key: 'contract/critic-1', kind: 'k', input: null }, model: { role: 'critic', model: 'm', endpoint: 'e', selfReview: true } },
+  ] as const;
+  expect(runningSteps(events as never)).toEqual([{ key: 'contract/critic-1', startedAt: 10, model: 'm', role: 'critic', selfReview: true }]);
+});
+
 it('sums usage per model and day and attaches the measured speed', () => {
   const ts = Date.parse('2026-01-02T10:00:00Z');
   const row = { model: 'p/m', ts, inputTokens: 10, outputTokens: 5, costUsd: 0.1 };

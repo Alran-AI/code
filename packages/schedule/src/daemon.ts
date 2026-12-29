@@ -73,7 +73,11 @@ export async function runDaemon(input: {
   let complaint = '';
   try {
     stamp(`scheduler ${input.version} started (process ${process.pid})`);
+    // Keep fast ticks on a fixed start-to-start cadence. If a tick overruns the
+    // period, leave one full period after it completes rather than immediately looping.
+    const period = input.tickMs ?? TICK_MS;
     while (!ended && !input.signal?.aborted) {
+      const started = Date.now();
       try {
         await input.tick();
         complaint = '';
@@ -86,7 +90,11 @@ export async function runDaemon(input: {
       writeAtomic(stateFile(dataDir), JSON.stringify({ pid: process.pid, lastTickAt: Date.now(), version: input.version }));
       if (ended) break;
       await new Promise<void>((done) => {
-        const timer = setTimeout(done, input.tickMs ?? TICK_MS);
+        const elapsed = Date.now() - started;
+        // Fast ticks wait only for the remaining part of the period. Slow ticks
+        // wait one full period after completing, avoiding an immediate retry loop.
+        const delay = elapsed > period ? period : period - elapsed;
+        const timer = setTimeout(done, delay);
         wake = () => {
           clearTimeout(timer);
           done();

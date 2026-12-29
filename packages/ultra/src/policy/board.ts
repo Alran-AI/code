@@ -5,7 +5,7 @@
 
 import type { EngineState } from '../engine/index.js';
 import { agreed, standing, type RunState } from './state.js';
-import { describe } from './tell.js';
+import { describe, isJudgingStep, selfReviewLabel } from './tell.js';
 import type { LeafNode } from './tree.js';
 
 export interface Board {
@@ -60,18 +60,27 @@ function nowLines(state: RunState, engine: EngineState, status: Board['status'])
     return [`Waiting without any cost: ${(engine.resting?.wakes ?? []).map((wake) => `${wake.why}${'at' in wake ? `, next try at ${clock(wake.at)}` : ''}`).join('; ') || 'for a message'}`];
   }
   const leaves = state.tree?.leaves ?? [];
-  const running = [...engine.effects.values()].filter((effect) => effect.status === 'running').map(({ action }) => action.key);
+  const running = [...engine.effects.values()].filter((effect) => effect.status === 'running');
   const lines = leaves.flatMap((node) => {
-    const mine = running.filter((key) => new RegExp(`^(?:build|merge)/${node.task.id.replaceAll('.', '\\.')}(?:~\\d+)?\\+?/`, 'u').test(key));
-    return mine.length > 0 ? [`${name(node.task.goal)} · ${phase(node, mine)}`] : [];
+    const mine = running.filter((effect) => new RegExp(`^(?:build|merge)/${node.task.id.replaceAll('.', '\\.')}(?:~\\d+)?\\+?/`, 'u').test(effect.action.key));
+    if (mine.length === 0) return [];
+    const keys = mine.map(({ action }) => action.key);
+    // A review by the task's own author is not a review, and the board says so.
+    const selfReview = mine.some(({ action, model }) => model?.selfReview === true && isJudgingStep(action.key));
+    return [`${name(node.task.goal)} · ${phase(node, keys, selfReview)}`];
   });
-  const others = running.filter((key) => !/^(?:build|merge)\//u.test(key)).flatMap((key) => describe(key, true) ?? []);
+  const others = running
+    .filter(({ action }) => !/^(?:build|merge)\//u.test(action.key))
+    .flatMap(({ action, model }) => {
+      const said = describe(action.key, true);
+      return said ? [model?.selfReview === true ? selfReviewLabel(action.key, said) : said] : [];
+    });
   return [...new Set([...lines, ...others])].map((line) => line.charAt(0).toUpperCase() + line.slice(1));
 }
 
-function phase({ state }: LeafNode, keys: readonly string[]): string {
+function phase({ state }: LeafNode, keys: readonly string[], selfReview: boolean): string {
   if (keys.some((key) => key.startsWith('merge/'))) return 'being put together with the rest';
-  if (!keys.some((key) => key.endsWith('/work'))) return 'being checked';
+  if (!keys.some((key) => key.endsWith('/work'))) return selfReview ? 'being checked (self-review, not independent)' : 'being checked';
   const attempts = state.at === 'building' ? state.leaf.attempts : [];
   if (attempts.length < 2) return 'being built';
   const failure = attempts.findLast((attempt) => attempt.failure)?.failure?.text;
