@@ -143,11 +143,7 @@ Commands without a run id mean the run of this project.`);
       finished.forEach((run) => {
         const worker = run.worker ?? '(your default model)';
         const line = `${screenReader ? 'Run ' : ''}${run.runId}  ${worker}  ${run.status}  ${run.proven}/${run.criteria} criteria`;
-        if (screenReader) {
-          say(line, run.project);
-        } else {
-          say(line);
-        }
+        say(line);
       });
     }));
 
