@@ -10,6 +10,8 @@ export interface PastRun {
   readonly runId: string;
   readonly status: string;
   readonly strategy: string;
+  /** The models that built, as <provider>/<model> separated by commas. */
+  readonly worker?: string;
   /** Criteria that decide about success, and how many of them were proven. */
   readonly criteria: number;
   readonly proven: number;
@@ -27,6 +29,7 @@ export function remember(state: RunState, engine: EngineState, home = ultraHome(
     runId: state.runId,
     status: engine.finished.status,
     strategy: state.input.approach?.main ?? 'build',
+    worker: state.input.worker?.map(({ endpoint, model }) => `${endpoint}/${model}`).join(','),
     criteria: required(contract).length,
     proven: standing(state).filter(({ state: how, criterion }) => (how === 'checked' || how === 'reviewed') && criterion.priority !== 'could').length,
     usd: engine.spent.usd,

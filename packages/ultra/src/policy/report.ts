@@ -41,6 +41,7 @@ export function report(state: RunState, engine: EngineState): string {
     finished
       ? `**${finished.status}**: ${flat(finished.reason)}. ${all.length > 0 ? `${String(all.length - open.length - extra.length - yours.length)} of ${String(all.length - extra.length - yours.length)} criteria are proven.` : ''}`
       : 'This run is still under way. This is its state now.',
+    section('The worker', `Built with ${input.worker?.map(({ endpoint, model }) => `${endpoint}/${model}`).join(', ') ?? 'the default model'}.`),
     section('In two minutes', list([
       ...(branch ? [
         `The result is on the branch \`${branch}\`. Your own branch was not touched.`,

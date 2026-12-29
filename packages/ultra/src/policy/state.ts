@@ -1,6 +1,6 @@
 /** What is known about a run, and what can be read from it. */
 
-import type { EndStatus } from '../engine/index.js';
+import type { EndStatus, ModelRef } from '../engine/index.js';
 import type { Contract, ContractCriterion, ContractState } from './contract.js';
 import type { Exam } from './exam.js';
 import type { JudgeCheck, JudgeState } from './judge.js';
@@ -30,6 +30,8 @@ export interface RunInput {
   readonly without?: readonly Omission[];
   /** Pre-existing red tests are not a blocker; the user said so explicitly. */
   readonly allowRedBaseline: boolean;
+  /** The models that build. Never empty: defaults to the user's default model. */
+  readonly worker?: readonly ModelRef[];
 }
 
 /** Waits for `command`, and says where the project stands then. */

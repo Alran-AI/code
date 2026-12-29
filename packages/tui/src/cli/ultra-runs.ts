@@ -169,6 +169,7 @@ export async function startRun(cwd: string, options: StartOptions): Promise<Run>
       goal: options.goal.trim(),
       ask: options.ask,
       allowRedBaseline: options.allowRedBaseline ?? false,
+      worker: workers,
       gates: [...gates.test, ...gates.lint, ...gates.build].map((command) => ({ id: command, command })),
       estimates: { work: estimate, look: estimate },
       approach: { main, known },
