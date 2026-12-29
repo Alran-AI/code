@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { replay, type EngineEvent } from '../../src/engine/index.js';
-import { board, drawBoard, readBoard, report, runPolicy, type Board } from '../../src/policy/index.js';
+import { board, drawBoard, readBoard, report, runPolicy, tell, type Board } from '../../src/policy/index.js';
 import { git } from '../node/helpers.js';
 import { GOOD, type Part } from './leaf-lab.js';
 import { approve, CLI, COMMAND, contractOf, criterion, DONE, ERRORS, play, VALUES } from './run-lab.js';
@@ -33,6 +33,33 @@ describe('the board', () => {
     expect(late).toMatchObject({ proven: 2, proof: ['2 of 3 checks pass, with 1 part put together'], now: ['Write the command · being built'] });
     expect(seen(log)).toMatchObject({ status: 'succeeded', proven: 3, next: [], you: ['Look at the branch ultra/r1, then merge it if you like it'] });
     expect(seen(until(log, 'build/cli/1/work'), false)).toMatchObject({ status: 'left', you: ['Go on with: alran ultra resume r1'] });
+  }, 120_000);
+
+  it('says self-review, not independent when the only model reviews the work that wrote it', async () => {
+    // One model for every role: every review is by the author's own model (issue #153).
+    const { log } = await play(
+      { plan: [PLAN], work: [{ run: GOOD, say: DONE, for: 'the function' }, { run: CLI, say: DONE, for: 'the command' }] },
+      {}, [], 50, undefined, undefined,
+      { roles: { default: [{ model: 'solo', endpoint: 'free' }] } },
+    );
+
+    // The contract critic is the first review, and it is by the contract writer's own model.
+    const firstCritic = log.find((event) => event.type === 'effect.intent' && /^contract\/critic-\d+$/u.test(event.action.key));
+    expect(firstCritic).toBeDefined();
+    const critic = until(log, firstCritic!.action.key);
+    const begun = critic.at(-1)!;
+    expect(begun.type === 'effect.intent' && begun.model?.selfReview).toBe(true);
+    expect(tell(begun).join('\n')).toContain('self-review, not independent: the same model compares that with your request');
+    expect(seen(critic).now).toContain('Self-review, not independent: the same model compares that with your request');
+
+    // A leaf review says so on the board too, next to the task being checked.
+    const review = log.find(
+      (event) => event.type === 'effect.intent' && /\/review-\w+-\d+$/u.test(event.action.key) && event.model?.selfReview === true,
+    );
+    expect(review).toBeDefined();
+    const checking = until(log, review!.action.key);
+    expect(seen(checking).now).toContain('Write the function · being checked (self-review, not independent)');
+    expect(tell(review!).join('\n')).toContain('core: reviewing the change (self-review, not independent)');
   }, 120_000);
 
   it('asks for the look of the user where no machine and no reviewer can judge', async () => {

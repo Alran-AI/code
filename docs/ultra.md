@@ -19,7 +19,9 @@ you decide about the merge.
    in them. Builders never see most of them.
 3. **Plan and build.** The work is divided into small tasks. Each one is built in its own git worktree,
    in parallel where that is possible, checked in a clean copy, reviewed by another model and only then
-   merged. When a task fails, or shows that an assumption was wrong, the plan changes.
+   merged. When no other model is available, the same model reviews, and the board and the log then say
+   `self-review, not independent` instead of claiming another model. When a task fails, or shows that an
+   assumption was wrong, the plan changes.
 4. **Acceptance.** At the end others use the product like a user, and compare it with your words.
 
 A run works in the background. Closing the terminal, a crash or a rate limit do not end it. It ends when
