@@ -116,4 +116,23 @@ describe.concurrent('a whole run', () => {
     expect(end).toMatchObject({ status: 'blocked', reason: expect.stringMatching(/limits/u) });
     expect(branch).toBe('');
   }, 120_000);
+
+  it('refuses to start when the project is already red and --allow-red-baseline is not given', async () => {
+    // lint is `exit 1` in PROJECT, so the baseline is red.
+    const { end, branch } = await play({}, { allowRedBaseline: false });
+    expect(end).toMatchObject({ status: 'blocked', reason: expect.stringMatching(/already red|--allow-red-baseline/u) });
+    expect(branch).toBe('');
+  }, 120_000);
+
+  it('proceeds despite a red baseline when --allow-red-baseline is given, and records the decision', async () => {
+    const { end, run: state } = await play({}, { allowRedBaseline: true });
+    expect(end.status).toBe('succeeded');
+    expect(state.before).toMatchObject({ red: ['lint'] });
+    expect(state.tree!.decisions).toContainEqual({
+      id: 'red-baseline',
+      text: 'Proceed despite a red baseline',
+      reason: 'Pre-existing red tests are not a blocker: the user passed --allow-red-baseline.',
+      area: 'root',
+    });
+  }, 120_000);
 });

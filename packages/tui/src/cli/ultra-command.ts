@@ -97,6 +97,7 @@ Commands without a run id mean the run of this project.`);
     .option('--reviewer <models>', 'models that plan, check and review (default: the same)')
     .option('--network', 'let workers and checks use the network')
     .option('--yes', 'ask nothing: take the default answers and write them down')
+    .option('--allow-red-baseline', 'start even though the project’s own checks already fail before anything is built')
     .option('--detach', 'only start it; do not watch')
     .option('--screen-reader', 'full sentences instead of a board that is drawn again and again');
 
