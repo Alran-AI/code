@@ -15,6 +15,7 @@ import { agreed, candidate, judged, required, type AwaitInput, type DeliverInput
 import { CLERK, parseChange, requestWith, steerPrompt } from './steer.js';
 import { guided, NO_APPROACH } from './strategies.js';
 import { disputed, growTree, hear, leavesOf, planning, reduceTree, refreshed, reopen, resumed, rootOf, startTree, strategyOf, treeActions, type Ground } from './tree.js';
+import type { PlanDecision } from './plan.js';
 import type { CheckReport } from './types.js';
 
 /** The product is examined this often before the run ends as `partial`. */
@@ -201,7 +202,10 @@ function advance(state: RunState): RunState {
   }
   const ground = groundOf(state);
   if (!ground) return state;
-  if (!state.tree) return advance({ ...state, tree: startTree(input.base, before.green, input.without) });
+  const initialDecisions: readonly PlanDecision[] = before?.red.length > 0 && input.allowRedBaseline
+    ? [{ id: 'red-baseline', text: 'Proceed despite a red baseline', reason: 'Pre-existing red tests are not a blocker: the user passed --allow-red-baseline.', area: 'root' }]
+    : [];
+  if (!state.tree) return advance({ ...state, tree: startTree(input.base, before.green, input.without, initialDecisions) });
   if (state.wrong.length > state.heard && judge.at === 'ready') {
     return advance({ ...state, heard: state.wrong.length, judge: correctJudge(judge, state.wrong.slice(state.heard)), tree: refreshed(state.tree, ground) });
   }
@@ -349,6 +353,10 @@ function decide(state: RunState, view: PolicyView): Decision {
     const answers = talk.filter(({ urgent }) => urgent);
     if (answers.length > 0) return { actions: answers };
     return end(state, halted ? { status: 'stopped', reason: 'stopped by the user' } : state.verdict!);
+  }
+  // A pre-existing red baseline is not a blocker only when the user said so.
+  if ((state.before?.red.length ?? 0) > 0 && !state.input.allowRedBaseline) {
+    return end(state, { status: 'blocked', reason: 'the project is already red (npm run test); fix it first or pass --allow-red-baseline' });
   }
   if (state.contract.at === 'ready' && !agreed(state)) {
     return { actions: [...talk, ...(state.before ? [] : wanted(state))], wakes: [{ kind: 'answer', why: 'the questions about the goal are answered' }] };

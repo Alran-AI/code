@@ -102,6 +102,8 @@ export interface StartOptions {
   readonly without?: string;
   /** Somebody is there to answer questions. */
   readonly ask: boolean;
+  /** Pre-existing red tests are not a blocker; the user said so explicitly. Defaults to false. */
+  readonly allowRedBaseline?: boolean;
 }
 
 /** More never helped, and the machine decides anyway. */
@@ -166,6 +168,7 @@ export async function startRun(cwd: string, options: StartOptions): Promise<Run>
     request: {
       goal: options.goal.trim(),
       ask: options.ask,
+      allowRedBaseline: options.allowRedBaseline ?? false,
       gates: [...gates.test, ...gates.lint, ...gates.build].map((command) => ({ id: command, command })),
       estimates: { work: estimate, look: estimate },
       approach: { main, known },

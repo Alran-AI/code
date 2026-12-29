@@ -28,6 +28,8 @@ export interface RunInput {
   readonly when?: string;
   /** Parts to leave out, to measure what they are worth. Never for real work. */
   readonly without?: readonly Omission[];
+  /** Pre-existing red tests are not a blocker; the user said so explicitly. */
+  readonly allowRedBaseline: boolean;
 }
 
 /** Waits for `command`, and says where the project stands then. */

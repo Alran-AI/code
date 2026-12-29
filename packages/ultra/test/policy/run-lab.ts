@@ -73,6 +73,7 @@ export async function play(change: Play, input: Partial<RunInput> = {}, messages
     gates: [{ id: 'test', command: 'npm test' }, { id: 'lint', command: 'npm run lint' }],
     ask: false,
     estimates: { work: estimate, look: estimate },
+    allowRedBaseline: true,
     ...input,
   };
   append({ type: 'run.created', runId: 'r1', limits: { usd, tokens: null, requests: null, deadline: null }, input: start }, 1);

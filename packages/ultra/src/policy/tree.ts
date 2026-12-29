@@ -142,11 +142,11 @@ const RIVAL = '+';
 const MERGE = 'merge/';
 const RETHINK = 'rethink/';
 
-export function startTree(base: string, gates: readonly ProofCommand[], without: readonly Omission[] = []): Tree {
+export function startTree(base: string, gates: readonly ProofCommand[], without: readonly Omission[] = [], decisions: readonly PlanDecision[] = []): Tree {
   return {
     areas: [{ id: ROOT, asked: 0, idle: 0, news: [], state: { at: 'new' } }],
     leaves: [],
-    decisions: [],
+    decisions,
     green: base,
     holds: gates,
     passing: [],

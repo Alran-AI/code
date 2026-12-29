@@ -36,7 +36,7 @@ async function lab(options: { network?: boolean } = {}) {
       governor: { endpoints: [], roles: { default: [{ endpoint: 'e', model: 'one' }, { endpoint: 'e', model: 'two' }] }, agents: 2, checks: 1, reserve: 0.25 },
       ...(options.network ? { network: true } : {}),
     },
-    request: { goal: 'Make hello.txt that says hello', gates: [], ask: false, estimates: { work: estimate, look: estimate } },
+    request: { goal: 'Make hello.txt that says hello', gates: [], ask: false, estimates: { work: estimate, look: estimate }, allowRedBaseline: false },
   });
   const host = [process.execPath, AGENT, path.join(state, 'play.json'), notes];
   const drive = (signal?: AbortSignal, networkProbe?: (signal?: AbortSignal) => Promise<NetworkProbeResult>) =>
