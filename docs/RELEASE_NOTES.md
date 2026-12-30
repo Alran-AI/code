@@ -4,6 +4,15 @@
 
 Package `alran` (`npm install -g alran`), binary `alran`.
 
+### Changed
+
+- **Faster start.** The catalogue of third-party providers is no longer read, parsed and requested during
+  every start. It is updated ten seconds later, or when the list of providers is opened, and at most every
+  six hours.
+- **Long turns stay fast.** Before every step the size of the request was measured by building all of it
+  twice more, and after every step all messages of the turn were read again. Both now cost about the same
+  in the first step as in the hundredth.
+
 ### Added
 
 - **Ultra** — `alran ultra "<goal>"` does work that is too big for one agent. It turns the goal into
