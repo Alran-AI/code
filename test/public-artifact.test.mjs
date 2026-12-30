@@ -31,6 +31,20 @@ test('a modified vendored artifact is rejected before it can be accepted', async
   await assert.rejects(readAlranToolsArtifact(staging), /integrity mismatch/);
 });
 
+// An `import` of node:http loads Node's internal undici through its WebSocket getters: about 35 ms
+// and 10 MB in every process. The build turns those imports into `require`.
+test('no built module imports node:http as an ES module', async () => {
+  const { readdirSync } = await import('node:fs');
+  const dist = path.join(repoRoot, 'dist');
+  const files = [...readdirSync(dist), ...readdirSync(path.join(dist, 'chunks')).map((name) => `chunks/${name}`)]
+    .filter((name) => name.endsWith('.js'));
+  // Only statements esbuild wrote: they are minified, without a space before the specifier.
+  const statements = /(?:^|[;}\n])import\s*(?:[\w$]+\s*,?\s*)?(?:\{[^{}]*\}|\*\s*as\s+[\w$]+)?\s*from["'](?:node:)?http["']|\bimport\(["'](?:node:)?http["']\)/;
+  const found = files.filter((name) => statements.test(readFileSync(path.join(dist, name), 'utf8')));
+  assert.ok(files.length > 10);
+  assert.deepEqual(found, []);
+});
+
 test('the built alran-tools CLI starts independently and exposes its commands', () => {
   const cli = fileURLToPath(new URL('../dist/alran-tools.js', import.meta.url));
   const result = spawnSync(process.execPath, [cli, '--help'], { encoding: 'utf8', timeout: 15000 });
