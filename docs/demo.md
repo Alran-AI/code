@@ -1,8 +1,6 @@
 # Turn a prompt into something that works
 
-[![Pocket Pet browser demo](assets/pocket-pet-demo.png)](assets/pocket-pet-demo.png)
-
-[Open the full-size card](assets/pocket-pet-demo.png) · [Build it yourself](../examples/pocket-pet) · [View the finished source](../examples/pocket-pet/finished)
+This page describes a recorded example of a small code repair in the interactive Alran Code TUI: a feature request, a follow-up change, and verification that the finished example passes its tests. The original recordings and screenshots referenced by this page are not part of this source distribution, so media embeds are omitted here. The substantive verification, privacy, and reproduction claims are preserved; links to the example sources remain.
 
 ## A new feature, then a new requirement
 
@@ -25,9 +23,7 @@ To edit the starter, install and configure Alran with a Alran account with avail
 
 ## A small code repair
 
-![Real Alran Code terminal replay: request, failing tests, a code fix, and passing tests](assets/tui-demo.gif)
-
-[Play or download the MP4](assets/tui-demo.mp4) · [View the full-size still](assets/tui-demo.png) · [Example source](../examples/clamp)
+[Example source](../examples/clamp)
 
 ## What was recorded
 

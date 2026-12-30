@@ -36,7 +36,7 @@ exactly the ones from before the theme system was introduced, so existing users 
 change.
 
 The text colour and the non-text `line` colour of the built-in themes have to meet the
-[WCAG AA contrast](./tui-foundation.md#themes-and-terminal-capabilities) baseline (4.5:1 for text,
+[WCAG AA contrast](https://www.w3.org/WAI/WCAG21/Understanding/contrast-minimum) baseline (4.5:1 for text,
 3:1 for non-text). `packages/tui/test/unit/tui/theme/palettes.test.ts` regression-checks this for
 every theme and every appearance.
 
