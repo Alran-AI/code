@@ -19,6 +19,11 @@ describe('shortSessionId', () => {
   it('uses the last alnum chars of the id', () => {
     expect(shortSessionId('mvs_0123456789abcdef0123456789abcdef')).toBe('cdef');
   });
+
+  it('falls back to 0000 when the id has no alnum chars', () => {
+    expect(shortSessionId('___-___')).toBe('0000');
+    expect(shortSessionId('')).toBe('0000');
+  });
 });
 
 describe('disambiguateName', () => {

@@ -38,7 +38,7 @@ Only text travels: no history, no files, no `@file` expansion.
   (§Registry). The link *name* is: explicit `--link-name` / `/link name` >
   `link.name` in config > session
   title > generated readable name (adjective-animal-`<2 digits>`); duplicates
-  are disambiguated with the first 8 chars of the session id.
+  are disambiguated with the last 4 alphanumeric chars of the session id.
 - **Delivery chain.** Busy sessions are injected mid-turn through the
   steering chain (`ConversationApplication.steerSession` →
   `steer-session.service.ts` → `turn.controller.steerActiveTurn`), drained
