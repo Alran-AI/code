@@ -21,6 +21,7 @@ import type {
   PiToolExecutionStartHook,
 } from './hooks.js';
 import { composeStreamFn } from './llm.js';
+import { withWrittenToolCalls } from './written-tool-calls.js';
 import { withLLMRetry, type LLMCallScope, type LLMCallSettledEvent } from './llm-retry.js';
 import type { TurnMetricsRecorder } from './metrics.js';
 import { newTools } from './tools.js';
@@ -178,12 +179,14 @@ export function newTurn<TCtx extends ToolExecutionContext>(
         })
       : capturedStreamFn;
   };
-  const mainStreamFn =
+  // Outermost, so that records of the model's output show what it really sent.
+  const mainStreamFn = withWrittenToolCalls(
     input.llmRetry || deps.llmCapture
       ? retryStream('agent')
       : deps.metrics
         ? deps.metrics.wrapStreamFn(composedStreamFn)
-        : composedStreamFn;
+        : composedStreamFn,
+  );
   const auxiliaryStreamFn = input.llmRetry ? retryStream('compaction') : undefined;
   const syntheticResponse: turnState['syntheticResponse'] = {};
   let eventSeq = 0;
