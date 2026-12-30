@@ -140,6 +140,7 @@
       "packages/local-runtime-v2/src/background-runtime.test.ts",
       "packages/local-runtime-v2/src/compat/v1/agent-host.test.ts",
       "packages/local-runtime-v2/src/infra/db/client.test.ts",
+      "packages/local-runtime-v2/src/infra/db/performance-indexes.test.ts",
       "packages/local-runtime-v2/src/service/mcp/project-config.test.ts",
       "packages/local-runtime-v2/src/service/mcp/runtime/builtin-matrix.test.ts",
       "packages/local-runtime-v2/src/service/model-system/catalog/agent-model-selection.test.ts",

@@ -8,6 +8,7 @@ import {
 import { runMigrations } from './migrate.js';
 import { ALL_MIGRATIONS } from './migrations.js';
 import { migration as queryCollapseMigration } from './migrations/session/migration-0016-create-query-collapse-view-states.js';
+import { ensurePerformanceIndexes } from './performance-indexes.js';
 import { assertDatabaseSchemaConsistent } from './schema-consistency.js';
 import { disableLegacyCronsWithoutFutureRun } from './legacy-cron-recovery.js';
 import { recoverLegacySessionRecordsBeforeBackfill } from './legacy-session-recovery.js';
@@ -107,6 +108,7 @@ export async function initializeDatabase(options: {
     const migrationsMs = Math.max(0, Date.now() - migrationsStartedAtMs);
     const schemaCheckStartedAtMs = Date.now();
     assertDatabaseSchemaConsistent(options.database.rawDb);
+    ensurePerformanceIndexes(options.database.rawDb);
     const schemaCheckMs = Math.max(0, Date.now() - schemaCheckStartedAtMs);
     reportDatabaseMigration(
       options.onMigration,

@@ -247,14 +247,16 @@ function selectRootCandidateRows(db: DatabaseLike): {
 } {
   if (hasSessionStorageColumns(db)) {
     try {
+      // Three parts that do not overlap, each answered by an index. Written as one condition with
+      // OR, SQLite reads every row of the table, and this runs at every start.
+      const select = `SELECT session_id AS sessionId, record_json AS recordJson,
+                             runtime AS runtimeColumn
+                        FROM local_runtime_sessions`;
       const rows = db
         .prepare(
-          `SELECT session_id AS sessionId, record_json AS recordJson,
-                  runtime AS runtimeColumn
-             FROM local_runtime_sessions
-            WHERE runtime IS NULL
-               OR session_type IS NULL
-               OR (runtime = 'pi-agent' AND session_type = 'root')`,
+          `${select} WHERE runtime IS NULL
+           UNION ALL ${select} WHERE session_type IS NULL AND runtime IS NOT NULL
+           UNION ALL ${select} WHERE session_type = 'root' AND runtime = 'pi-agent'`,
         )
         .all() as SessionRow[];
       // Any NULL-column row means the column set cannot be trusted yet; fall
