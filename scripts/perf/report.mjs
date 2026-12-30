@@ -15,8 +15,12 @@ export function selectScenarios(config, { suite = 'basic', scenario } = {}) {
   });
 }
 
+// The scenarios repeat a few commands without changing anything, and the agent engine adds this
+// remark to every third identical result. Only this text, and only behind the result, is let through.
+const REPEAT_REMARK = /\s*<system-reminder>The same call has now given the same result \d+ times\. [^<]*<\/system-reminder>$/u;
+
 export function validateToolOutput(content, command, workspace) {
-  const text = textContent(content).trim();
+  const text = textContent(content).trim().replace(REPEAT_REMARK, '');
   if (command.startsWith('echo ')) assert.equal(text, command.slice(5), 'Echo result changed');
   else if (command === 'pwd') assert.equal(text, realpathSync(workspace), 'Working directory result changed');
   else if (command === 'ls' || command === 'ls -la') assert.match(text, /(?:^|\s)README\.txt(?:\s|$)/, 'Directory listing lost fixture');
