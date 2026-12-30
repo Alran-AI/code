@@ -62,10 +62,25 @@ way of working for all models, large or small, and four rules behind it:
 - **Two mistakes that fail nothing are caught as well.** When the model wants to finish and no program
   has run since its last change to code, it is asked once per turn to check the change or to say that it
   is unchecked (`runner/finish-check.ts`). Changes by `bash` count as far as the command shows them
-  (`describeShellEffects`); documents do not. Any program that is not known to be harmless counts as a
-  check, whether or not it has to do with the change, and a script that changes files on its own is not
-  recognized. And `write` does not replace an existing file that the session has not seen completely in
-  its present form (`file-knowledge.ts`); the refusal names the next step.
+  (`describeShellEffects`), Git commands that put other code in place included; documents do not. Any
+  program that is not known to be harmless counts as a check, whether or not it has to do with the
+  change, and a script that changes files on its own is not recognized. Of the other tools only
+  browsers, the `verifier` subagent, and MCP tools named after tests or builds count, and only when they
+  succeeded. And `write` does not replace an existing file that the session has not seen completely in
+  its present form (`file-knowledge.ts`); the refusal names the next step. Only text shown by `read` or
+  a command counts as seen, and nothing in a file over 16 MiB does.
+- **A change that breaks the syntax is reported at once**, in the result of the `edit` or `write` that
+  did it (`syntax-check.ts`). Node.js checks JavaScript, TypeScript and JSON itself; Python, shell, PHP
+  and Go are checked by `python3`, `bash`, `php` and `gofmt` where they are installed. These only parse,
+  they run nothing. The change is kept. Files that did not parse before, JSX, and other languages are
+  left alone.
+- **A tool call that arrives as text is run.** Some servers for open models hand the model's own notation
+  through instead of translating it (`written-tool-calls.ts`: Hermes, Qwen, MiniMax). It is taken only at
+  the end of an answer, outside of code blocks, and when it names a tool of the request. It then goes
+  through the same permission check as every other call.
+- **The same long result is not sent twice.** When a call that only reads returns exactly what is still
+  in the last part of the conversation, the result points there (`repeated-results.ts`). Asking once more
+  gives the full text, and so does compaction, because the first copy is gone then.
 
 ## Account commands
 

@@ -26,6 +26,13 @@ Package `alran` (`npm install -g alran`), binary `alran`.
 - **No untested "done", no blind overwriting.** When code was changed and nothing has run since, the
   agent is asked once to check it or to say that it is unchecked. `write` replaces an existing file only
   after the agent has read all of it, and again after the file changed on disk.
+- **Broken syntax is reported by the edit that caused it.** After `edit` and `write`, JavaScript,
+  TypeScript, JSON, Python, shell, PHP and Go files are parsed, and the result names the line when the
+  file no longer parses. JSX is not checked.
+- **Tool calls written as text are run.** When the server of an open model does not translate the model's
+  tool calls, they used to end up in the answer and the turn ended without doing anything.
+- **Reading an unchanged file again costs almost nothing**, as long as the first result is still in
+  reach.
 
 ### Added
 
