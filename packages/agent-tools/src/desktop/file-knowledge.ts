@@ -12,6 +12,8 @@ import type { ToolResult } from '@alran/agent-core/tools';
  * also right for the model.
  */
 export class FileKnowledge {
+  /** Files that this session broke and has not mended yet, see `describeBrokenSyntax`. */
+  readonly broken = new Set<string>();
   private readonly complete = new Set<string>();
   private readonly partial = new Map<string, PartialView>();
   /** Contents that `read` can only show converted or in extracts: PDFs, notebooks, pictures, videos. */

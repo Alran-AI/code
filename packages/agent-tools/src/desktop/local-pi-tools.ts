@@ -90,7 +90,8 @@ import {
 } from '../shared/edit-line-number-retry.js';
 import { closestTextHint } from './closest-text.js';
 import { fileKnowledgeOf, learnFromRead } from './file-knowledge.js';
-import { createCapturingEditOperations } from '../shared/edit-capture.js';
+import { describeBrokenSyntax } from './syntax-check.js';
+import { createCapturingEditOperations, type EditCapture } from '../shared/edit-capture.js';
 import {
   withCompatibleBashToolResponseFromPiDetails,
   withCompatibleEditToolResponse,
@@ -528,7 +529,14 @@ export class LocalWriteTool implements ToolImpl<
     );
     const created = result.details?.created;
     const bytesWritten = result.details?.bytes_written;
-    return withDesktopCompletenessReport(LocalWriteToolDef.name, result, {
+    const problem = await describeBrokenSyntax({
+      path: target,
+      shownPath: input.path,
+      before: capture?.oldText,
+      after: input.content,
+      broken: knowledge.broken,
+    });
+    return withDesktopCompletenessReport(LocalWriteToolDef.name, withNote(result, problem), {
       data: {
         path: input.path,
         ...(typeof created === 'boolean' ? { created } : {}),
@@ -585,6 +593,7 @@ export class LocalEditTool implements ToolImpl<
     const editCapture = capture.takeCapture(
       resolveLocalCandidatePath(input.file_path, this.workspaceRoot),
     );
+    const problem = await this.brokenSyntax(target, input.file_path, editCapture, knowledge.broken);
     // replace_all counts every occurrence it replaced; a single edit replaces one.
     const data = {
       path: input.file_path,
@@ -598,19 +607,41 @@ export class LocalEditTool implements ToolImpl<
             { oldText: input.old_string, newText: input.new_string },
           ])?.[0]
         : undefined;
-    return withDesktopCompletenessReport(
-      LocalEditToolDef.name,
-      withCompatibleEditToolResponse(result, {
-        filePath: editCapture.path,
-        oldString: normalized?.oldText ?? input.old_string,
-        newString: normalized?.newText ?? input.new_string,
-        originalFile: editCapture.originalFile,
-        replaceAll: input.replace_all === true,
-        userModified: false,
-      }),
-      { data },
-    );
+    const response = withCompatibleEditToolResponse(result, {
+      filePath: editCapture.path,
+      oldString: normalized?.oldText ?? input.old_string,
+      newString: normalized?.newText ?? input.new_string,
+      originalFile: editCapture.originalFile,
+      replaceAll: input.replace_all === true,
+      userModified: false,
+    });
+    return withDesktopCompletenessReport(LocalEditToolDef.name, withNote(response, problem), { data });
   }
+
+  private async brokenSyntax(
+    path: string,
+    shownPath: string,
+    capture: EditCapture | undefined,
+    broken: Set<string>,
+  ): Promise<string | undefined> {
+    if (!capture) return undefined;
+    try {
+      const after = await readFile(path, 'utf8');
+      return await describeBrokenSyntax({ path, shownPath, before: capture.originalFile, after, broken });
+    } catch {
+      return undefined;
+    }
+  }
+}
+
+/** Adds a sentence for the model to a result that is otherwise unchanged. */
+function withNote(result: ToolResult, note: string | undefined): ToolResult {
+  if (note === undefined) return result;
+  return {
+    ...result,
+    text: `${result.text}\n\n${note}`,
+    content: [...result.content, { type: 'text', text: note }],
+  };
 }
 
 async function withClosestText(
