@@ -5,6 +5,7 @@ import type { Api, Model } from '@earendil-works/pi-ai';
 import { projectAgentMessagesForModel } from '@alran/agent-core/pi-turn-runner';
 import { createDefaultTokenEstimator } from '@alran/context-manager';
 
+import { jsonBytesOver } from '../../json-size.js';
 import type { ContextFootprint, PairedContextFootprint } from '../algorithm/tool-trim-admission.js';
 import type { ContextUsageAnchorKey, ContextUsageAnchorState } from './usage-anchor.js';
 
@@ -19,8 +20,13 @@ interface LocalContextFootprintOptions {
   };
 }
 
+export interface MeasuredContextFootprint extends ContextFootprint {
+  /** Whether the request is at most this large. Much cheaper than reading `serializedBytes`. */
+  fitsBytes(limit: number): boolean;
+}
+
 export interface LocalContextFootprintMeasurer {
-  measure(messages: readonly AgentMessage[]): ContextFootprint;
+  measure(messages: readonly AgentMessage[]): MeasuredContextFootprint;
   measurePair(input: {
     readonly beforeMessages: readonly AgentMessage[];
     readonly afterMessages: readonly AgentMessage[];
@@ -38,36 +44,54 @@ export function createLocalContextFootprintMeasurer(
   ];
   const fixedTokens = estimator.estimateMessages(fixedMessages);
 
-  const measureFresh = (messages: readonly AgentMessage[]): ContextFootprint => {
+  const footprintOf = (inputTokens: number, request: object): MeasuredContextFootprint => {
+    validateCount(inputTokens);
+    let serializedBytes: number | undefined;
+    return {
+      inputTokens,
+      get serializedBytes() {
+        serializedBytes ??= Buffer.byteLength(strictStringify(request), 'utf8');
+        return serializedBytes;
+      },
+      fitsBytes: (limit) =>
+        serializedBytes === undefined
+          ? jsonBytesOver(request, limit) === undefined
+          : serializedBytes <= limit,
+    };
+  };
+
+  const measureFresh = (messages: readonly AgentMessage[]) => {
     const projected = projectAgentMessagesForModel(messages, options.model).messages;
     const inputTokens = fixedTokens + estimator.estimateMessages(projected);
-    const serializedBytes = Buffer.byteLength(
-      strictStringify({ systemPrompt: options.systemPrompt ?? '', tools, messages: projected }),
-      'utf8',
-    );
-    validateFootprint(inputTokens, serializedBytes);
+    const request = { systemPrompt: options.systemPrompt ?? '', tools, messages: projected };
+    return { inputTokens, request };
+  };
+
+  const measureExactly = (messages: readonly AgentMessage[]): ContextFootprint => {
+    const { inputTokens, request } = measureFresh(messages);
+    const { serializedBytes } = footprintOf(inputTokens, request);
     return { inputTokens, serializedBytes };
   };
 
-  const measure = (messages: readonly AgentMessage[]): ContextFootprint => {
-    const fresh = measureFresh(messages);
+  const measure = (messages: readonly AgentMessage[]): MeasuredContextFootprint => {
+    const { inputTokens, request } = measureFresh(messages);
     const match = options.usageAnchor?.state.resolve({
       key: options.usageAnchor.key,
       historyEpoch: options.usageAnchor.historyEpoch,
       messages,
     });
-    if (!match) return fresh;
+    if (!match) return footprintOf(inputTokens, request);
     const trailing = projectAgentMessagesForModel(match.trailingMessages, options.model).messages;
     const hintTokens = match.absoluteTokens + estimator.estimateMessages(trailing);
-    validateFootprint(hintTokens, fresh.serializedBytes);
-    return { ...fresh, inputTokens: Math.max(fresh.inputTokens, hintTokens) };
+    validateCount(hintTokens);
+    return footprintOf(Math.max(inputTokens, hintTokens), request);
   };
 
   return {
     measure,
     measurePair: ({ beforeMessages, afterMessages }) => ({
-      before: measureFresh(beforeMessages),
-      after: measureFresh(afterMessages),
+      before: measureExactly(beforeMessages),
+      after: measureExactly(afterMessages),
     }),
   };
 }
@@ -86,13 +110,8 @@ function strictStringify(value: unknown): string {
   }
 }
 
-function validateFootprint(inputTokens: number, serializedBytes: number): void {
-  if (
-    !Number.isSafeInteger(inputTokens) ||
-    inputTokens < 0 ||
-    !Number.isSafeInteger(serializedBytes) ||
-    serializedBytes < 0
-  ) {
+function validateCount(count: number): void {
+  if (!Number.isSafeInteger(count) || count < 0) {
     throw new TypeError('Context footprint must contain non-negative safe integers.');
   }
 }

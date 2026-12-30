@@ -289,7 +289,9 @@ function prepareAutomaticCompaction(
   const normalTriggerMatched =
     recovering ||
     tokenTriggerMatched ||
-    (!prefixCached && serializedBytesExceed(input, footprint.serializedBytes));
+    (!prefixCached &&
+      input.maxSerializedInputBytes !== undefined &&
+      !footprint.fitsBytes(input.maxSerializedInputBytes));
   return {
     measurer,
     footprint,
@@ -302,15 +304,6 @@ function prepareAutomaticCompaction(
     shouldStart: toolResultCompactionPlan !== undefined || normalTriggerMatched,
     providerInputLimit,
   };
-}
-
-function serializedBytesExceed(
-  input: AutomaticContextCompactionInput,
-  serializedBytes: number,
-): boolean {
-  return (
-    input.maxSerializedInputBytes !== undefined && serializedBytes > input.maxSerializedInputBytes
-  );
 }
 
 async function runAutomaticPolicy(options: {
