@@ -217,7 +217,7 @@ costs upstream LLM calls — none of which is worth paying when pdfplumber would
 pdfplumber output is unusable before reaching for this script.
 
 For per-flag reference, JSON output schema, internal chunking, time budget (≈1 min per 10 pages),
-and the local-runtime / 502 / 413 error matrix, see [`docs/vision-guide.md`](docs/vision-guide.md).
+and the local-runtime / 502 / 413 error matrix, see [`vision-guide.md`](vision-guide.md).
 
 **If vision itself fails (502 / 413 / `Cannot connect to local runtime` / `401 auth failed` /
 persistent JSON / timeout):** on a vision-capable model, just rasterise the page(s) to PNG (§3.2)

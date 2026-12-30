@@ -38,8 +38,6 @@ On normal completion, a Stop notice appears after the response as `Hook · Stop`
 The warning color is presentation, not a failed-turn status. Multiline text is
 supported; terminal control sequences in the message or title are stripped.
 
-![A Stop Hook notice shown after the assistant reply in the TUI](assets/hook-system-message-tui.png)
-
 The notice is persisted in Session display history and restored when reopening
 that Session. Replaying the same message does not duplicate it. Separate Hook
 invocations can repeat the same text and each gets its own notice. Notices stay
@@ -47,7 +45,8 @@ in their owning Session; child-session notices are not broadcast to the parent.
 
 `systemMessage` alone does not request another model call. Its text is excluded
 from canonical model history, compaction input, final-answer copying and default
-Markdown export. This does not mean it is excluded from local display storage.
+Markdown export.
+
 If you also return `additionalContext`, `decision` or other control fields, those
 fields keep their existing event-specific behavior. `suppressOutput` does not
 control this notice.

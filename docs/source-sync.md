@@ -31,4 +31,3 @@ A bounded release update can port reviewed behavior without adopting unrelated
 runtime ownership migrations or private service integrations. Keep the existing
 three-way baseline until the entire target revision has been reviewed; record
 the selected revision, included behavior and excluded boundaries separately.
-See the [0.5.5 review](source-sync-0.5.5.md) for the current selective update.
