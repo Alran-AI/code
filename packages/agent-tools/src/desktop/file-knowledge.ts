@@ -14,6 +14,8 @@ import type { ToolResult } from '@alran/agent-core/tools';
 export class FileKnowledge {
   private readonly complete = new Set<string>();
   private readonly partial = new Map<string, PartialView>();
+  /** Contents that `read` can only show converted or in extracts: PDFs, notebooks, pictures, videos. */
+  private readonly converted = new Set<string>();
   /** Only to tell "changed since you read it" from "never read". */
   private readonly lastSeen = new Set<string>();
 
@@ -26,20 +28,29 @@ export class FileKnowledge {
     this.complete.add(id);
   }
 
-  /** The session was shown the lines `from` to `to` (counted from 1, both included). */
-  async learnLines(path: string, from: number, to: number): Promise<void> {
+  /** The session was shown these lines (counted from 1, both ends included). */
+  async learnLines(path: string, shown: readonly Range[]): Promise<void> {
     const file = await inspect(path);
-    if (file === undefined) return;
+    if (file?.id === undefined || shown.length === 0) return;
     const { id, lines } = file;
     this.lastSeen.add(path);
     if (this.complete.has(id)) return;
-    const ranges = merge([...(this.partial.get(id)?.ranges ?? []), [from, Math.min(to, lines)]]);
+    const ranges = merge([
+      ...(this.partial.get(id)?.ranges ?? []),
+      ...shown.map(([from, to]): Range => [from, Math.min(to, lines)]),
+    ]);
     if (ranges.length === 1 && ranges[0]![0] <= 1 && ranges[0]![1] >= lines) {
       this.partial.delete(id);
       this.complete.add(id);
     } else {
       this.partial.set(id, { ranges, total: lines });
     }
+  }
+
+  /** The session has seen something of the file, but not what is really in it. */
+  async learnConverted(path: string): Promise<void> {
+    const id = (await inspect(path))?.id;
+    if (id !== undefined) this.converted.add(id);
   }
 
   async knowsAll(path: string): Promise<boolean> {
@@ -51,11 +62,15 @@ export class FileKnowledge {
   async refuseOverwrite(path: string, shownPath: string, next: string): Promise<string | undefined> {
     const file = await inspect(path);
     // An empty file has nothing to lose, and the same content again changes nothing.
-    if (!file || file.lines === 0 || this.complete.has(file.id)) return undefined;
+    if (!file || file.size === 0) return undefined;
+    if (file.id === undefined) {
+      return `Nothing was written: ${shownPath} exists and is too large to tell what a complete rewrite would lose. Change parts of it with \`edit\`. If all of it is really meant to be replaced, remove it with \`rm\` first.`;
+    }
+    if (this.complete.has(file.id)) return undefined;
     if (file.id === hash(Buffer.from(next, 'utf8'))) return undefined;
 
-    if (file.binary) {
-      return `Nothing was written: ${shownPath} exists and is not a text file. If it is really meant to be replaced, remove it with \`rm\` first.`;
+    if (file.binary || this.converted.has(file.id)) {
+      return `Nothing was written: ${shownPath} exists and is not a plain text file, so \`read\` does not show all that is in it. If it is really meant to be replaced, remove it with \`rm\` first.`;
     }
     const seen = this.partial.get(file.id);
     if (seen) {
@@ -81,7 +96,10 @@ interface PartialView {
 
 const LINE_BREAK = 0x0a;
 const BINARY_SAMPLE_BYTES = 4096;
-/** Larger files are recognized by size and time instead of by content. */
+/**
+ * Larger files are not recognized, so nothing in them ever counts as known. Their size and time would
+ * not tell two contents apart, and hashing them would delay every `read` of a few lines.
+ */
 const MAX_HASHED_BYTES = 16 * 1024 * 1024;
 const MAX_SESSIONS = 200;
 
@@ -108,28 +126,26 @@ export async function learnFromRead(
   const file = details?.textFile as
     | { startLine?: unknown; numLines?: unknown }
     | undefined;
-  if (!file) {
-    // Images, PDFs and notebooks are shown in a form of their own, without line numbers.
-    if (details?.media !== undefined || result.content.some((block) => block.type !== 'text')) {
-      await knowledge.learnAll(path);
-    }
-    return;
-  }
+  // PDFs, notebooks, pictures and videos have no lines. A video may even have been left out.
+  if (!file) return knowledge.learnConverted(path);
   const { startLine, numLines } = file;
   if (typeof startLine !== 'number' || typeof numLines !== 'number') return;
   const next = details?.desktop_output_truncation === undefined ? undefined : details.next_offset;
   const last = typeof next === 'number' ? next - 1 : startLine + numLines - 1;
   const cut = Array.isArray(details?.line_truncations) ? (details.line_truncations as number[]) : [];
+  const shown: Range[] = [];
   let from = startLine;
   for (const line of [...cut.filter((number) => number <= last), last + 1]) {
-    if (line > from) await knowledge.learnLines(path, from, line - 1);
+    if (line > from) shown.push([from, line - 1]);
     from = line + 1;
   }
+  await knowledge.learnLines(path, shown);
 }
 
 interface FileState {
-  /** The same for the same content, wherever it is. */
-  readonly id: string;
+  /** The same for the same content, wherever it is. Undefined when the file is too large to tell. */
+  readonly id: string | undefined;
+  readonly size: number;
   /** As an editor counts them: a line break at the end does not start another line. */
   readonly lines: number;
   readonly binary: boolean;
@@ -138,14 +154,16 @@ interface FileState {
 /** Undefined for what is not there or not readable: then the tool itself has the better error. */
 async function inspect(path: string): Promise<FileState | undefined> {
   try {
-    const { size, mtimeMs } = await stat(path);
+    const { size } = await stat(path);
+    if (size > MAX_HASHED_BYTES) return { id: undefined, size, lines: 0, binary: false };
     const content = await readFile(path);
     let lines = content.length > 0 && content.at(-1) !== LINE_BREAK ? 1 : 0;
     for (let at = content.indexOf(LINE_BREAK); at >= 0; at = content.indexOf(LINE_BREAK, at + 1)) {
       lines += 1;
     }
     return {
-      id: size > MAX_HASHED_BYTES ? `${path} ${size} ${mtimeMs}` : hash(content),
+      id: hash(content),
+      size: content.length,
       lines,
       binary: content.subarray(0, BINARY_SAMPLE_BYTES).includes(0),
     };

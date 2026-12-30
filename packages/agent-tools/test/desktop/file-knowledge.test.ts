@@ -1,4 +1,4 @@
-import { mkdtemp, readFile, rename, rm, writeFile } from 'node:fs/promises';
+import { mkdtemp, readFile, rename, rm, stat, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
@@ -102,6 +102,33 @@ describe('write over an existing file', () => {
 
   it('does not ask to read what cannot be read', async () => {
     await writeFile(file, Buffer.from([1, 0, 2, 0]));
-    await expect(write('new\n')).rejects.toThrow(/not a text file.*`rm`/u);
+    await expect(write('new\n')).rejects.toThrow(/not a plain text file.*`rm`/u);
+  });
+
+  it('does not take a video that was left out of the request for known', async () => {
+    file = join(root, 'clip.mp4');
+    // Without a zero byte, so that only the way it was read can tell.
+    await writeFile(file, 'not shown to the model');
+    const result = await read();
+    expect(result.details?.media).toMatchObject({ inline: false });
+    await expect(write('new\n')).rejects.toThrow(/not a plain text file.*`rm`/u);
+    expect(await readFile(file, 'utf8')).toBe('not shown to the model');
+  });
+
+  it('does not take the converted view of a notebook for its content', async () => {
+    file = join(root, 'a.ipynb');
+    const notebook = JSON.stringify({ cells: [{ cell_type: 'code', source: 'x = 1', outputs: [] }], metadata: { kept: 1 } });
+    await writeFile(file, notebook);
+    expect((await read()).text).toContain('x = 1');
+    await expect(write('{}')).rejects.toThrow(/not a plain text file.*`rm`/u);
+    expect(await readFile(file, 'utf8')).toBe(notebook);
+  });
+
+  it('never replaces a file that is too large to recognize', async () => {
+    await writeFile(file, 'x'.repeat(79).concat('\n').repeat(210_000));
+    await read({ limit: 5 });
+    await fileKnowledgeOf(`knowledge-${session}`).learnAll(file);
+    await expect(write('new\n')).rejects.toThrow(/too large to tell.*`edit`.*`rm`/u);
+    expect((await stat(file)).size).toBe(16_800_000);
   });
 });
