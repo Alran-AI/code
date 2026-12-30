@@ -279,7 +279,8 @@ const REMOVED_TABLES = [
   'local_runtime_v2_cron_session_deliveries',
 ] as const;
 
-export function assertDatabaseSchemaConsistent(db: BetterSqlite3Instance): void {
+export function assertDatabaseSchemaConsistent(database: BetterSqlite3Instance): void {
+  const db = rememberingReader(database);
   assertSessionMetadataComplete();
   assertRemovedTablesAbsent(db);
   assertRequiredTableColumns(db);
@@ -297,6 +298,33 @@ export function assertDatabaseSchemaConsistent(db: BetterSqlite3Instance): void 
   assertRequiredObjects(db);
   assertTriggerDefinitions(db);
   assertVirtualTableDefinitions(db);
+}
+
+/**
+ * The checks ask the same questions about the schema over and over and change nothing, so each
+ * question goes to the database once per run. Asked every time, they prepared over 1,000 statements.
+ */
+function rememberingReader(database: BetterSqlite3Instance): BetterSqlite3Instance {
+  type Read = (...parameters: unknown[]) => unknown;
+  const statements = new Map<string, { get: Read; all: Read }>();
+  const prepare = (sql: string) => {
+    let statement = statements.get(sql);
+    if (statement) return statement;
+    const prepared = database.prepare(sql);
+    const answers = new Map<string, unknown>();
+    const remember = (method: 'get' | 'all', parameters: unknown[]) => {
+      const question = `${method} ${JSON.stringify(parameters)}`;
+      if (!answers.has(question)) answers.set(question, prepared[method](...parameters));
+      return answers.get(question);
+    };
+    statement = {
+      get: (...parameters) => remember('get', parameters),
+      all: (...parameters) => remember('all', parameters),
+    };
+    statements.set(sql, statement);
+    return statement;
+  };
+  return { prepare } as unknown as BetterSqlite3Instance;
 }
 
 function assertSessionMetadataComplete(): void {
