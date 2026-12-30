@@ -28,11 +28,10 @@
  *
  * Default implementation
  * ----------------------
- * {@link BpeTokenEstimator} uses gpt-tokenizer's `o200k_base` (GPT-4o BPE) for
- * bounded word runs and a UTF-8 byte upper bound for oversized word runs or
+ * {@link BpeTokenEstimator} uses `o200k_base` (GPT-4o BPE, see `o200k-counter.ts`)
+ * for bounded word runs and a UTF-8 byte upper bound for oversized word runs or
  * tokenizer failures. Long whitespace and symbol runs are counted in bounded
- * segments, because gpt-tokenizer merges one pre-tokenizer piece in quadratic
- * time. o200k_base is not the provider tokenizer, but for Messages-compatible
+ * segments, because one pre-tokenizer piece is merged in quadratic time. o200k_base is not the provider tokenizer, but for Messages-compatible
  * Messages-compatible endpoints it consistently over-estimates a touch (safe:
  * earlier trigger), which is the direction we want when capacity
  * miscalculation means a hard 4xx.
@@ -50,7 +49,7 @@
 import type { AgentMessage } from '@earendil-works/pi-agent-core';
 import { Buffer } from 'node:buffer';
 import { createHash } from 'node:crypto';
-import { countTokens as countO200kBase } from 'gpt-tokenizer/model/gpt-4o';
+import { countO200kTokens } from './o200k-counter.js';
 import type { ContextCompactionSummaryMessage } from './types.js';
 
 export interface ContextTokenEstimate {
@@ -100,8 +99,8 @@ export type EncodeFn = (text: string) => number[] | Uint32Array;
 const MAX_EXACT_TOKENIZER_CHARS = 4_096;
 /**
  * Longest whitespace or symbol run sent to one tokenizer call. o200k keeps such
- * a run in a single pre-tokenizer piece and gpt-tokenizer merges a piece in
- * quadratic time: 32k repeated `⭐` took 4.4s, and model output looping on
+ * a run in a single pre-tokenizer piece and a piece is merged in quadratic
+ * time: 32k repeated `⭐` once took 4.4s, and model output looping on
  * `⭐` or U+3000 blocked the event loop for over a minute per request.
  */
 const MAX_EXACT_SYMBOL_RUN_CHARS = 256;
@@ -317,17 +316,14 @@ export class BpeTokenEstimator implements TokenEstimator {
    * deterministic encoders (e.g. `text => text.split(' ')`); production passes
    * no argument so the default GPT-4o BPE token counter is used.
    *
-   * The default wraps gpt-tokenizer with `allowedSpecial: 'all'`. Without it,
-   * gpt-tokenizer defaults to `disallowedSpecial: 'all'` and THROWS on any
-   * special-token literal (e.g. `<|endoftext|>`) appearing in transcript text.
-   * Since this estimator runs inside the fail-closed `beforeLlmCall` checkpoint,
-   * such a throw would abort the whole turn. We only count tokens, so treating
-   * special-token literals as ordinary text is correct here.
+   * The default counts special-token literals (e.g. `<|endoftext|>`) in transcript
+   * text as ordinary text. It must not throw on them: this estimator runs inside
+   * the fail-closed `beforeLlmCall` checkpoint, where a throw aborts the whole turn.
    */
   constructor(encoder?: EncodeFn) {
     this.countExactTokens = encoder
       ? (text) => encoder(text).length
-      : (text) => countO200kBase(text, { allowedSpecial: 'all' });
+      : countO200kTokens;
   }
 
   estimateTextTokens(text: string): number {

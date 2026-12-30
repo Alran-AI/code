@@ -18,6 +18,10 @@ export function copyLocalRuntimeAssets({
     repositoryRoot,
     'packages/local-runtime-v2/assets/models-dev-catalog.json.gz',
   );
+  const tokenTableSrc = path.join(
+    repositoryRoot,
+    'packages/agent-modules/context-manager/assets/o200k-tokens.bin',
+  );
   const assetsDst = path.join(outputDir, 'assets');
   const v2AgentAssetsDst = path.join(assetsDst, 'agents');
   const v2ProviderCatalogDst = path.join(assetsDst, 'models-dev-catalog.json.gz');
@@ -54,4 +58,6 @@ export function copyLocalRuntimeAssets({
       !isExcludedBuiltinSkill(sourcePath) && shouldCopyFrom(v2AgentAssetsSrc, sourcePath),
   });
   cpSync(v2ProviderCatalogSrc, v2ProviderCatalogDst);
+  // Without the table every text would be counted by its bytes, about four times too high.
+  cpSync(tokenTableSrc, path.join(assetsDst, 'o200k-tokens.bin'));
 }

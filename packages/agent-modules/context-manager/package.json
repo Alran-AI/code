@@ -15,11 +15,11 @@
     "@alran/shared": "workspace:^",
     "@earendil-works/pi-agent-core": "workspace:*",
     "@earendil-works/pi-ai": "workspace:*",
-    "@earendil-works/pi-coding-agent": "workspace:*",
-    "gpt-tokenizer": "^3.4.0"
+    "@earendil-works/pi-coding-agent": "workspace:*"
   },
   "devDependencies": {
     "@types/node": "^20",
+    "gpt-tokenizer": "^3.4.0",
     "typescript": "^5",
     "vitest": "^2"
   },
