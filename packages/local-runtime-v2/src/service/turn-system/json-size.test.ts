@@ -9,7 +9,7 @@ describe('jsonBytesOver', () => {
   it.each([
     ['text', 'plain'],
     ['bytes that grow in JSON', '\u0000\u001f"\\\n'.repeat(50)],
-    ['other scripts, emoji and half of one', 'äöü Ж 한글 😀 \ud83d'],
+    ['other scripts, emoji and half of one', 'äöü Ж ไทย € 😀 \ud83d'],
     ['numbers', [0, -0, 1.7976931348623157e308, -5e-324, Number.NaN, Number.POSITIVE_INFINITY]],
     ['what JSON leaves out', { a: undefined, b: () => 1, c: [undefined, Symbol('x')], d: null, e: [true, false] }],
     ['a date', { at: new Date(0) }],
