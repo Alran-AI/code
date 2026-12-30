@@ -5,7 +5,7 @@
  * examination of the finished product against the contract and the request.
  */
 
-import type { Action, Decision, EndStatus, InboxMessage, Policy, PolicyEvent, PolicyView, SettledOutcome } from '../engine/index.js';
+import type { Action, Decision, EndStatus, Policy, PolicyEvent, PolicyView, SettledOutcome } from '../engine/index.js';
 import { askPrompt, digest, NARRATOR } from './ask.js';
 import { answer, contractActions, NEW_CONTRACT, reduceContract, rewrite } from './contract.js';
 import { examActions, NEW_EXAM, notPassed, reduceExam, type CheckInput, type LookInput, type Subject } from './exam.js';
@@ -35,6 +35,7 @@ export const runPolicy: Policy<RunState | undefined> = {
         judge: NEW_JUDGE,
         words: [],
         steers: [],
+        said: [],
         changes: [],
         asks: [],
         wrong: [],
@@ -49,7 +50,7 @@ export const runPolicy: Policy<RunState | undefined> = {
 };
 
 function absorb(state: RunState, event: PolicyEvent): RunState {
-  if (event.type === 'message') return told(state, event.message);
+  if (event.type === 'message') return told(state, event);
   if (event.type !== 'settled' || event.outcome.status === 'cancelled') return state;
   const { action, outcome, model } = event;
   const [area] = action.key.split('/');
@@ -103,7 +104,8 @@ function absorb(state: RunState, event: PolicyEvent): RunState {
 const askKey = (index: number): string => `ask/${String(index + 1)}`;
 const steerKey = ({ words, steers }: RunState): string => `steer/${String(words.length - steers.length + 1)}-${String((steers[0]?.tries ?? 0) + 1)}`;
 
-function told(state: RunState, { kind, body }: InboxMessage): RunState {
+function told(state: RunState, event: Extract<PolicyEvent, { type: 'message' }>): RunState {
+  const { message: { kind, body }, at } = event;
   switch (kind) {
     case 'answer':
       return answered(state, body);
@@ -114,9 +116,15 @@ function told(state: RunState, { kind, body }: InboxMessage): RunState {
     case 'steer': {
       if (typeof body !== 'string' || body.trim() === '') return state;
       const text = body.trim();
-      const next = { ...revived(state, true), words: [...state.words, text] };
+      // The words join the request either way; the board remembers when they were said and what became of them.
+      const known = agreed(state);
+      const next = {
+        ...revived(state, true),
+        words: [...state.words, text],
+        said: [...state.said, { text, at, state: known ? ('pending' as const) : ('applied' as const) }],
+      };
       // As long as nobody works with the contract, it is simply written again.
-      return agreed(state) ? { ...next, steers: [...state.steers, { text, tries: 0 }] } : { ...next, contract: rewrite(state.contract) };
+      return known ? { ...next, steers: [...state.steers, { text, tries: 0 }] } : { ...next, contract: rewrite(state.contract) };
     }
     case 'stop':
       return { ...state, halted: true };
@@ -154,6 +162,14 @@ function steered(state: RunState, key: string, outcome: SettledOutcome): RunStat
   // Whatever a model makes of it, everybody gets the words themselves.
   const next = change?.contract ?? contract;
   const different = change?.different ?? [];
+  // What became of the words, for the board: the contract has taken them in now.
+  // The oldest words still waiting are the ones this step was about.
+  const how = different.length > 0 ? ('applied' as const) : outcome.status === 'ok' ? ('noted' as const) : ('rejected' as const);
+  const why = outcome.status === 'ok' ? undefined : outcome.error;
+  const waiting = state.said.findIndex((record) => record.state === 'pending');
+  const said = state.said.map((record, index) =>
+    index === waiting ? { ...record, state: how, ...(why === undefined ? {} : { reason: why }) } : record,
+  );
   // A steer that changes what has to be true invalidates every default that
   // was taken for an open question: the assumptions under which it was taken
   // no longer hold. The user's words are part of the request from now on.
@@ -163,6 +179,7 @@ function steered(state: RunState, key: string, outcome: SettledOutcome): RunStat
   const landed: RunState = {
     ...state,
     steers,
+    said,
     contract: { ...state.contract, contract: decided },
     changes: [...state.changes, ...(different.length > 0 ? different : [`noted: ${steer.text}`])],
     wrong: different.length === 0 ? state.wrong : [...state.wrong, {

@@ -27,6 +27,12 @@ export interface Board {
 const flat = (text: string): string => text.replaceAll(/\s+/gu, ' ').trim();
 /** The first sentence, which is what a task is called when people talk about it. */
 const name = (text: string): string => /^.*?[.!?:](?=\s|$)/u.exec(flat(text))?.[0].replace(/[.:]$/u, '') ?? flat(text);
+/** Free text as one short board line, however long the words were. */
+const oneline = (text: string): string => {
+  const whole = flat(text);
+  const points = [...whole];
+  return points.length <= 60 ? whole : `${points.slice(0, 59).join('')}…`;
+};
 const count = (n: number, one: string, many = `${one}s`): string => `${String(n)} ${n === 1 ? one : many}`;
 const ORDINAL = ['first', 'second', 'third', 'fourth', 'fifth', 'sixth'];
 
@@ -107,21 +113,31 @@ function nextLines(state: RunState): readonly string[] {
 
 function youLines(state: RunState, status: Board['status'], yours: readonly string[]): readonly string[] {
   const id = state.runId;
+  // What the user said on the way, and what became of it, after whatever they have to do.
+  const history = steerHistory(state);
   if (state.contract.at === 'ready' && state.contract.contract.questions.length > 0 && status !== 'stopped') {
-    return [`Answer ${count(state.contract.contract.questions.length, 'question')}: alran ultra watch ${id}`];
+    return [`Answer ${count(state.contract.contract.questions.length, 'question')}: alran ultra watch ${id}`, ...history];
   }
   const look = yours.map((text) => `Only you can judge: ${flat(text)}`);
   const { delivered } = state;
   const result = delivered?.commit && !delivered.error ? [`Look at the branch ${delivered.branch}, then merge it if you like it`] : [];
   switch (status) {
-    case 'succeeded': return [...result, ...look];
+    case 'succeeded': return [...result, ...look, ...history];
     case 'partial':
-    case 'blocked': return [...(state.tree?.question ? [`Answer this: ${flat(state.tree.question)}`] : []), `Say how to go on: alran ultra steer "..." ${id}`, ...result];
-    case 'stopped': return [state.input.planOnly && !state.go ? `Let it build: alran ultra resume ${id}` : `Nothing needed. To go on: alran ultra resume ${id}`, ...result];
+    case 'blocked': return [...(state.tree?.question ? [`Answer this: ${flat(state.tree.question)}`] : []), `Say how to go on: alran ultra steer "..." ${id}`, ...result, ...history];
+    case 'stopped': return [state.input.planOnly && !state.go ? `Let it build: alran ultra resume ${id}` : `Nothing needed. To go on: alran ultra resume ${id}`, ...result, ...history];
     case 'paused':
-    case 'left': return [`Go on with: alran ultra resume ${id}`];
-    default: return ['Nothing needed'];
+    case 'left': return [`Go on with: alran ultra resume ${id}`, ...history];
+    default: return ['Nothing needed', ...history];
   }
+}
+
+/** The last things the user steered in, with what became of each: applied, pending, noted, or rejected. */
+function steerHistory(state: RunState): readonly string[] {
+  return state.said.slice(-3).map(({ text, at, state: how, reason }) => {
+    const line = `${clock(at)} · "${oneline(text)}" · ${how}`;
+    return reason === undefined ? line : `${line}: ${oneline(reason)}`;
+  });
 }
 
 const clock = (at: number): string => new Date(at).toTimeString().slice(0, 5);

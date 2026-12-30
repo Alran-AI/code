@@ -2,8 +2,8 @@ import { describe, expect, it } from 'vitest';
 import { replay, type EngineEvent } from '../../src/engine/index.js';
 import { board, drawBoard, readBoard, report, runPolicy, tell, type Board } from '../../src/policy/index.js';
 import { git } from '../node/helpers.js';
-import { GOOD, type Part } from './leaf-lab.js';
-import { approve, CLI, COMMAND, contractOf, criterion, DONE, ERRORS, play, VALUES } from './run-lab.js';
+import { GOOD, type Part, type Play } from './leaf-lab.js';
+import { approve, check, CLI, COMMAND, contractOf, criterion, DONE, ERRORS, ERRORS_CHECK, JUDGE, play, VALUES, VALUES_CHECK } from './run-lab.js';
 
 const seen = (log: readonly EngineEvent[], alive = true): Board => {
   const { engine, policy } = replay(runPolicy, log);
@@ -16,6 +16,17 @@ const PLAN: Part = { say: { tasks: [
   { id: 'core', goal: 'Write the function. It is small.', completes: ['C1', 'C2'], scope: ['src/**'] },
   { id: 'cli', goal: 'Write the command', completes: ['C3'], scope: ['cli.mjs'], after: ['core'] },
 ] } };
+
+const goal = 'Write roman(n) in src/roman.mjs for 1 to 3999. Everything else throws a RangeError.';
+const WISH = 'I also want a command: node cli.mjs 14 prints XIV';
+
+/** First only the function is asked for; the command comes later, as a steer on the way. */
+const LATER: Play = {
+  contract: [{ say: contractOf([VALUES, ERRORS]) }],
+  judge: [{ run: VALUES_CHECK + ERRORS_CHECK, say: { checks: [check('values', 'C1'), check('errors', 'C2')] } }, JUDGE],
+  clerk: [{ say: { add: [COMMAND], change: [], drop: [], interfaces: { add: ['node cli.mjs <n>'] }, summary: 'a command is added' } }],
+  work: [{ run: GOOD, say: DONE }, { run: CLI, say: DONE }],
+};
 
 const VIEW: Board = {
   runId: 'r1', title: 'invoice-import', status: 'running', proven: 7, total: 11, usd: 1.84, limitUsd: 5, elapsedMs: 11_520_000,
@@ -33,6 +44,34 @@ describe('the board', () => {
     expect(late).toMatchObject({ proven: 2, proof: ['2 of 3 checks pass, with 1 part put together'], now: ['Write the command · being built'] });
     expect(seen(log)).toMatchObject({ status: 'succeeded', proven: 3, next: [], you: ['Look at the branch ultra/r1, then merge it if you like it'] });
     expect(seen(until(log, 'build/cli/1/work'), false)).toMatchObject({ status: 'left', you: ['Go on with: alran ultra resume r1'] });
+  }, 120_000);
+
+  it('remembers what the user steered in, with when it was said and what became of it', async () => {
+    const { log, run } = await play(LATER, { goal }, [{ id: 'm1', kind: 'steer', body: WISH, during: 'build/all/1/work' }]);
+    // While the clerk reads the words, the board shows them as waiting.
+    const waiting = seen(until(log, 'steer/1-1'));
+    expect(waiting.you).toEqual([
+      'Nothing needed',
+      expect.stringMatching(/^\d{2}:\d{2} · "I also want a command: node cli\.mjs 14 prints XIV" · pending$/u),
+    ]);
+    // Once the contract has taken them in, the board says so.
+    expect(seen(log).you).toEqual([
+      'Look at the branch ultra/r1, then merge it if you like it',
+      expect.stringMatching(/^\d{2}:\d{2} · "I also want a command: node cli\.mjs 14 prints XIV" · applied$/u),
+    ]);
+    expect(run.said).toEqual([{ text: WISH, at: expect.any(Number), state: 'applied' }]);
+  }, 120_000);
+
+  it('says noted when the words change nothing in the contract', async () => {
+    const { log, run } = await play({ ...LATER, clerk: [{ say: 'no idea' }] }, { goal }, [], 50, undefined, [{ id: 'm1', kind: 'steer', body: WISH }]);
+    expect(run.said).toEqual([{ text: WISH, at: expect.any(Number), state: 'noted' }]);
+    expect(seen(log).you.at(-1)).toMatch(/^\d{2}:\d{2} · "I also want a command: node cli\.mjs 14 prints XIV" · noted$/u);
+  }, 120_000);
+
+  it('says rejected, and why, when no model can make sense of the words', async () => {
+    const { log, run } = await play({ ...LATER, clerk: [{ end: 'error' }] }, { goal }, [], 50, undefined, [{ id: 'm1', kind: 'steer', body: WISH }]);
+    expect(run.said).toEqual([{ text: WISH, at: expect.any(Number), state: 'rejected', reason: 'the agent failed' }]);
+    expect(seen(log).you.at(-1)).toMatch(/^\d{2}:\d{2} · "I also want a command: node cli\.mjs 14 prints XIV" · rejected: the agent failed$/u);
   }, 120_000);
 
   it('says self-review, not independent when the only model reviews the work that wrote it', async () => {
