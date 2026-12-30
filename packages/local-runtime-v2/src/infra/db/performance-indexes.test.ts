@@ -2,7 +2,7 @@ import { mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 
-import { and, eq, isNull } from 'drizzle-orm';
+import { and, eq, isNotNull, isNull } from 'drizzle-orm';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 
 import { dedupeRootSessionsSync } from '../../../../local-runtime/src/persistence/migration/v2-root-session-dedup.js';
@@ -74,6 +74,20 @@ describe('start-up queries', () => {
       )
       .toSQL();
     expect(fullReads(query.sql, query.params)).toEqual([]);
+  });
+
+  it('lists the history locations from an index, without opening the sessions', () => {
+    const query = client.db
+      .select({
+        sessionId: sessions.sessionId,
+        createdAtMs: sessions.createdAtMs,
+        historyRelativeDir: sessions.historyRelativeDir,
+      })
+      .from(sessions)
+      .where(and(eq(sessions.columnarVersion, 3), isNotNull(sessions.createdAtMs)))
+      .toSQL();
+    const plan = client.rawDb.prepare(`EXPLAIN QUERY PLAN ${query.sql}`).all(...query.params);
+    expect((plan[0] as { detail: string }).detail).toContain('COVERING INDEX');
   });
 
   it('looks for unfinished views without reading every view', () => {

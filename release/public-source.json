@@ -1577,6 +1577,7 @@
     "packages/local-runtime-v2/src/service/session-system/sessions/support/artifact-service.ts",
     "packages/local-runtime-v2/src/service/session-system/sessions/support/conversation-mutation-eligibility.ts",
     "packages/local-runtime-v2/src/service/session-system/sessions/support/native-record-factory.ts",
+    "packages/local-runtime-v2/src/service/session-system/sessions/support/plan-document.test.ts",
     "packages/local-runtime-v2/src/service/session-system/sessions/support/plan-document.ts",
     "packages/local-runtime-v2/src/service/session-system/sessions/support/run-location.ts",
     "packages/local-runtime-v2/src/service/session-system/sessions/support/tool-call-mode.test.ts",
