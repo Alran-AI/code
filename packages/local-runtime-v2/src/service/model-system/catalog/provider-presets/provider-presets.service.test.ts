@@ -1,4 +1,4 @@
-import { mkdtemp, mkdir, readFile, rm, writeFile } from 'node:fs/promises';
+import { mkdtemp, mkdir, readFile, rm, stat, utimes, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { gzipSync } from 'node:zlib';
@@ -750,6 +750,70 @@ describe('models.dev Provider Preset snapshots', () => {
       { models: [{ modelId: 'stable' }] },
     ]);
     await expect(readFile(paths.localCatalogPath, 'utf8')).rejects.toThrow();
+  });
+});
+
+describe('Provider Preset refresh after the start', () => {
+  const setup = async (ageMs: number | undefined) => {
+    const paths = await catalogPaths();
+    await writeFile(paths.bundledCatalogPath, gzipSync(JSON.stringify(snapshot(1, 'bundled'))));
+    if (ageMs !== undefined) {
+      await writeFile(paths.localCatalogPath, JSON.stringify(snapshot(2, 'local', 'etag', 'https://icons.example/')));
+      const then = new Date(Date.now() - ageMs);
+      await utimes(paths.localCatalogPath, then, then);
+    }
+    const modelsDevFetch = vi.fn(async () => new Response(null, { status: 304 })) as typeof fetch;
+    const reads = vi.mocked(readProviderPresetSnapshotCandidates);
+    reads.mockClear();
+    const create = (refreshDelayMs: number) =>
+      new ProviderPresetCatalog({
+        ...paths,
+        modelsDevFetch,
+        commonConfigFetch: unavailableCommonConfig(),
+        refreshDelayMs,
+      });
+    return { paths, modelsDevFetch, reads, create };
+  };
+  const HOUR = 3_600_000;
+  const pause = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
+
+  it('reads and requests nothing during the start', async () => {
+    const { modelsDevFetch, reads, create } = await setup(24 * HOUR);
+    create(60_000);
+    await pause(30);
+    expect(reads).not.toHaveBeenCalled();
+    expect(modelsDevFetch).not.toHaveBeenCalled();
+  });
+
+  it('leaves out a catalog that was updated a short time ago', async () => {
+    const { modelsDevFetch, reads, create } = await setup(HOUR);
+    create(0);
+    await pause(50);
+    expect(reads).not.toHaveBeenCalled();
+    expect(modelsDevFetch).not.toHaveBeenCalled();
+  });
+
+  it.each([24 * HOUR, -24 * HOUR, undefined])('updates an old, misdated or missing catalog: %s', async (age) => {
+    const { modelsDevFetch, create } = await setup(age);
+    create(0);
+    await vi.waitFor(() => expect(modelsDevFetch).toHaveBeenCalled());
+  });
+
+  it('does not wait when somebody asks for the list, and lists what is there', async () => {
+    const { modelsDevFetch, create } = await setup(24 * HOUR);
+    const catalog = create(60_000);
+    expect((await catalog.listProviderPresets()).map(({ models }) => models[0]?.modelId)).toEqual(['local']);
+    await vi.waitFor(() => expect(modelsDevFetch).toHaveBeenCalledOnce());
+  });
+
+  it('counts a catalog as fresh again when the source has nothing newer', async () => {
+    const { paths, modelsDevFetch, create } = await setup(24 * HOUR);
+    create(0);
+    await vi.waitFor(async () =>
+      expect(Date.now() - (await stat(paths.localCatalogPath)).mtimeMs).toBeLessThan(HOUR),
+    );
+    expect(modelsDevFetch).toHaveBeenCalled();
+    expect(JSON.parse(await readFile(paths.localCatalogPath, 'utf8')).updatedAt).toBe(2);
   });
 });
 

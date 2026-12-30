@@ -1,5 +1,5 @@
 import { chmodSync, renameSync } from 'node:fs';
-import { mkdir, readFile, rm, writeFile } from 'node:fs/promises';
+import { mkdir, readFile, rm, stat, utimes, writeFile } from 'node:fs/promises';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { gunzipSync } from 'node:zlib';
@@ -58,6 +58,23 @@ export async function writeProviderPresetSnapshot(
     await rm(temporaryPath, { force: true });
     throw error;
   }
+}
+
+/** Time since the snapshot was last known to be up to date; Infinity when there is none. */
+export async function providerPresetSnapshotAge(filePath: string, now: number): Promise<number> {
+  try {
+    const age = now - (await stat(filePath)).mtimeMs;
+    // A clock that was set back must not keep an old snapshot for good.
+    return age < 0 ? Number.POSITIVE_INFINITY : age;
+  } catch {
+    return Number.POSITIVE_INFINITY;
+  }
+}
+
+/** The source had nothing newer. A failure only means that the next start asks again. */
+export async function markProviderPresetSnapshotFresh(filePath: string): Promise<void> {
+  const now = new Date();
+  await utimes(filePath, now, now).catch(() => undefined);
 }
 
 async function readCatalogSnapshot(filePath: string | undefined): Promise<unknown> {
