@@ -250,7 +250,9 @@ describe('the scheduler process', () => {
     // plus the work of tick 1: a tick that slept the period after its work would leave
     // a gap of about work + period.
     const gap = started[1]! - ended[0]!;
-    expect(gap).toBeGreaterThanOrEqual(period);
+    // Timers and `Date.now()` round to whole milliseconds on their own, so a timer can
+    // look a millisecond early. The test above allows for it in the same way.
+    expect(gap).toBeGreaterThanOrEqual(period - 5);
     expect(gap).toBeLessThan(period + work / 2);
   });
 
