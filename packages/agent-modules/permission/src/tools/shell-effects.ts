@@ -47,7 +47,10 @@ const HARMLESS = new Set(
 );
 const PACKAGE_MANAGERS = new Set(['npm', 'pnpm', 'yarn', 'bun', 'pip', 'pip3', 'uv', 'poetry', 'cargo', 'go', 'gem', 'bundle', 'composer', 'apt', 'apt-get', 'brew']);
 const PACKAGE_WORK = new Set(['install', 'i', 'ci', 'add', 'remove', 'uninstall', 'update', 'upgrade', 'sync', 'init', 'fmt', 'get', 'mod', 'view', 'ls', 'list', 'why', 'outdated', 'config', '-v', '--version']);
-const GIT_CHANGES = new Set(['apply', 'am', 'mv', 'rm', 'restore', 'revert', 'merge', 'rebase', 'cherry-pick', 'pull']);
+/** Put another state of the project in place, without saying which files that touches. */
+const GIT_REPLACES = new Set(['apply', 'am', 'revert', 'merge', 'rebase', 'cherry-pick', 'pull', 'bisect']);
+const GIT_OPTIONS_WITH_VALUE = new Set(['-C', '-c', '--git-dir', '--work-tree', '--namespace']);
+const GIT_STASH_LOOKS = new Set(['list', 'show', 'drop', 'clear', 'create', 'store']);
 
 /** A script given in place that writes files. */
 const WRITES_IN_SCRIPT =
@@ -136,14 +139,48 @@ function filesChangedBy(
     case 'add-content':
     case 'out-file':
       return operands.slice(0, 1);
-    case 'git': {
-      const [verb, ...rest] = operands;
-      if (verb !== undefined && GIT_CHANGES.has(verb)) return rest.filter(looksLikePath);
-      if (verb === 'checkout' && args.includes('--')) return args.slice(args.indexOf('--') + 1);
-      if (verb === 'stash' && (rest[0] === 'pop' || rest[0] === 'apply')) return [];
-      if (verb === 'reset' && args.includes('--hard')) return [];
+    case 'git':
+      return filesChangedByGit(args);
+    default:
       return undefined;
+  }
+}
+
+function filesChangedByGit(all: readonly string[]): readonly string[] | undefined {
+  let start = 0;
+  while (all[start]?.startsWith('-')) start += GIT_OPTIONS_WITH_VALUE.has(all[start]!) ? 2 : 1;
+  const [verb, ...args] = all.slice(start);
+  if (verb === undefined) return undefined;
+  if (GIT_REPLACES.has(verb)) return [];
+  const has = (...options: readonly string[]) => args.some((word) => options.includes(word));
+  const operands = args.filter((word) => !word.startsWith('-'));
+  const afterDashes = args.includes('--') ? args.slice(args.indexOf('--') + 1) : undefined;
+  switch (verb) {
+    case 'mv':
+    case 'rm':
+      return has('--cached') ? undefined : operands;
+    case 'restore': {
+      if (has('--staged', '-S') && !has('--worktree', '-W')) return undefined;
+      return args.filter(
+        (word, index) => !word.startsWith('-') && !['-s', '--source'].includes(args[index - 1] ?? ''),
+      );
     }
+    case 'checkout':
+    case 'switch': {
+      if (afterDashes) return afterDashes;
+      // A new branch from where one stands leaves the files as they are.
+      const stays = has('-b', '-B', '-c', '-C', '--create', '--force-create', '--orphan') ? 1 : 0;
+      if (args.length === 0 || (stays === 1 && operands.length <= 1)) return undefined;
+      return verb === 'checkout' && stays === 0 ? operands.slice(1) : [];
+    }
+    case 'stash':
+      return GIT_STASH_LOOKS.has(operands[0] ?? '') ? undefined : [];
+    case 'reset':
+      return has('--hard', '--merge', '--keep') ? [] : undefined;
+    case 'clean':
+      return args.some((word) => /^-[a-zA-Z]*n|^--dry-run$/u.test(word)) ? undefined : [];
+    case 'submodule':
+      return operands[0] === 'update' ? [] : undefined;
     default:
       return undefined;
   }
@@ -225,8 +262,4 @@ function withoutHeredocBodies(command: string): { readonly script: string; reado
   // Without its body the marker would swallow the commands after it.
   if (bodies) script = script.replace(/(?<!<)<<-?\s*(['"]?)[\w.-]+\1/gu, HEREDOC);
   return { script, bodies };
-}
-
-function looksLikePath(word: string): boolean {
-  return /[./]/u.test(word) && !/\s/u.test(word);
 }

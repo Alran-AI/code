@@ -49,11 +49,52 @@ describe('shell effects', () => {
     ['echo "x" >> notes.md; git mv a.js b.js', '~notes.md ~a.js ~b.js'],
     ['git checkout -- src/a.js', '~src/a.js'],
     ['patch -p1 < fix.diff', '~?'],
-    ['git apply fix.diff', '~fix.diff'],
+    ['git apply fix.diff', '~?'],
     ['node build.js > out.js 2> /dev/null', '~out.js run'],
     ['cp a.js b.js', '~b.js'],
   ])('sees changes by a command: %s', (command, expected) => {
     expect(story(command)).toBe(expected);
+  });
+
+  it.each([
+    ['git switch feature', '~?'],
+    ['git switch -', '~?'],
+    ['git checkout feature/login', '~?'],
+    ['git checkout --detach', '~?'],
+    ['git checkout -b fix origin/main', '~?'],
+    ['git switch -c fix origin/main', '~?'],
+    ['git -C app -c core.pager=cat checkout feature', '~?'],
+    ['git checkout feature -- src/a.js', '~src/a.js'],
+    ['git checkout feature src/a.js', '~src/a.js'],
+    ['git restore src/a.js', '~src/a.js'],
+    ['git restore --source main --staged --worktree src/a.js', '~src/a.js'],
+    ['git reset --hard HEAD~1', '~?'],
+    ['git reset --keep main', '~?'],
+    ['git stash', '~?'],
+    ['git stash pop', '~?'],
+    ['git pull origin feature/login', '~?'],
+    ['git clean -fd', '~?'],
+    ['git submodule update --init', '~?'],
+    ['npm test && git switch main', 'run ~?'],
+  ])('sees Git put other code in place: %s', (command, expected) => {
+    expect(story(command)).toBe(expected);
+  });
+
+  it.each([
+    'git switch -c fix',
+    'git checkout -b fix',
+    'git checkout',
+    'git restore --staged src/a.js',
+    'git rm --cached src/a.js',
+    'git reset HEAD src/a.js',
+    'git reset --soft HEAD~1',
+    'git stash list',
+    'git clean -nd',
+    'git -C app status',
+    'git fetch origin && git branch -a',
+    'git worktree add ../other feature',
+  ])('knows Git commands that leave the files as they are: %s', (command) => {
+    expect(story(command)).toBe('');
   });
 
   it('does not read the text of a new file as commands', () => {
