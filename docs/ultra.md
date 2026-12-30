@@ -72,7 +72,9 @@ You    Nothing needed
 ```
 
 It counts proven criteria, not finished tasks: a criterion is proven when its check passes on the
-merged result. The last line says whether you have to do something.
+merged result. The last line says whether you have to do something. The `You` lines also keep the
+last things you steered in, with the time they were said and what became of each: `pending`,
+`applied`, `noted`, or `rejected` with the reason.
 
 ## Models
 

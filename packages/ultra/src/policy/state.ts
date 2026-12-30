@@ -51,6 +51,23 @@ export interface Steer {
   readonly tries: number;
 }
 
+/**
+ * Something the user said, and what became of it. The words themselves live
+ * in `words`; this is what the board remembers for the user: said when, and
+ * whether the contract took them in. `pending` while the contract does not
+ * know it yet; `applied` once the contract has taken the words in;
+ * `noted` when they are part of the request but change nothing in it;
+ * `rejected` when no model could make sense of them, with `reason` why.
+ */
+export interface SteerRecord {
+  readonly text: string;
+  /** Epoch milliseconds: when the user said it. */
+  readonly at: number;
+  readonly state: 'pending' | 'applied' | 'noted' | 'rejected';
+  /** Why it could not be applied, when it was rejected. */
+  readonly reason?: string;
+}
+
 export interface Ask {
   readonly question: string;
   /** What the asking side adds from the log, for questions about what happened when. */
@@ -65,6 +82,8 @@ export interface RunState {
   readonly words: readonly string[];
   /** Of these, what the contract does not know yet. */
   readonly steers: readonly Steer[];
+  /** All of these, in the order they were said, with what became of each. */
+  readonly said: readonly SteerRecord[];
   /** What earlier words have changed, in lines for people. */
   readonly changes: readonly string[];
   readonly asks: readonly Ask[];
