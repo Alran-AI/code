@@ -117,7 +117,7 @@ function parseJsonCall(text: string): Written | undefined {
   return isRecord(args) ? { name: call.name, args, length: source.length } : undefined;
 }
 
-/** `<function=read><parameter=path>…`: Qwen Coder, Qwen 3.5 and later. `<invoke name="read">…`: MiniMax. */
+/** `<function=read><parameter=path>…`: Qwen Coder, Qwen 3.5 and later. `<invoke name="read">…`: several others. */
 function parseTaggedCall(text: string, tools: readonly Tool[]): Written | undefined {
   const call =
     /^<function=(?<name>[^>\s]+)>(?<body>[\s\S]*?)<\/function>/u.exec(text) ??

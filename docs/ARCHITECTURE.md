@@ -75,7 +75,7 @@ way of working for all models, large or small, and four rules behind it:
   they run nothing. The change is kept. Files that did not parse before, JSX, and other languages are
   left alone.
 - **A tool call that arrives as text is run.** Some servers for open models hand the model's own notation
-  through instead of translating it (`written-tool-calls.ts`: Hermes, Qwen, MiniMax). It is taken only at
+  through instead of translating it (`written-tool-calls.ts`: the notations of Hermes and Qwen, and `<invoke>`). It is taken only at
   the end of an answer, outside of code blocks, and when it names a tool of the request. It then goes
   through the same permission check as every other call.
 - **The same long result is not sent twice.** When a call that only reads returns exactly what is still

@@ -23,7 +23,7 @@ describe('tool calls written as text', () => {
     ['arguments as text', '<tool_call>{"name": "read", "arguments": "{\\"path\\": \\"a.js\\", \\"limit\\": 5}"}</tool_call><|im_end|>'],
     ['Qwen Coder', '<tool_call>\n<function=read>\n<parameter=path>\na.js\n</parameter>\n<parameter=limit>\n5\n</parameter>\n</function>\n</tool_call>'],
     ['Qwen Coder without a wrapper', '<function=read>\n<parameter=path>\na.js\n</parameter>\n<parameter=limit>5</parameter>\n</function>'],
-    ['MiniMax', '<minimax:tool_call>\n<invoke name="read">\n<parameter name="path">a.js</parameter>\n<parameter name="limit">5</parameter>\n</invoke>\n</minimax:tool_call>'],
+    ['the invoke notation', '<vendor:tool_call>\n<invoke name="read">\n<parameter name="path">a.js</parameter>\n<parameter name="limit">5</parameter>\n</invoke>\n</vendor:tool_call>'],
   ])('are taken from %s', (_name, text) => {
     expect(calls(answer(text))).toEqual([['read', { path: 'a.js', limit: 5 }]]);
   });
