@@ -35,7 +35,13 @@ export function withToolOccasions(tools: readonly RuntimeTool[]): readonly Runti
     if (tool.source !== undefined && tool.source !== 'builtin') return tool;
     if (name === 'bash') return { ...tool, readsOnly: isReadOnlyCommand };
     if (name === 'task_spawn') {
-      return { ...tool, offerWhen: (message) => mentions(message, DELEGATION, ['task']) };
+      return {
+        ...tool,
+        offerWhen: (message) =>
+          mentions(message, /\btask_spawn\b/u, ['task']) ||
+          // The reminder that opens a session calls Alran Code itself an agent.
+          mentions(message, DELEGATION, [], withoutReminders),
+      };
     }
     if (!ON_DEMAND.has(name)) return tool;
     const pattern = new RegExp(`\\b${name}\\b`, 'u');
@@ -45,7 +51,15 @@ export function withToolOccasions(tools: readonly RuntimeTool[]): readonly Runti
 
 type Message = Parameters<NonNullable<RuntimeTool['offerWhen']>>[0];
 
-function mentions(message: Message, pattern: RegExp, calls: readonly string[]): boolean {
+const REMINDERS = /<system-reminder>[\s\S]*?<\/system-reminder>/gu;
+const withoutReminders = (text: string): string => text.replace(REMINDERS, '');
+
+function mentions(
+  message: Message,
+  pattern: RegExp,
+  calls: readonly string[],
+  relevant: (text: string) => string = (text) => text,
+): boolean {
   if (message.role === 'assistant') {
     return message.content.some((block) => block.type === 'toolCall' && calls.includes(block.name));
   }
@@ -54,7 +68,7 @@ function mentions(message: Message, pattern: RegExp, calls: readonly string[]): 
     // The runtime adds a receipt to a command only when it goes on in the background.
     if (message.toolName === 'bash' && !hasTaskId(message.details)) return false;
   }
-  return pattern.test(textOf(message));
+  return pattern.test(relevant(textOf(message)));
 }
 
 function textOf(message: Message): string {

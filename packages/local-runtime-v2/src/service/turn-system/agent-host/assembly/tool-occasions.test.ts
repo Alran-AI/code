@@ -44,6 +44,15 @@ describe('tool occasions', () => {
     expect(offerWhen?.({ role: 'assistant', content: [call] } as unknown as Message)).toBe(true);
   });
 
+  it('does not take the words of the harness about itself for talk of Agents', () => {
+    const { offerWhen } = prepared('task_spawn');
+    const context =
+      '<system-reminder>\n<agent-context>\n  agent: Alran\n  agentRole: orchestrator\n</agent-context>\n</system-reminder>';
+    expect(offerWhen?.(user(`${context}\n\nRename the function`))).toBe(false);
+    expect(offerWhen?.(user(`${context}\n\nAsk two agents`))).toBe(true);
+    expect(offerWhen?.(user('<system-reminder>Start them with task_spawn.</system-reminder>'))).toBe(true);
+  });
+
   it('leaves tools of the user and of MCP servers alone', () => {
     expect(prepared('update_goal', 'mcp' as RuntimeTool['source']).offerWhen).toBeUndefined();
   });
