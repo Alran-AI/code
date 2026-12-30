@@ -468,16 +468,6 @@ export const LocalWebFetchToolDef = {
     'Fetches the raw text of a URL, local addresses included. Does not run JavaScript.',
   schema: Type.Object({
     url: Type.String({ description: 'http or https.' }),
-    prompt: Type.Optional(
-      Type.String({
-        description: 'Ignored locally; omit this field.',
-      }),
-    ),
-    fetch_mode: Type.Optional(
-      Type.Union([Type.Literal('default'), Type.Literal('deep')], {
-        description: 'Ignored locally; omit this field.',
-      }),
-    ),
     method: Type.Optional(
       Type.Union([Type.Literal('GET'), Type.Literal('HEAD')], {
         description: 'HEAD returns only the status and headers.',

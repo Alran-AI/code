@@ -14,7 +14,13 @@ import {
   type AssistantMessage,
   type ToolResultMessage,
 } from '@earendil-works/pi-ai';
-import { alignArgumentNames, explainMissingTool, explainRejectedArguments } from './argument-help.js';
+import {
+  alignArgumentNames,
+  explainMissingTool,
+  explainRejectedArguments,
+  INCOMPLETE_ARGUMENTS,
+  repairArguments,
+} from './argument-help.js';
 
 /** One tool call from admission to its final result. Nothing here knows about batches or history. */
 
@@ -64,6 +70,8 @@ export interface ToolCallScope {
   readonly signal: AbortSignal | undefined;
   readonly emit: EngineEventSink;
   readonly parent?: ToolCallParent;
+  /** Calls whose written arguments break off. They are refused, whatever could be made of them. */
+  readonly incomplete?: ReadonlySet<string>;
 }
 
 export interface FinishedToolCall {
@@ -125,6 +133,9 @@ export async function admitToolCall(
       explainMissingTool(toolCall.name, scope.context.tools ?? []);
     return refuse({ kind: 'tool_not_found', message });
   }
+  if (scope.incomplete?.has(toolCall.id)) {
+    return refuse({ kind: 'argument_validation', message: INCOMPLETE_ARGUMENTS });
+  }
 
   let prepared = toolCall;
   try {
@@ -138,8 +149,11 @@ export async function admitToolCall(
   try {
     args = validateToolArguments(tool, prepared);
   } catch (error) {
-    const message = explainRejectedArguments(tool, messageOf(error));
-    return refuse({ kind: 'argument_validation', message });
+    args = repairArguments(tool, prepared.arguments);
+    if (args === undefined) {
+      const message = explainRejectedArguments(tool, messageOf(error));
+      return refuse({ kind: 'argument_validation', message });
+    }
   }
 
   const before = scope.hooks.beforeToolCall;

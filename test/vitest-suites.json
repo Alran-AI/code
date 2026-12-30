@@ -18,6 +18,7 @@
       "packages/agent-core/test/unit/event-bridge/converters.test.ts",
       "packages/agent-core/test/unit/event-bridge/decode-timing.test.ts",
       "packages/agent-core/test/unit/image-dimensions.test.ts",
+      "packages/agent-core/test/unit/engine/call-repair.test.ts",
       "packages/agent-core/test/unit/engine/engine.test.ts",
       "packages/agent-core/test/unit/engine/repeated-results.test.ts",
       "packages/agent-core/test/unit/engine/stuck-hints.test.ts",

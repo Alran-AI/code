@@ -56,9 +56,18 @@ way of working for all models, large or small, and four rules behind it:
   to do: which arguments the tool takes, which tools there are, the passage of the file that an `edit`
   probably meant, and a remark when the same call gave the same result three times or one tool failed
   three times in a row (`stuck-hints.ts`). A strong model rarely sees any of this and pays nothing for
-  it; a weak one needs it. These remarks only add text. They never block a call. A call that would be
-  rejected only because a required argument has the name another tool uses for it is run as it was
-  meant (`alignArgumentNames`).
+  it; a weak one needs it. These remarks only add text. They never block a call. A failed `edit` shows
+  the new text if the file has it already, a path that is not there names the file that was probably
+  meant (`path-hints.ts`, workspace only), and `read` of a directory lists it.
+- **A call whose meaning is clear is run.** Where a call would be rejected only for its form, it is
+  taken as meant (`argument-help.ts`): the usual name of the tool elsewhere (`Read`, `read_file`), the
+  name another tool uses for a required argument, `"20"` for a number, a list written as JSON text,
+  `null` for what was left out. The tool gets its real name before permission rules and history see
+  the call. A `grep` pattern that is no regular expression is searched as plain text, and the result
+  says so.
+- **A call that breaks off is not run.** Stream parsers make the best of half an argument text, so a
+  cut `bash` command or `write` would run as far as it got. The engine reads the text itself and
+  refuses it when it does not end properly.
 - **Two mistakes that fail nothing are caught as well.** When the model wants to finish and no program
   has run since its last change to code, it is asked once per turn to check the change or to say that it
   is unchecked (`runner/finish-check.ts`). Changes by `bash` count as far as the command shows them

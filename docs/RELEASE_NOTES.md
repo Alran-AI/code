@@ -20,6 +20,13 @@ Package `alran` (`npm install -g alran`), binary `alran`.
   with wrong arguments is answered with the arguments the tool takes, and repeating a call without any
   effect is pointed out. An argument under a name that other tools use for it, such as `path` for
   `file_path`, is accepted when it is clear what is meant.
+- **Fewer wasted steps.** A call under another agent's name for a tool (`Read`, `read_file`,
+  `run_terminal_cmd`) or with a number written as text now runs instead of being rejected. `grep`
+  searches a pattern that is no regular expression as plain text and says so, `read` lists a
+  directory, and a mistyped path names the file that was probably meant.
+- **Half a tool call is no longer run.** When the arguments of a call arrive cut off, or with a quote
+  that ends a text too early, nothing runs and the model is asked to send it again. Before, a shell
+  command or a file could be executed or written as far as it had arrived.
 - **Clear refusals in headless runs.** Where nobody can approve a command, `alran exec` now says so and
   names what still works, instead of answering `HOST_CAPABILITY_UNAVAILABLE`. What is allowed has not
   changed.

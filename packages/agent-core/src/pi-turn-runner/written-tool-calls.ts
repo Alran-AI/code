@@ -6,6 +6,7 @@ import {
   type Tool,
   type ToolCall,
 } from '@earendil-works/pi-ai';
+import { toolMeantBy } from '../engine/argument-help.js';
 import { snapshot } from './llm-stream-timeout.js';
 
 /**
@@ -97,12 +98,18 @@ function parseCalls(text: string, tools: readonly Tool[]): ToolCall[] | undefine
   let rest = text.replace(WRAPPING, '');
   while (rest !== '') {
     const call = parseJsonCall(rest) ?? parseTaggedCall(rest, tools);
-    if (!call || !tools.some(({ name }) => name === call.name)) return undefined;
+    const name = call && toolFor(call.name, tools);
+    if (!call || name === undefined) return undefined;
     const id = `call_${randomUUID().replaceAll('-', '').slice(0, 24)}`;
-    calls.push({ type: 'toolCall', id, name: call.name, arguments: call.args as Record<string, any> });
+    calls.push({ type: 'toolCall', id, name, arguments: call.args as Record<string, any> });
     rest = rest.slice(call.length).replace(WRAPPING, '');
   }
   return calls.length > 0 ? calls : undefined;
+}
+
+function toolFor(asked: string, tools: readonly Tool[]): string | undefined {
+  const names = tools.map(({ name }) => name);
+  return names.includes(asked) ? asked : toolMeantBy(asked, names);
 }
 
 /** `{"name": "read", "arguments": {…}}`: Hermes, Qwen up to 3. */
@@ -124,7 +131,8 @@ function parseTaggedCall(text: string, tools: readonly Tool[]): Written | undefi
     /^<invoke name="(?<name>[^"]+)">(?<body>[\s\S]*?)<\/invoke>/u.exec(text);
   const { name, body } = call?.groups ?? {};
   if (!call || name === undefined || body === undefined) return undefined;
-  const schema = tools.find((tool) => tool.name === name)?.parameters as
+  const meant = toolFor(name, tools);
+  const schema = tools.find((tool) => tool.name === meant)?.parameters as
     | { properties?: Record<string, { type?: unknown }> }
     | undefined;
   const args: Record<string, unknown> = {};

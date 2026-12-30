@@ -40,10 +40,46 @@ export class ToolOffer {
   }
 }
 
-/** When to offer a tool and what it may run next to is for the engine, not for the provider. */
+const definitions = new WeakMap<OnDemandTool, AgentTool>();
+
+/**
+ * What the provider gets of a tool: without what only the engine needs, and with the choices of a
+ * parameter written as one list. The same object for the same tool.
+ */
 export function withoutEngineFields(tool: OnDemandTool): AgentTool {
-  const { offerWhen: _offerWhen, readsOnly: _readsOnly, ...definition } = tool;
+  let definition = definitions.get(tool);
+  if (!definition) {
+    const { offerWhen: _offerWhen, readsOnly: _readsOnly, ...rest } = tool;
+    definition = { ...rest, parameters: withChoicesListed(rest.parameters) as typeof rest.parameters };
+    definitions.set(tool, definition);
+  }
   return definition;
+}
+
+/**
+ * `anyOf: [{const: "a", type: "string"}, {const: "b", type: "string"}]` says the same as
+ * `type: "string", enum: ["a", "b"]`, in twice the text, and in a form that small models and some
+ * servers handle worse. Returns the very same value when there is nothing to rewrite.
+ */
+export function withChoicesListed(schema: unknown): unknown {
+  if (Array.isArray(schema)) {
+    const items = schema.map(withChoicesListed);
+    return items.some((item, index) => item !== schema[index]) ? items : schema;
+  }
+  if (typeof schema !== 'object' || schema === null) return schema;
+  const entries = Object.entries(schema);
+  const rewritten = entries.map(([key, value]) => [key, withChoicesListed(value)] as const);
+  const changed = rewritten.some(([, value], index) => value !== entries[index]![1]);
+  const node = changed ? Object.fromEntries(rewritten) : (schema as Record<string, unknown>);
+  const { anyOf, ...rest } = node as { anyOf?: unknown };
+  if (!Array.isArray(anyOf) || anyOf.length === 0 || !anyOf.every(isStringChoice)) return node;
+  return { ...rest, type: 'string', enum: anyOf.map((choice) => choice.const) };
+}
+
+function isStringChoice(value: unknown): value is { const: string } {
+  if (typeof value !== 'object' || value === null) return false;
+  const { const: constant, type, ...others } = value as Record<string, unknown>;
+  return typeof constant === 'string' && type === 'string' && Object.keys(others).length === 0;
 }
 
 function isDue(tool: OnDemandTool, message: AgentMessage): boolean {

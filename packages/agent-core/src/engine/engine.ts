@@ -17,6 +17,7 @@ import { runToolBatch, type EngineTool, type ToolBatchOutcome } from './tool-bat
 import { RepeatedResults } from './repeated-results.js';
 import { StuckHints } from './stuck-hints.js';
 import type { ToolCallHooks } from './tool-call.js';
+import { isIncompleteJson, toolMeantBy } from './argument-help.js';
 import { ToolOffer, withoutEngineFields, type OnDemandTool } from './tool-offer.js';
 
 /**
@@ -221,10 +222,10 @@ export class AgentEngine {
     if (takeSteering) await say(this.steering.shift());
 
     for (;;) {
-      const message = await this.respond(signal);
+      const { message, incomplete } = await this.respond(signal);
       added.push(message);
       const failed = message.stopReason === 'error' || message.stopReason === 'aborted';
-      const batch = failed ? NO_TOOLS : await this.runTools(message, signal);
+      const batch = failed ? NO_TOOLS : await this.runTools(message, incomplete, signal);
       added.push(...batch.messages);
       await this.emit({ type: 'turn_end', message, toolResults: batch.messages });
       if (failed) break;
@@ -246,7 +247,9 @@ export class AgentEngine {
   }
 
   /** One response of the model. It is part of the conversation when this returns. */
-  private async respond(signal: AbortSignal): Promise<AssistantMessage> {
+  private async respond(
+    signal: AbortSignal,
+  ): Promise<{ message: AssistantMessage; incomplete: ReadonlySet<string> }> {
     const { options, state } = this;
     const request = this.prepareRequest
       ? await this.prepareRequest([...state.messages], signal)
@@ -272,9 +275,16 @@ export class AgentEngine {
     );
 
     let started = false;
+    /** The arguments of each call as the model wrote them, by position in the response. */
+    const written = new Map<number, string>();
     for await (const event of stream) {
       if (event.type === 'done' || event.type === 'error') break;
+      if (event.type === 'toolcall_start') written.delete(event.contentIndex);
+      if (event.type === 'toolcall_delta') {
+        written.set(event.contentIndex, (written.get(event.contentIndex) ?? '') + event.delta);
+      }
       if (event.type === 'start') {
+        written.clear();
         started = true;
         await this.emit({ type: 'message_start', message: { ...event.partial } });
       } else if (started) {
@@ -285,17 +295,41 @@ export class AgentEngine {
         });
       }
     }
-    const message = withoutUnexpectedToolCalls(
-      await stream.result(),
-      options.unexpectedToolCallFallback,
+    const result = await stream.result();
+    const incomplete = new Set<string>();
+    for (const [index, text] of written) {
+      const block = result.content[index];
+      if (block?.type === 'toolCall' && isIncompleteJson(text)) incomplete.add(block.id);
+    }
+    const message = this.withKnownToolNames(
+      withoutUnexpectedToolCalls(result, options.unexpectedToolCallFallback),
     );
     if (!started) await this.emit({ type: 'message_start', message: { ...message } });
     await this.emit({ type: 'message_end', message });
-    return message;
+    return { message, incomplete };
+  }
+
+  /**
+   * A call under another agent's name for a tool gets its real name before anything sees it:
+   * permission rules, the user and the conversation all deal with the tool that runs.
+   */
+  private withKnownToolNames(message: AssistantMessage): AssistantMessage {
+    const names = this.state.tools.map(({ name }) => name);
+    let changed = false;
+    const content = message.content.map((block) => {
+      if (block.type !== 'toolCall' || names.includes(block.name)) return block;
+      if (this.options.missingToolMessage?.(block.name) !== undefined) return block;
+      const name = toolMeantBy(block.name, names);
+      if (name === undefined) return block;
+      changed = true;
+      return { ...block, name };
+    });
+    return changed ? { ...message, content } : message;
   }
 
   private async runTools(
     message: AssistantMessage,
+    incomplete: ReadonlySet<string>,
     signal: AbortSignal,
   ): Promise<ToolBatchOutcome> {
     const toolCalls = message.content.filter((block) => block.type === 'toolCall');
@@ -312,6 +346,7 @@ export class AgentEngine {
         },
         signal,
         emit: (event) => this.emit(event),
+        incomplete,
       },
       toolCalls,
       this.reviewers,

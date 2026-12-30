@@ -204,6 +204,7 @@
     "packages/agent-core/src/tools/turn-termination.ts",
     "packages/agent-core/src/tools/types.ts",
     "packages/agent-core/test/unit/bash-subprocess-env.test.ts",
+    "packages/agent-core/test/unit/engine/call-repair.test.ts",
     "packages/agent-core/test/unit/engine/engine.test.ts",
     "packages/agent-core/test/unit/engine/repeated-results.test.ts",
     "packages/agent-core/test/unit/engine/stuck-hints.test.ts",
