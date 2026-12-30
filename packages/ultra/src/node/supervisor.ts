@@ -12,6 +12,7 @@ import { FileInbox } from './inbox.js';
 import { leafExecutors } from './leaf-executors.js';
 import { acquireLease } from './lease.js';
 import { agentCapacity } from './machine.js';
+import { networkBlockReason, probeWorkerNetwork, type NetworkProbeResult } from './network-probe.js';
 import { Processes } from './processes.js';
 import { readJson, runDir, RunIndex, ultraHome, writeAtomic, type KnownRun } from './run-dir.js';
 import { SystemWaker } from './waker.js';
@@ -55,6 +56,8 @@ export async function supervise(input: KnownRun & {
   /** Command of the agent host. */
   readonly host: readonly string[];
   readonly probe?: EndpointProbe;
+  /** Checks that a run which asked for `--network` can really have it; handed in by tests. */
+  readonly networkProbe?: (signal?: AbortSignal) => Promise<NetworkProbeResult>;
   readonly home?: string;
   readonly signal?: AbortSignal;
 }): Promise<EngineEnd | undefined> {
@@ -67,6 +70,17 @@ export async function supervise(input: KnownRun & {
   if (!release) return undefined;
   const log = new FileLog(paths.events);
   try {
+    const inbox = new FileInbox(paths.inbox);
+    // `--network` asks the machine for something the sandbox may not be able to give. Check
+    // before the first model call, and again when a new inbox message reopens a finished run.
+    // Otherwise a previously blocked run could resume without the network it was promised.
+    const finished = log.read().some((event) => event.type === 'run.finished');
+    if (setup.network && !input.signal?.aborted && (!finished || inbox.list().length > 0)) {
+      const probe = await (input.networkProbe ?? ((signal?: AbortSignal) => probeWorkerNetwork({ signal })))(input.signal);
+      if (!probe.ok && !input.signal?.aborted) {
+        log.append({ type: 'run.finished', status: 'blocked', reason: networkBlockReason(probe) }, Date.now());
+      }
+    }
     const root = path.join(home, 'workspaces', runId);
     const workspaces = new Worktrees({ repository: project, root, processes: new Processes(paths.effects) });
     const engine: Engine<unknown> = new Engine({
@@ -74,7 +88,7 @@ export async function supervise(input: KnownRun & {
       policy: runPolicy as never,
       clock: { now: Date.now },
       waker: new SystemWaker({ cwd: project }),
-      inbox: new FileInbox(paths.inbox),
+      inbox,
       // Without a cheaper way to find out, the next real call is the probe.
       probe: input.probe ?? { probe: () => Promise.resolve(true) },
       governor: () => ({

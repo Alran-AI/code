@@ -5,7 +5,7 @@
 
 import type { EngineState } from '../engine/index.js';
 import { agreed, standing, type RunState } from './state.js';
-import { describe } from './tell.js';
+import { describe, isJudgingStep, selfReviewLabel } from './tell.js';
 import type { LeafNode } from './tree.js';
 
 export interface Board {
@@ -27,6 +27,12 @@ export interface Board {
 const flat = (text: string): string => text.replaceAll(/\s+/gu, ' ').trim();
 /** The first sentence, which is what a task is called when people talk about it. */
 const name = (text: string): string => /^.*?[.!?:](?=\s|$)/u.exec(flat(text))?.[0].replace(/[.:]$/u, '') ?? flat(text);
+/** Free text as one short board line, however long the words were. */
+const oneline = (text: string): string => {
+  const whole = flat(text);
+  const points = [...whole];
+  return points.length <= 60 ? whole : `${points.slice(0, 59).join('')}…`;
+};
 const count = (n: number, one: string, many = `${one}s`): string => `${String(n)} ${n === 1 ? one : many}`;
 const ORDINAL = ['first', 'second', 'third', 'fourth', 'fifth', 'sixth'];
 
@@ -60,18 +66,27 @@ function nowLines(state: RunState, engine: EngineState, status: Board['status'])
     return [`Waiting without any cost: ${(engine.resting?.wakes ?? []).map((wake) => `${wake.why}${'at' in wake ? `, next try at ${clock(wake.at)}` : ''}`).join('; ') || 'for a message'}`];
   }
   const leaves = state.tree?.leaves ?? [];
-  const running = [...engine.effects.values()].filter((effect) => effect.status === 'running').map(({ action }) => action.key);
+  const running = [...engine.effects.values()].filter((effect) => effect.status === 'running');
   const lines = leaves.flatMap((node) => {
-    const mine = running.filter((key) => new RegExp(`^(?:build|merge)/${node.task.id.replaceAll('.', '\\.')}(?:~\\d+)?\\+?/`, 'u').test(key));
-    return mine.length > 0 ? [`${name(node.task.goal)} · ${phase(node, mine)}`] : [];
+    const mine = running.filter((effect) => new RegExp(`^(?:build|merge)/${node.task.id.replaceAll('.', '\\.')}(?:~\\d+)?\\+?/`, 'u').test(effect.action.key));
+    if (mine.length === 0) return [];
+    const keys = mine.map(({ action }) => action.key);
+    // A review by the task's own author is not a review, and the board says so.
+    const selfReview = mine.some(({ action, model }) => model?.selfReview === true && isJudgingStep(action.key));
+    return [`${name(node.task.goal)} · ${phase(node, keys, selfReview)}`];
   });
-  const others = running.filter((key) => !/^(?:build|merge)\//u.test(key)).flatMap((key) => describe(key, true) ?? []);
+  const others = running
+    .filter(({ action }) => !/^(?:build|merge)\//u.test(action.key))
+    .flatMap(({ action, model }) => {
+      const said = describe(action.key, true);
+      return said ? [model?.selfReview === true ? selfReviewLabel(action.key, said) : said] : [];
+    });
   return [...new Set([...lines, ...others])].map((line) => line.charAt(0).toUpperCase() + line.slice(1));
 }
 
-function phase({ state }: LeafNode, keys: readonly string[]): string {
+function phase({ state }: LeafNode, keys: readonly string[], selfReview: boolean): string {
   if (keys.some((key) => key.startsWith('merge/'))) return 'being put together with the rest';
-  if (!keys.some((key) => key.endsWith('/work'))) return 'being checked';
+  if (!keys.some((key) => key.endsWith('/work'))) return selfReview ? 'being checked (self-review, not independent)' : 'being checked';
   const attempts = state.at === 'building' ? state.leaf.attempts : [];
   if (attempts.length < 2) return 'being built';
   const failure = attempts.findLast((attempt) => attempt.failure)?.failure?.text;
@@ -98,21 +113,31 @@ function nextLines(state: RunState): readonly string[] {
 
 function youLines(state: RunState, status: Board['status'], yours: readonly string[]): readonly string[] {
   const id = state.runId;
+  // What the user said on the way, and what became of it, after whatever they have to do.
+  const history = steerHistory(state);
   if (state.contract.at === 'ready' && state.contract.contract.questions.length > 0 && status !== 'stopped') {
-    return [`Answer ${count(state.contract.contract.questions.length, 'question')}: alran ultra watch ${id}`];
+    return [`Answer ${count(state.contract.contract.questions.length, 'question')}: alran ultra watch ${id}`, ...history];
   }
   const look = yours.map((text) => `Only you can judge: ${flat(text)}`);
   const { delivered } = state;
   const result = delivered?.commit && !delivered.error ? [`Look at the branch ${delivered.branch}, then merge it if you like it`] : [];
   switch (status) {
-    case 'succeeded': return [...result, ...look];
+    case 'succeeded': return [...result, ...look, ...history];
     case 'partial':
-    case 'blocked': return [...(state.tree?.question ? [`Answer this: ${flat(state.tree.question)}`] : []), `Say how to go on: alran ultra steer "..." ${id}`, ...result];
-    case 'stopped': return [state.input.planOnly && !state.go ? `Let it build: alran ultra resume ${id}` : `Nothing needed. To go on: alran ultra resume ${id}`, ...result];
+    case 'blocked': return [...(state.tree?.question ? [`Answer this: ${flat(state.tree.question)}`] : []), `Say how to go on: alran ultra steer "..." ${id}`, ...result, ...history];
+    case 'stopped': return [state.input.planOnly && !state.go ? `Let it build: alran ultra resume ${id}` : `Nothing needed. To go on: alran ultra resume ${id}`, ...result, ...history];
     case 'paused':
-    case 'left': return [`Go on with: alran ultra resume ${id}`];
-    default: return ['Nothing needed'];
+    case 'left': return [`Go on with: alran ultra resume ${id}`, ...history];
+    default: return ['Nothing needed', ...history];
   }
+}
+
+/** The last things the user steered in, with what became of each: applied, pending, noted, or rejected. */
+function steerHistory(state: RunState): readonly string[] {
+  return state.said.slice(-3).map(({ text, at, state: how, reason }) => {
+    const line = `${clock(at)} · "${oneline(text)}" · ${how}`;
+    return reason === undefined ? line : `${line}: ${oneline(reason)}`;
+  });
 }
 
 const clock = (at: number): string => new Date(at).toTimeString().slice(0, 5);

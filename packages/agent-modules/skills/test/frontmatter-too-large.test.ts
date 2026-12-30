@@ -1,4 +1,4 @@
-import { mkdir, mkdtemp, realpath, rm, writeFile } from 'node:fs/promises';
+import { mkdir, mkdtemp, realpath, rm, stat, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 
@@ -52,10 +52,22 @@ describe('SkillRegistry frontmatter 64KB guard', () => {
     const diagnostic = snapshot.diagnostics.find((d) => d.code === 'frontmatter_too_large');
     expect(diagnostic).toMatchObject({
       level: 'warning',
-      path: bigFile,
       bytes: MAX_FRONTMATTER_BYTES + 1,
       limit: MAX_FRONTMATTER_BYTES,
     });
-    expect(diagnostic?.message).toContain(bigFile);
+    const diagnosticPath = diagnostic?.path;
+    expect(diagnosticPath).toBeDefined();
+    // The registry reports resolved paths (realpath) and so does this test;
+    // on macOS the temp directory is a symlink (/var -> /private/var), so the
+    // same file can carry two valid spellings. Assert filesystem identity
+    // instead of raw path equality, and assert the message embeds the
+    // diagnostic's own path rather than an independently formatted alias.
+    const [diagnosticStat, bigStat] = await Promise.all([
+      stat(diagnosticPath!),
+      stat(bigFile),
+    ]);
+    expect(diagnosticStat.dev).toBe(bigStat.dev);
+    expect(diagnosticStat.ino).toBe(bigStat.ino);
+    expect(diagnostic?.message).toContain(diagnosticPath);
   });
 });

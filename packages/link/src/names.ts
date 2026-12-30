@@ -33,8 +33,8 @@ export function shortSessionId(sessionId: string): string {
 
 /**
  * Decide the display name for an entry given the names of the other live
- * entries. Duplicates get `<name>-<shortId>`; if even that collides the full
- * short id is repeated, which cannot collide for two different sessions.
+ * entries. Duplicates get `<name>-<shortId>`, where shortId is the last four
+ * alphanumeric characters of the session id (see `shortSessionId`).
  */
 export function disambiguateName(
   name: string,

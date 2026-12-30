@@ -99,3 +99,32 @@ describe('a change of the contract', () => {
     expect(read({ add: [], change: [{ id: 'C1', text: 'a prints the number' }], drop: [] })!.different).toEqual([]);
   });
 });
+
+describe('a steer that changes the contract', () => {
+  const withQuestions: Contract = {
+    title: 't',
+    goal: 'g',
+    interfaces: ['a <n>'],
+    forbidden: [],
+    tests: [],
+    outOfScope: [],
+    questions: [{ id: 'Q1', question: 'is it quick enough?', options: ['yes', 'no'], preset: 'no' }],
+    decisions: [],
+    criteria: [{ id: 'C1', text: 'a prints the number', priority: 'must', proof: 'machine' }],
+  };
+
+  const CONTRACT_PLAY: Play = {
+    contract: [{ say: { ...contractOf([VALUES]), questions: withQuestions.questions } }],
+    judge: [{ run: VALUES_CHECK, say: { checks: [check('values', 'C1')] } }],
+    clerk: [{ say: { add: [], change: [{ id: 'C1', text: 'a prints MCMXCIV for 1994' }], drop: [], interfaces: { add: [], drop: [] }, summary: 'criterion changed' } }],
+    work: [{ run: GOOD, say: DONE }],
+  };
+
+  it('drops default decisions when the steer changes the contract', async () => {
+    const steer = { id: 'm1', kind: 'steer', body: WISH } as const;
+    const { run } = await play(CONTRACT_PLAY, { goal, ask: false }, [], 50, undefined, [steer]);
+    const decisions = (run as { contract?: { contract?: { decisions?: readonly string[] } } }).contract!.contract!.decisions!;
+    expect(decisions.some((text) => text.includes('no (default)'))).toBe(false);
+    expect(decisions.some((text) => text.includes('The user said later'))).toBe(true);
+  }, 120_000);
+});

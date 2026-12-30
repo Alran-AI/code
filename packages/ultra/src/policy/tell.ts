@@ -46,6 +46,23 @@ export function describe(key: string, any = false): string | undefined {
   return undefined;
 }
 
+/** Steps that exist to judge somebody else's work, so they claim independence in their words. */
+export function isJudgingStep(key: string): boolean {
+  return /\/(?:critic|review-\w+|refute|dispute)(?:-\d+)?$/u.test(key);
+}
+
+/**
+ * The words for a step that could not get a model other than the author's.
+ * A review of one's own work is not a review, and says so instead of
+ * claiming another model (issue #153).
+ */
+export function selfReviewLabel(key: string, said: string): string {
+  if (!isJudgingStep(key)) return said;
+  return said.startsWith('another model')
+    ? `self-review, not independent: the same model${said.slice('another model'.length)}`
+    : `${said} (self-review, not independent)`;
+}
+
 const time = (at: number): string => new Date(at).toTimeString().slice(0, 5);
 const first = (text: string, length: number): string => {
   const line = text.replaceAll(/\s+/gu, ' ').trim();
@@ -58,7 +75,9 @@ export function tell(event: EngineEvent): readonly string[] {
   switch (event.type) {
     case 'effect.intent': {
       const said = event.run > 1 ? undefined : describe(event.action.key);
-      return said ? [`${at}  ${said}${event.model ? `  (${first(event.model.model, 30)})` : ''}`] : [];
+      if (!said) return [];
+      const words = event.model?.selfReview === true ? selfReviewLabel(event.action.key, said) : said;
+      return [`${at}  ${words}${event.model ? `  (${first(event.model.model, 30)})` : ''}`];
     }
     case 'effect.result': {
       const { outcome } = event;

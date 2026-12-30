@@ -4,7 +4,7 @@ import { mkdirSync, readdirSync, readFileSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { expect } from 'vitest';
-import { Engine, type EngineEvent, type EngineEventBody, type InboxMessage } from '../../src/engine/index.js';
+import { Engine, type EngineEvent, type EngineEventBody, type GovernorConfig, type InboxMessage } from '../../src/engine/index.js';
 import { Git, leafExecutors, Processes, Worktrees, type AgentJob } from '../../src/node/index.js';
 import { runPolicy, type RunInput } from '../../src/policy/index.js';
 import { git, repository, tempDir } from '../node/helpers.js';
@@ -54,7 +54,7 @@ const PROJECT = {
   'test/old.test.mjs': "import { test } from 'node:test';\ntest('old', () => {});\n",
 };
 
-export async function play(change: Play, input: Partial<RunInput> = {}, messages: readonly (InboxMessage & { readonly during?: string })[] = [], usd = 50, files: Record<string, string> = PROJECT, after: readonly (InboxMessage | ((project: string) => void))[] = []) {
+export async function play(change: Play, input: Partial<RunInput> = {}, messages: readonly (InboxMessage & { readonly during?: string })[] = [], usd = 50, files: Record<string, string> = PROJECT, after: readonly (InboxMessage | ((project: string) => void))[] = [], governor: Partial<GovernorConfig> = {}) {
   const project = repository(files);
   const state = tempDir();
   const notes = path.join(state, 'notes');
@@ -73,6 +73,7 @@ export async function play(change: Play, input: Partial<RunInput> = {}, messages
     gates: [{ id: 'test', command: 'npm test' }, { id: 'lint', command: 'npm run lint' }],
     ask: false,
     estimates: { work: estimate, look: estimate },
+    allowRedBaseline: true,
     ...input,
   };
   append({ type: 'run.created', runId: 'r1', limits: { usd, tokens: null, requests: null, deadline: null }, input: start }, 1);
@@ -86,7 +87,7 @@ export async function play(change: Play, input: Partial<RunInput> = {}, messages
       host: [process.execPath, AGENT, path.join(state, 'play.json'), notes],
     }),
     log: { read: () => [...log], append },
-    governor: { roles: { default: [{ model: 'cheap', endpoint: 'free' }, { model: 'other', endpoint: 'free' }] }, endpoints: [], agents: 4, checks: 3, reserve: 0.25 },
+    governor: { roles: { default: [{ model: 'cheap', endpoint: 'free' }, { model: 'other', endpoint: 'free' }] }, endpoints: [], agents: 4, checks: 3, reserve: 0.25, ...governor },
     clock: { now: Date.now },
     waker: { wait: () => new Promise<undefined>(() => {}) },
     inbox: {
