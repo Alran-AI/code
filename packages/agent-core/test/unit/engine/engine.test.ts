@@ -149,6 +149,32 @@ describe('AgentEngine', () => {
     }
   });
 
+  it('does not send the same long text twice, unless compaction took the first one', async () => {
+    const { tool } = recorder();
+    const text = 'line of a file\n'.repeat(200);
+    const read = tool('read', {
+      executionMode: 'parallel',
+      execute: async () => ({ content: [{ type: 'text', text }], details: {} }),
+    });
+    const steps = [answer('', [['read']]), answer('', [['read']]), answer('', [['read']]), answer('done')];
+    const { engine } = setup(steps, [read]);
+    const shown = () =>
+      engine.state.messages.flatMap((message) =>
+        message.role === 'toolResult' ? [message.content.some((block) => block.type === 'text' && block.text === text)] : [],
+      );
+    await engine.prompt([user('go')]);
+    expect(shown()).toEqual([true, false, true]);
+
+    const compacted = setup([answer('', [['read']]), answer('', [['read']]), answer('done')], [read]);
+    compacted.engine.prepareRequest = async () => {
+      if (compacted.requests.length === 1) compacted.engine.state.messages = [user('summary')];
+      return compacted.engine.state.messages;
+    };
+    await compacted.engine.prompt([user('go')]);
+    const [result] = compacted.engine.state.messages.filter(({ role }) => role === 'toolResult');
+    expect(result).toMatchObject({ content: [{ text }] });
+  });
+
   it('reads side by side, and runs everything else alone and in order', async () => {
     const { log, tool } = recorder();
     const read = tool('read', { executionMode: 'parallel' });

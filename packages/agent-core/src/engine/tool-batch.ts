@@ -10,6 +10,7 @@ import {
   type FinishedToolCall,
   type ToolCallScope,
 } from './tool-call.js';
+import type { RepeatedResults } from './repeated-results.js';
 import type { StuckHints } from './stuck-hints.js';
 
 /**
@@ -40,7 +41,7 @@ export interface ToolBatchOutcome {
 export async function runToolBatch(
   scope: ToolCallScope,
   toolCalls: readonly AgentToolCall[],
-  hints?: StuckHints,
+  reviewers: { readonly hints?: StuckHints; readonly repeated?: RepeatedResults } = {},
 ): Promise<ToolBatchOutcome> {
   const finished: (FinishedToolCall | undefined)[] = toolCalls.map(() => undefined);
   const messages: ToolResultMessage[] = [];
@@ -64,7 +65,11 @@ export async function runToolBatch(
 
   const finish = async (index: number, outcome: FinishedToolCall): Promise<void> => {
     const readsOnly = isReadOnlyCall(scope.context.tools, outcome.toolCall);
-    const call = hints?.review(outcome, readsOnly) ?? outcome;
+    let call = reviewers.hints?.review(outcome, readsOnly) ?? outcome;
+    // Results of this very response count as earlier ones too, once they are in the history.
+    if (readsOnly && reviewers.repeated) {
+      call = reviewers.repeated.review(call, [...(scope.context.messages ?? []), ...messages]);
+    }
     if (call.terminateAgent === true) stopped = true;
     await concludeToolCall(scope, call);
     finished[index] = call;
