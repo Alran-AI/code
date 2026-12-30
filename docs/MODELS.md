@@ -51,6 +51,9 @@ to do; the account commands (`alran usage`, `alran models`) exit with code 5 on 
 
 ## Bring your own key
 
+The snapshot of the third-party catalogue is updated in the background: ten seconds after the start or when
+the list of providers is opened, and at most every six hours.
+
 Third-party providers (the models.dev catalogue) and custom OpenAI-compatible endpoints stay
 available behind `alran models --third-party` and `/provider` in the TUI. Such calls go **directly**
 to the provider with a key you configure in Alran Code: Ottili does not see, meter or bill them, and the
