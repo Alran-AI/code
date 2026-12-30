@@ -73,6 +73,7 @@ export function withChoicesListed(schema: unknown): unknown {
   const node = changed ? Object.fromEntries(rewritten) : (schema as Record<string, unknown>);
   const { anyOf, ...rest } = node as { anyOf?: unknown };
   if (!Array.isArray(anyOf) || anyOf.length === 0 || !anyOf.every(isStringChoice)) return node;
+  if ('enum' in rest) return node;
   return { ...rest, type: 'string', enum: anyOf.map((choice) => choice.const) };
 }
 

@@ -45,7 +45,9 @@ export function toolMeantBy(asked: string, names: readonly string[]): string | u
   if (!wanted) return undefined;
   const [same, ...more] = names.filter((name) => plain(name) === wanted);
   if (same !== undefined) return more.length === 0 ? same : undefined;
-  return names.find((name) => OTHER_TOOL_NAMES[name]?.includes(wanted));
+  return names.find(
+    (name) => Object.hasOwn(OTHER_TOOL_NAMES, name) && OTHER_TOOL_NAMES[name]!.includes(wanted),
+  );
 }
 
 /** Names that other tools and other agents use for the same thing, so models mix them up. */

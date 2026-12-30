@@ -30,6 +30,7 @@ describe('toolMeantBy', () => {
     expect(toolMeantBy('shell', ['read'])).toBeUndefined();
     expect(toolMeantBy('Read', ['READ', 'read_'])).toBeUndefined();
     expect(toolMeantBy('', names)).toBeUndefined();
+    expect(toolMeantBy('anything', ['constructor', 'toString'])).toBeUndefined();
   });
 });
 
@@ -267,6 +268,11 @@ describe('what the provider gets of a tool', () => {
     });
     expect(sent).not.toHaveProperty('readsOnly');
     expect(withoutEngineFields(tool)).toBe(sent);
+  });
+
+  it('leaves a parameter that already has a list alone', () => {
+    const schema = { enum: ['a'], anyOf: [{ type: 'string', const: 'a' }, { type: 'string', const: 'b' }] };
+    expect(withChoicesListed(schema)).toBe(schema);
   });
 
   it('sends a schema without such choices as it is', () => {
