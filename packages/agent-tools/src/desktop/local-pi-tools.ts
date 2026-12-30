@@ -89,6 +89,8 @@ import {
   normalizeEditsForLineNumberRetry,
 } from '../shared/edit-line-number-retry.js';
 import { closestTextHint } from './closest-text.js';
+import { describeDirectory, missingPathHint } from './path-hints.js';
+import { textResult } from './local-rg-runner.js';
 import { fileKnowledgeOf, learnFromRead } from './file-knowledge.js';
 import { describeBrokenSyntax } from './syntax-check.js';
 import { createCapturingEditOperations, type EditCapture } from '../shared/edit-capture.js';
@@ -164,6 +166,7 @@ export class LocalReadTool implements ToolImpl<
       await learnFromRead(fileKnowledgeOf(ctx.sessionId), path, result);
       return result;
     } catch (error) {
+      await addMissingPathHint(error, input.path, this.workspaceRoot);
       // Pi keeps only the message; PTC data still says what kind of read failed.
       attachProgrammaticErrorData(error, { kind: readKind(input.path) });
       throw error;
@@ -191,6 +194,12 @@ export class LocalReadTool implements ToolImpl<
     const irregularError = await checkNonRegularFileRead(readAbs);
     if (irregularError) {
       return withReadKind(readErrorResult(LocalReadToolDef.name, irregularError), 'text');
+    }
+
+    // A program gets an error here, as before: it expects the text of a file.
+    if (!isPtcChildCall(ctx)) {
+      const listing = await describeDirectory(readAbs);
+      if (listing !== undefined) return textResult(LocalReadToolDef.name, listing);
     }
 
     // pi natively inlines images (jpg/png/gif/webp). Video is not part of
@@ -572,13 +581,17 @@ export class LocalEditTool implements ToolImpl<
     // line numbers into old_string still recovers (CR !4027 P1).
     const capture = createCapturingEditOperations();
     const { piInput, piResult } = await executeWithFailurePath(input.file_path, async () => {
-      const prepared = await buildPiEditInput(input, this.workspaceRoot);
+      const prepared = await buildPiEditInput(input, this.workspaceRoot).catch(async (error: unknown) => {
+        await addMissingPathHint(error, input.file_path, this.workspaceRoot);
+        throw error;
+      });
       const tool = createEditTool(this.workspaceRoot, { operations: capture.operations });
       return {
         piInput: prepared,
         piResult: await executeEditWithLineNumberRetry(tool, prepared, signal).catch(
           async (error: unknown) => {
-            throw await withClosestText(error, prepared.path, this.workspaceRoot, input.old_string);
+            await addMissingPathHint(error, input.file_path, this.workspaceRoot);
+            throw await withClosestText(error, prepared.path, this.workspaceRoot, input);
           },
         ),
       };
@@ -634,6 +647,15 @@ export class LocalEditTool implements ToolImpl<
   }
 }
 
+/** A path that is not there is usually a near miss. Naming the right one saves a search. */
+async function addMissingPathHint(error: unknown, path: string, workspaceRoot: string) {
+  if (!(error instanceof Error) || !error.message.includes('ENOENT')) return;
+  error.message += await missingPathHint(
+    resolveLocalCandidatePath(path, workspaceRoot),
+    workspaceRoot,
+  );
+}
+
 /** Adds a sentence for the model to a result that is otherwise unchanged. */
 function withNote(result: ToolResult, note: string | undefined): ToolResult {
   if (note === undefined) return result;
@@ -648,10 +670,18 @@ async function withClosestText(
   error: unknown,
   path: string,
   workspaceRoot: string,
-  wanted: string,
+  input: LocalEditToolInput,
 ): Promise<unknown> {
   if (!(error instanceof Error) || !error.message.startsWith('Could not find')) return error;
-  error.message += await closestTextHint(resolveLocalCandidatePath(path, workspaceRoot), wanted);
+  const hint = await closestTextHint(
+    resolveLocalCandidatePath(path, workspaceRoot),
+    input.old_string,
+    input.new_string,
+  );
+  // With the text in front of it, the model has no reason to read the file again.
+  if (hint) {
+    error.message = `Could not find the exact text in ${path}. It has to match character by character, indentation included.${hint}`;
+  }
   return error;
 }
 

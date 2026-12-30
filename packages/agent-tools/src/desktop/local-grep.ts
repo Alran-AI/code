@@ -194,7 +194,16 @@ export class LocalGrepTool implements ToolImpl<
     // truncation, not a failure: fall through and parse the partial stdout.
     if (result.exitCode !== 0 && !result.stdoutTruncated) {
       if (isRipgrepRegexParseError(result.stderr)) {
-        return invalidRegexResult(result.stderr, result.exitCode);
+        // `add(` is meant as text, and a second call would only say so. A `|` makes a pattern
+        // that is meant as an expression, and a program gets the error it can handle.
+        if (input.literal || input.pattern.includes('|') || isPtcChildCall(ctx)) {
+          return invalidRegexResult(result.stderr, result.exitCode);
+        }
+        const found = await this.execute(ctx, { ...input, literal: true }, signal);
+        return withPrefix(
+          found,
+          `Not a valid regular expression (${regexErrorSummary(result.stderr)}), so it was searched as plain text.`,
+        );
       }
       const reason = result.stderr.trim() || `ripgrep exited with code ${result.exitCode}`;
       throw new Error(`grep failed: ${reason}`);
@@ -511,6 +520,16 @@ function withMatchLimitContinuation(
 
 function isRipgrepRegexParseError(stderr: string): boolean {
   return stderr.toLocaleLowerCase().includes('regex parse error:');
+}
+
+function regexErrorSummary(stderr: string): string {
+  const line = lastRipgrepErrorLine(stderr.trim()) ?? 'invalid regular expression';
+  return line.replace(/^error:\s*/iu, '');
+}
+
+function withPrefix(result: ToolResult, prefix: string): ToolResult {
+  const text = `${prefix}\n${result.text}`;
+  return { ...result, text, content: [{ type: 'text', text }] };
 }
 
 function invalidRegexResult(stderr: string, exitCode: number | null): ToolResult {

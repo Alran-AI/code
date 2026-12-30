@@ -72,6 +72,7 @@
       "packages/agent-tools/src/shared/rg-scan-policy.test.ts",
       "packages/agent-tools/test/desktop/closest-text.test.ts",
       "packages/agent-tools/test/desktop/file-knowledge.test.ts",
+      "packages/agent-tools/test/desktop/near-miss.test.ts",
       "packages/agent-tools/test/desktop/syntax-check.test.ts",
       "packages/agent-modules/permission/src/tools/shell-effects.test.ts",
       "packages/agent-tools/test/desktop/local-alran-session-messages.test.ts",
