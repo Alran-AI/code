@@ -64,8 +64,24 @@ function prepareTurnRead(db: AppDb) {
     .prepare();
 }
 
+function prepareTurnEndRead(db: AppDb) {
+  return db
+    .select()
+    .from(messageRows)
+    .where(
+      and(
+        eq(messageRows.sessionId, placeholder('sessionId')),
+        eq(messageRows.turnId, placeholder('turnId')),
+      ),
+    )
+    .orderBy(desc(messageRows.id))
+    .limit(placeholder('last'))
+    .prepare();
+}
+
 const messageReads = new WeakMap<AppDb, ReturnType<typeof prepareMessageRead>>();
 const turnReads = new WeakMap<AppDb, ReturnType<typeof prepareTurnRead>>();
+const turnEndReads = new WeakMap<AppDb, ReturnType<typeof prepareTurnEndRead>>();
 
 class DrizzleMessageRepository implements MessageRepository {
   private readonly nowMs: () => number;
@@ -127,9 +143,21 @@ class DrizzleMessageRepository implements MessageRepository {
     return { status: 'ok', messages: rows.map(decodeDisplayMessage) };
   }
 
-  async listTurn(sessionId: string, turnId: string): Promise<DisplayMessageRecord[]> {
+  async listTurn(
+    sessionId: string,
+    turnId: string,
+    { last }: { readonly last?: number } = {},
+  ): Promise<DisplayMessageRecord[]> {
     this.ensureReady(sessionId);
     const db = this.options.db;
+    if (last !== undefined) {
+      let end = turnEndReads.get(db);
+      if (!end) {
+        end = prepareTurnEndRead(db);
+        turnEndReads.set(db, end);
+      }
+      return end.all({ sessionId, turnId, last }).reverse().map(decodeDisplayMessage);
+    }
     let query = turnReads.get(db);
     if (!query) {
       query = prepareTurnRead(db);

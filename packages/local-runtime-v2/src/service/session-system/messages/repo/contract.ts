@@ -93,7 +93,12 @@ export interface MessageRepository {
   get(sessionId: string, msgId: string): Promise<DisplayMessageRecord | undefined>;
   list(sessionId: string, options?: ListMessagesOptions): Promise<ListMessagesResult>;
   listAfter(sessionId: string, afterMsgId?: string): Promise<MessageReplayResult>;
-  listTurn(sessionId: string, turnId: string): Promise<DisplayMessageRecord[]>;
+  /** Oldest first. With `last`, only that many from the end of the turn. */
+  listTurn(
+    sessionId: string,
+    turnId: string,
+    options?: { readonly last?: number },
+  ): Promise<DisplayMessageRecord[]>;
   listRecent(
     sessionId: string,
     options: {

@@ -385,12 +385,17 @@ async function projectCanonicalAssistantBoundaries(
   const canonicalMessageIds = canonicalAssistantMessageIds(input.change);
   if (canonicalMessageIds.length === 0) return;
   try {
-    const displayMessages = await options.messages.listTurn(
-      input.context.sessionId,
-      input.context.turnId,
-    );
-    const assistants = displayMessages.filter(isCanonicalAssistantDisplayMessage);
-    if (assistants.length < canonicalMessageIds.length) return;
+    const { sessionId, turnId } = input.context;
+    const wanted = canonicalMessageIds.length;
+    // What was just committed is at the end of the turn. This runs after every step, so reading the
+    // whole turn would cost more with each one.
+    const end = await options.messages.listTurn(sessionId, turnId, { last: wanted + 16 });
+    let assistants = end.filter(isCanonicalAssistantDisplayMessage);
+    if (assistants.length < wanted) {
+      const all = await options.messages.listTurn(sessionId, turnId);
+      assistants = all.filter(isCanonicalAssistantDisplayMessage);
+    }
+    if (assistants.length < wanted) return;
     const targets = assistants.slice(-canonicalMessageIds.length);
     await Promise.all(
       targets.flatMap((message, index) => {
