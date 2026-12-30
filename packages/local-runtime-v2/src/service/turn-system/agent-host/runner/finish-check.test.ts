@@ -6,8 +6,7 @@ import { fileKnowledgeOf } from '@alran/agent-tools/desktop';
 import { describe, expect, it } from 'vitest';
 import { createFinishCheck, FINISH_CHECK_CUSTOM_TYPE } from './finish-check.js';
 
-const tool = (name: string, source?: string) =>
-  ({ def: { name }, ...(source ? { source } : {}) }) as unknown as RuntimeTool;
+const tool = (name: string) => ({ def: { name } }) as unknown as RuntimeTool;
 const TOOLS = ['read', 'write', 'edit', 'bash', 'task', 'browser'].map((name) => tool(name));
 
 function turn(workspaceDir = '/work/app', tools: readonly RuntimeTool[] = TOOLS, sessionId = 's') {
@@ -112,18 +111,43 @@ describe('finish check', () => {
     expect(await finish()).toBe(0);
   });
 
-  it('accepts a look in the browser, a tool of the user, or a verifier', async () => {
-    const tools = [...TOOLS, tool('mcp__playwright__open', 'configured')];
-    for (const [name, args] of [
-      ['browser', {}],
-      ['mcp__playwright__open', {}],
-      ['task', { agent_name: 'verifier' }],
-    ] as const) {
-      const { edit, call, finish } = turn('/work/app', tools);
-      await edit('src/a.js');
-      await call(name, args);
-      expect(await finish(), name).toBe(0);
-    }
+  it.each([
+    ['browser', {}],
+    ['mcp__playwright__open', {}],
+    ['mcp__chrome-devtools__take_snapshot', {}],
+    ['mcp__ide__run_tests', {}],
+    ['task', { agent_name: 'verifier' }],
+  ] as const)('accepts a check by a tool: %s', async (name, args) => {
+    const passed = turn();
+    await passed.edit('src/a.js');
+    await passed.call(name, args);
+    expect(await passed.finish()).toBe(0);
+    const failed = turn();
+    await failed.edit('src/a.js');
+    await failed.call(name, args, { isError: true });
+    expect(await failed.finish()).toBe(1);
+  });
+
+  it.each([
+    ['mcp__github__create_issue', {}],
+    ['mcp__slack__send_message', {}],
+    ['mcp__docs__search', {}],
+    ['mcp__ci__list_builds', {}],
+    ['web_search', {}],
+    ['task', { agent_name: 'explore' }],
+  ] as const)('does not take an unrelated tool for a check: %s', async (name, args) => {
+    const { edit, call, finish } = turn();
+    await edit('src/a.js');
+    await call(name, args);
+    expect(await finish()).toBe(1);
+  });
+
+  it('asks when another branch was put in place after the check', async () => {
+    const { edit, bash, finish } = turn();
+    await edit('src/a.js');
+    await bash('npm test');
+    await bash('git switch feature');
+    expect(await finish()).toBe(1);
   });
 
   it('does not insist when the user refused a command, stopped the turn, or more is to come', async () => {

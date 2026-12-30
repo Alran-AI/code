@@ -28,11 +28,7 @@ export function createFinishCheck(options: {
   readonly tools: readonly RuntimeTool[];
 }): Required<Pick<PiTurnHooks, 'afterToolCallHook' | 'onStepEndHook'>> | undefined {
   const { sessionId, workspaceDir, tools } = options;
-  const names = new Set(tools.map(({ def }) => def.name));
-  const foreign = new Set(
-    tools.filter(({ source }) => source && source !== 'builtin').map(({ def }) => def.name),
-  );
-  if (!names.has('bash')) return undefined;
+  if (!tools.some(({ def }) => def.name === 'bash')) return undefined;
 
   /** Code changed since a program last ran. */
   const untried = new Set<string>();
@@ -58,8 +54,7 @@ export function createFinishCheck(options: {
       }
       // A failed or shortened output does not show everything.
       if (!isError && details.is_error !== true) await learn(effects, isShortened(details));
-    } else if (name === 'browser' || foreign.has(name) || isVerifier(name, input)) {
-      // Looking at the result in a browser, or having somebody else check it, is a check too.
+    } else if (!isError && details.is_error !== true && isVerifier(name, input)) {
       untried.clear();
     }
     return undefined;
@@ -120,6 +115,18 @@ function isShortened(details: Readonly<Record<string, unknown>>): boolean {
   return truncation?.truncated === true || details.desktop_output_truncation !== undefined;
 }
 
+/**
+ * Tools that can show a mistake: a look at the result in a browser, somebody else's check, and tools
+ * of the user that say in their name that they test or build. Other integrations (an issue tracker,
+ * a chat, a search) say nothing about the code, so what is not listed does not count.
+ */
 function isVerifier(name: string, input: Readonly<Record<string, unknown>>): boolean {
-  return name === 'task' && input.agent_name === 'verifier';
+  if (name === 'browser') return true;
+  if (name === 'task') return input.agent_name === 'verifier';
+  const [prefix, server = '', ...rest] = name.split('__');
+  if (prefix !== 'mcp') return false;
+  return (
+    /(?:^|[-_])(?:playwright|puppeteer|selenium|browser|chrome[-_]?devtools)(?:$|[-_])/iu.test(server) ||
+    /^(?:run[-_]?)?(?:all[-_]?)?(?:unit[-_]?)?(?:tests?|build|lint|type[-_]?check|execute[-_]?code|get[-_]?diagnostics)$/iu.test(rest.join('__'))
+  );
 }
