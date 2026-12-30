@@ -55,11 +55,14 @@ async function main(): Promise<void> {
     { getTuiDataDirPath },
     { enableTuiCompileCache },
     { ALRAN_CODE_VERSION },
+    { limitYoungGeneration },
   ] = await Promise.all([
     import('./runtime/data-dir.js'),
     import('./cli/compile-cache.js'),
     import('./build-info.js'),
+    import('./cli/young-generation.js'),
   ]);
+  limitYoungGeneration();
   const dataDir = getTuiDataDirPath();
   enableTuiCompileCache(dataDir, ALRAN_CODE_VERSION);
 
