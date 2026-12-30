@@ -32,7 +32,7 @@ afterEach(async () => {
 });
 
 describe('a path that is not there', () => {
-  it.each(['src/orders.js', 'src/order.ts', 'src/Order.js', 'src/odrer.js', 'order.js', 'lib/order.js'])(
+  it.each(['src/orders.js', 'src/order.ts', 'src/ORDER.mjs', 'src/odrer.js', 'order.js', 'lib/order.js'])(
     'names the file that was probably meant for %s',
     async (asked) => {
       await expect(new LocalReadTool(root).execute(context, { path: file(asked) })).rejects.toThrow(
