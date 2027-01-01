@@ -11,7 +11,7 @@ Inspect all open pull requests in `Alran-AI/code`. Merge ready PRs whose head br
 
 ### Recently opened
 - **#145** `ci: set GH_TOKEN at workflow level in alran-agent-swarm` (`fix/swarm-gh-token`) — checks failing on ubuntu/windows; macos pending. **Action: fix** — investigate `verify` failure; workflow YAML change. Re-run after fix.
-- **#144** `docs: add task prompt for porting upstream MiniMax changes` (`feat/port-minimax-upstream`) — no checks reported. **Action: trigger CI / merge if docs-only after verification.**
+- **#144** `docs: add task prompt for porting upstream changes` (`feat/port-upstream`) — no checks reported. **Action: trigger CI / merge if docs-only after verification.**
 
 ### Dependency bumps (stale duplicates)
 Multiple duplicate PRs for the same dependency bump exist. Keep the newest/cleanest, close the rest:
@@ -24,7 +24,7 @@ Multiple duplicate PRs for the same dependency bump exist. Keep the newest/clean
 - #134 `perf(cli): lazy-load startup dependencies` (rescue/pr79-rebase-...)
 - #130 `feat: default permission mode to full access` (rescue/code-main-build-...)
 - #128 `Add Rate Limit Options...` (rescue/rate-limit-options-...)
-- #126 `fix: satisfy Alran brand gate for upstream port` (rescue/minimax-...)
+- #126 `fix: satisfy Alran brand gate for upstream port` (rescue/brand-gate-...)
 - #125 `WIP: save uncommitted worktree changes` (rescue/claude-parity-...) — **close** as WIP/invalid.
 - #87 `[S02-Sicherung] feat/background-sessions` — old; review for staleness.
 

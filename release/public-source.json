@@ -67,6 +67,7 @@
     "docs/store.md",
     "docs/store/index-format-v1.md",
     "docs/superpowers/specs/2026-11-18-parallel-background-subagents-design.md",
+    "docs/task-prompt-pr-triage.md",
     "docs/telemetry.md",
     "docs/tui-capabilities.md",
     "docs/tui/FEEL.md",
