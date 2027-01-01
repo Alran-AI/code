@@ -39,6 +39,9 @@ import {
 // The data directory of the running CLI (ALRAN_DATA_DIR, else the profile's default): the same one
 // the model resolver reads the session from, so a sign-in is found where it is used.
 import { getTuiDataDirPath } from '../runtime/data-dir.js';
+// The provider API formats the CLI and the provider picker accept: one list, so the
+// `alran models --third-party` text cannot drift from what `alran provider add` allows.
+import { ALRAN_PROVIDER_API_FORMATS } from '../provider/contract.js';
 
 export const ACCOUNT_EXIT = Object.freeze({
   ok: 0,
@@ -579,7 +582,9 @@ export async function runModels(
       '  alran provider add --name <name> --base-url <url> --api-format openai-completions \\',
       '    --model <model id> --api-key-env <ENV_VAR_WITH_YOUR_KEY> --use',
       '',
-      'Supported formats: openai-completions, openai-responses, anthropic-messages. `alran provider`',
+      // Derived from the one list the CLI and the provider picker accept, so this
+      // text cannot drift from what `alran provider add --api-format` allows.
+      `Supported formats: ${ALRAN_PROVIDER_API_FORMATS.join(', ')}. \`alran provider\``,
       'opens the provider picker with the bundled catalog of known providers; `alran provider list`',
       'shows what you configured. See docs/MODELS.md.',
       '',

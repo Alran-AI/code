@@ -26,6 +26,7 @@ import {
   runUsage,
   type AccountCommandIo,
 } from '../../src/cli/account-commands.js';
+import { ALRAN_PROVIDER_API_FORMATS } from '../../src/provider/contract.js';
 
 type Route = (url: URL, init: RequestInit) => Response | Promise<Response>;
 
@@ -242,6 +243,18 @@ describe('models', () => {
     out.length = 0;
     await runModels(commandIo, { thirdParty: true });
     expect(out.join('')).toContain('Ottili does not see,\nmeter or bill those requests');
+  });
+
+  it('names every provider API format the CLI accepts in the third-party listing', async () => {
+    const commandIo = io({});
+    await runModels(commandIo, { thirdParty: true });
+    const text = out.join('');
+    // The list is derived from the one source the CLI and the provider picker share,
+    // so it can never name fewer formats than `alran provider add --api-format` allows.
+    for (const format of ALRAN_PROVIDER_API_FORMATS) {
+      expect(text).toContain(format);
+    }
+    expect(text).toContain('google-generative-ai');
   });
 
   it('sets the default model by short name and says what Claude needs when no Anthropic key is stored', async () => {
