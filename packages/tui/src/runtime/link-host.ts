@@ -23,6 +23,7 @@ import {
   disambiguateName,
   formatPeerList,
   generateLinkName,
+  resolveNotifyTtlMs,
   sendToSession,
   type HeldMessage,
   type InboundPolicy,
@@ -51,13 +52,20 @@ export interface TuiLinkHostOptions {
   readonly dataDir: string;
   /** Steer-capable runtime; inbound messages become `source: 'link'` steers. */
   readonly runtime: TuiLinkSteerPort;
-  /** `link:` config block (enabled, name, inbound, peerJoinNotice). */
+  /** `link:` config block (enabled, name, inbound, peerJoinNotice, idleNoticeAfterMinutes). */
   readonly linkConfig: {
     readonly enabled: boolean;
     readonly name?: string;
     readonly inbound?: InboundPolicy;
     /** Tell live peers about this session on first registration. Default true. */
     readonly peerJoinNotice?: boolean;
+    /**
+     * How long a sender's one-shot idle notice stays pending, in minutes.
+     * The notice is delivered when this session next goes idle or exits and
+     * expires if that never happens. Default 720 (12 h), at most 1440 (24 h).
+     * See docs/link.md.
+     */
+    readonly idleNoticeAfterMinutes?: number;
   };
   cwd?: string;
   gitBranch?: string | null;
@@ -230,7 +238,12 @@ export class TuiLinkHost {
       entry: () => this.currentEntry(),
       registry: this.registry,
       logger: this.logger,
-      limits: LINK_LIMITS_DEFAULTS,
+      limits: {
+        ...LINK_LIMITS_DEFAULTS,
+        // `link.idleNoticeAfterMinutes` (default 12 h, max 24 h) bounds how
+        // long a sender's one-shot idle notice stays pending.
+        notifyTtlMs: resolveNotifyTtlMs(this.opts.linkConfig.idleNoticeAfterMinutes),
+      },
       inbound: () => this.inboundOverride ?? this.opts.linkConfig.inbound,
       permissionClass: () => this.currentEntry().permissionClass,
       // The host counts the turns (deliver port); the server refuses while

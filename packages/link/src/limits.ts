@@ -3,10 +3,27 @@
  *
  * Defaults: 16 KB per message, 10 messages/minute per sender, identical
  * repeats within 60 s dropped, 50 queued per receiver, 100 held max, held
- * messages dropped after 5 minutes (at most 10).
+ * messages dropped after 5 minutes (at most 10), and a sender's one-shot
+ * idle notice pending for at most 12 hours.
  */
 
-import type { LinkLimits } from './types.js';
+import { LINK_LIMITS_CAPS, LINK_LIMITS_DEFAULTS, type LinkLimits } from './types.js';
+
+/**
+ * Resolves `link.idleNoticeAfterMinutes` (user config, minutes) to the
+ * pending-notice TTL a LinkServer enforces. An absent or invalid value falls
+ * back to the 12-hour default; the result never exceeds the 24-hour cap.
+ */
+export function resolveNotifyTtlMs(idleNoticeAfterMinutes: number | undefined): number {
+  if (
+    typeof idleNoticeAfterMinutes !== 'number' ||
+    !Number.isFinite(idleNoticeAfterMinutes) ||
+    idleNoticeAfterMinutes <= 0
+  ) {
+    return LINK_LIMITS_DEFAULTS.notifyTtlMs;
+  }
+  return Math.min(idleNoticeAfterMinutes * 60_000, LINK_LIMITS_CAPS.notifyTtlMs);
+}
 
 export interface MessageValidation {
   ok: boolean;

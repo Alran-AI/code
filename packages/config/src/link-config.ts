@@ -6,7 +6,7 @@
  *   enabled: true               # default: true; `false` disables Link entirely
  *   name: my-agent              # optional display name for this session
  *   inbound: accept             # accept | hold | refuse — default by session kind
- *   idleNoticeAfterMinutes: 12  # one-shot notice if a held message was never read
+ *   idleNoticeAfterMinutes: 720 # a one-shot idle notice expires after this many minutes (default 720 = 12 h, max 1440)
  *   peerJoinNotice: true        # default: true; notify live peers when this session joins
  * ```
  */
@@ -20,7 +20,11 @@ export interface LinkConfig {
   name?: string;
   /** Inbound policy override (default per session kind; see @alran/link). */
   inbound?: LinkInboundPolicy;
-  /** Minutes of inactivity after which held messages get a one-shot notice. */
+  /**
+   * How long a sender's one-shot idle notice stays pending, in minutes. The
+   * notice is delivered when this session next goes idle or exits and expires
+   * if that never happens. Default 720 (12 h), at most 1440 (24 h).
+   */
   idleNoticeAfterMinutes?: number;
   /**
    * When this session first registers, tell the already-live peers about it
@@ -88,7 +92,9 @@ export function parseLinkConfig(raw: unknown): LinkConfigParseResult {
     ) {
       config.idleNoticeAfterMinutes = Math.min(1440, Math.round(rec.idleNoticeAfterMinutes));
     } else {
-      warnings.push('link.idleNoticeAfterMinutes must be a positive number; using default (12)');
+      warnings.push(
+        'link.idleNoticeAfterMinutes must be a positive number; using default (720, i.e. 12 hours)',
+      );
     }
   }
 

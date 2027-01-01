@@ -545,6 +545,33 @@ describe('LinkServer (real unix sockets)', () => {
     await b.server.stop('exited');
   });
 
+  it('expires a pending idle notice once its TTL passes', async () => {
+    const a = await startServer('mvs_727272727272727272727272');
+    const b = await startServer('mvs_737373737373737373737373', {
+      limits: { ...LINK_LIMITS_DEFAULTS, notifyTtlMs: 80 },
+    });
+    const client = new LinkClient({
+      socketPath: b.server.socketPath,
+      from: a.entryValue.sessionId,
+      kind: 'session',
+      token: a.entryValue.token,
+      fromName: a.entryValue.displayName,
+    });
+    const result = await client.send('ping', true);
+    expect(result.outcome).toBe('delivered');
+    expect(b.server.pendingNoticeCount()).toBe(1);
+
+    // The configured TTL passes before the target goes idle: the notice
+    // expired, so nothing is delivered and the log records the expiry.
+    await new Promise((r) => setTimeout(r, 200));
+    b.server.setState('idle');
+    await new Promise((r) => setTimeout(r, 300));
+    expect(a.delivered.filter((d) => d.kind === 'notice')).toHaveLength(0);
+    expect(logger.readAll().some((r) => r.outcome === 'notice-expired')).toBe(true);
+    await a.server.stop('exited');
+    await b.server.stop('exited');
+  });
+
   it('removes the entry on stop; sending after stop reports unreachable', async () => {
     const a = await startServer('mvs_808080808080808080808080');
     const sender = makeCliSender('late');
