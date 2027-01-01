@@ -66,7 +66,7 @@ Event-specific fields are limited to:
 - `slash_command_click`: `chat_type`; `command_type` (`skill`, `new_chat`, `summarize`, `plan_mode`, `goal_mode`, `other`).
 - `at_command_click`: `chat_type`; `command_type` (`plugins`, `goal_mode`, `plan_mode`, `file`, `directory`).
 
-Alran does not send account IDs, device IDs, workspace paths or names, session IDs, model names, prompts, responses, filenames, command text, plugin names, or credentials through this channel. The receiver requires an identity-shaped envelope, so the client creates a fresh random event ID for each request. It is never persisted or reused and cannot link two events on its own. Alran does not add an account authorization header to these requests.
+Alran does not send account IDs, device IDs, workspace paths or names, session IDs, turn IDs, model names, prompts, responses, filenames, command text, plugin names, or credentials through this channel. The Composer's next-message suggestions never produce an event on this channel, so their Session and Turn identifiers and their prompt text stay on the machine. The receiver requires an identity-shaped envelope, so the client creates a fresh random event ID for each request. It is never persisted or reused and cannot link two events on its own. Alran does not add an account authorization header to these requests.
 
 As with any network request, the receiving server can observe transport metadata such as the source IP address. The client does not add that value to the event payload. `alran telemetry preview` displays the decoded envelope.
 
