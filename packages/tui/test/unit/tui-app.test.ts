@@ -15870,24 +15870,6 @@ describe('TUI next-message suggestion', () => {
     return { app, terminal, emit };
   }
 
-  function recordSuggestionMetrics() {
-    const events: AlranBusinessEvent[] = [];
-    const businessTelemetry: AlranBusinessTelemetry = {
-      track: (event, properties) => events.push({ event, properties } as AlranBusinessEvent),
-      flush: async () => undefined,
-    };
-    const actions = () =>
-      events
-        .filter((item) => item.event === 'prompt_suggestion')
-        .map((item) => {
-          const properties = item.properties as { action: string; edited?: boolean };
-          return properties.edited === undefined
-            ? properties.action
-            : `${properties.action}:${properties.edited ? 'edited' : 'as-is'}`;
-        });
-    return { businessTelemetry, actions };
-  }
-
   const generated = (turnId: string, suggestion: string): RawTuiRuntimeEvent => ({
     type: 'turn.prompt_suggestion.generated',
     timestamp: Date.now(),
@@ -15956,22 +15938,13 @@ describe('TUI next-message suggestion', () => {
     await app.stop();
   });
 
-  it('counts an accepted suggestion as sent only after the Runtime admits it', async () => {
-    const metrics = recordSuggestionMetrics();
-    let rejectNextSend = false;
-    const { app, terminal, emit } = startWithEventFeed({
-      businessTelemetry: metrics.businessTelemetry,
-      configure: (runtime) => {
-        const send = vi.mocked(runtime.sendMessage).getMockImplementation()!;
-        vi.mocked(runtime.sendMessage).mockImplementation((request, signal, options) => {
-          if (rejectNextSend) {
-            rejectNextSend = false;
-            throw new Error('runtime unavailable');
-          }
-          return send(request, signal, options);
-        });
-      },
-    });
+  it('reports no usage event for suggestions, so no Session or Turn identifier can leave', async () => {
+    const events: AlranBusinessEvent[] = [];
+    const businessTelemetry: AlranBusinessTelemetry = {
+      track: (event, properties) => events.push({ event, properties } as AlranBusinessEvent),
+      flush: async () => undefined,
+    };
+    const { app, terminal, emit } = startWithEventFeed({ businessTelemetry });
     app.start();
     await app.ready;
     await app.submit('Fix the failing parser');
@@ -15980,10 +15953,7 @@ describe('TUI next-message suggestion', () => {
     await vi.waitFor(() => expect(renderTerminalViewport(app, terminal)).toContain('Tab accept'));
     terminal.input?.('\t');
     await vi.waitFor(() => expect(app.editor.getText()).toBe('Run the parser tests'));
-    rejectNextSend = true;
     terminal.input?.('\r');
-    await vi.waitFor(() => expect(app.editor.getText()).toBe('Run the parser tests'));
-    expect(metrics.actions()).toEqual(['shown', 'accepted']);
 
     emit(generated('turn-2', 'Commit the parser fix'));
     app.editor.setText('');
@@ -15994,9 +15964,9 @@ describe('TUI next-message suggestion', () => {
     await vi.waitFor(() => expect(app.editor.getText()).toBe('Commit the parser fix'));
     terminal.input?.('\r');
 
-    await vi.waitFor(() =>
-      expect(metrics.actions()).toEqual(['shown', 'accepted', 'shown', 'accepted', 'sent:as-is']),
-    );
+    // The whole suggestion lifecycle — shown, accepted, sent — stays local.
+    expect(events.some((item) => (item.event as string) === 'prompt_suggestion')).toBe(false);
+    expect(JSON.stringify(events)).not.toMatch(/session_id|turn_id|session-1|turn-1|turn-2/iu);
     await app.stop();
   });
 

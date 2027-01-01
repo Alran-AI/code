@@ -104,6 +104,36 @@ describe('business telemetry privacy', () => {
     );
   });
 
+  it('drops a prompt_suggestion event instead of sending its Session and Turn identifiers', async () => {
+    const requests: RequestInit[] = [];
+    const telemetry = createAlranBusinessTelemetry({
+      region: 'en',
+      buildEnv: 'prod',
+      version: '0.4.12',
+      environment: { ALRAN_TELEMETRY_ENDPOINT: 'https://telemetry.example.invalid/report' },
+      fetch: vi.fn(async (_url, init) => {
+        requests.push(init!);
+        return new Response(null, { status: 204 });
+      }),
+    });
+
+    // An out-of-contract event must never reach the wire, even though the
+    // usage channel is opted in: its fields include Session and Turn ids.
+    const runtimeTelemetry = telemetry as unknown as {
+      track(event: string, properties: Record<string, unknown>): void;
+    };
+    runtimeTelemetry.track('prompt_suggestion', {
+      session_id: 'private session',
+      turn_id: 'private turn',
+      prompt_version: 'task-next-action-v2',
+      elapsed_ms: 420,
+      action: 'shown',
+    });
+    await telemetry.flush();
+
+    expect(requests).toHaveLength(0);
+  });
+
   it('sends nothing without a configured reporting endpoint, even when a user opted in', async () => {
     const fetchRequest = vi.fn(async () => new Response(null, { status: 204 }));
     const telemetry = createAlranBusinessTelemetry({

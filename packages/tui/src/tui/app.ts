@@ -391,9 +391,10 @@ export function createTuiApp(options: CreateTuiAppOptions): TuiApp {
     stateStore,
     transcript,
   });
-  const promptSuggestions = new TuiPromptSuggestionStore((metric) =>
-    businessEventTracker?.trackPromptSuggestion(metric),
-  );
+  // The suggestion store stays local: its per-Suggestion state exists only to
+  // decide what the Composer shows and when a send retires it. No usage event
+  // is reported for it, so no Session or Turn identifier can leave the machine.
+  const promptSuggestions = new TuiPromptSuggestionStore();
   let pendingSuggestionSend:
     | { readonly submissionToken: string; readonly reportSent: () => void }
     | undefined;
