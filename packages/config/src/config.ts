@@ -2071,7 +2071,10 @@ export interface ManagedSettingsWarning {
 }
 
 // Top-level keys resolveConfigFromRaw and its sub-parsers actually read
-// (raw.<key> across config.ts and the config parser modules). Anything else
+// (raw.<key> across config.ts and the config parser modules), plus keys that
+// other shipped readers honor by reading the same config.yaml file directly
+// (`subagents` via readSubagentsConfig, `web` via the web server settings,
+// `migrations` is a marker the BYOK migration itself writes). Anything else
 // would have been ignored without a trace.
 const KNOWN_SETTINGS_KEYS: ReadonlySet<string> = new Set([
   "agentRuntime", "agents", "agentStop", "alran_api", "alranModelContextLimits",
@@ -2080,11 +2083,12 @@ const KNOWN_SETTINGS_KEYS: ReadonlySet<string> = new Set([
   "conversation", "cuBackend", "custom_provider", "defaultLightModel", "defaultModel",
   "defaultModelContextWindow", "defaultModelThinking", "defaultModelVariant", "devPort",
   "goal", "link", "lockedEffortLevel", "logLevel", "logRetentionDays", "mcpToolSearch",
-  "memory", "nexus", "notifications", "opencode", "outputStyle", "permission", "permissionMode",
-  "promptConfig", "promptSuggestion", "provider", "rateLimit", "requestMedia", "retry",
-  "review", "runawayGuard", "sandbox", "sessionRotate", "sessionTitle", "skillEvolve",
-  "skills", "skipWindowsHardSafetyChecks", "sseErrorPush", "telemetry",
-  "toolResultCompaction", "tui", "webSearch", "worktreeRefreshBeforeCreate",
+  "memory", "migrations", "nexus", "notifications", "opencode", "outputStyle", "permission",
+  "permissionMode", "promptConfig", "promptSuggestion", "provider", "rateLimit",
+  "requestMedia", "retry", "review", "runawayGuard", "sandbox", "sessionRotate",
+  "sessionTitle", "skillEvolve", "skills", "skipWindowsHardSafetyChecks", "sseErrorPush",
+  "subagents", "telemetry", "toolResultCompaction", "tui", "web", "webSearch",
+  "worktreeRefreshBeforeCreate",
 ]);
 
 // Accepted values mirror the loader: `permissionMode` falls back unless the
