@@ -1,7 +1,8 @@
 /**
  * One leaf from task to proven commit.
  *
- * A pure state machine: work, rules, examination, and on failure the ladder.
+ * A pure state machine: work, rules, examination, and on failure the ladder,
+ * bounded by the streak of attempts that turn no machine sub-check green.
  * Nothing a worker says moves it forward.
  */
 
@@ -42,8 +43,8 @@ type Stage =
   | { readonly at: 'work' }
   /** `round` grows when a check was corrected and the same commit is examined again. */
   | { readonly at: 'exam'; readonly round: number; readonly exam: Exam }
-  /** The same checks stay red. Before more work goes in: are they right? */
-  | { readonly at: 'dispute'; readonly round: number; readonly tries: number; readonly red: readonly CheckResult[]; readonly failure: Failure }
+  /** The same checks stay red. Before more work goes in: are they right? `green` carries the examined attempt's progress into a give-up. */
+  | { readonly at: 'dispute'; readonly round: number; readonly tries: number; readonly red: readonly CheckResult[]; readonly green: boolean; readonly failure: Failure }
   /** An arbiter found a check that is wrong. Its owner has to correct it. */
   | { readonly at: 'waiting'; readonly round: number; readonly wrong: readonly WrongCheck[] }
   | { readonly at: 'proven' }
@@ -60,6 +61,8 @@ export interface LeafState {
   readonly base: string;
   /** Oldest first; the last one is under way or decided. */
   readonly attempts: readonly Attempt[];
+  /** Attempts in a row that turned no machine sub-check green. */
+  readonly stalls: number;
   readonly stage: Stage;
   /** Checks an arbiter has already looked at. */
   readonly settled: readonly string[];
@@ -76,9 +79,16 @@ export interface Estimates {
 const DISPUTE_TRIES = 2;
 /** One commit is examined at most this often with corrected checks. */
 const ROUNDS = 3;
+/**
+ * Attempts in a row that turn no machine sub-check green. The shortest full run of
+ * the ladder is this long, so a leaf that repeats one failure ends the same way as
+ * before; a leaf that fails differently every time no longer burns the rest of the
+ * ladder on a task that is not moving.
+ */
+const STALLS = 4;
 
 export function startLeaf(spec: LeafSpec, base: string): LeafState {
-  return { spec, base, attempts: [{ n: 1, move: 'first' }], stage: { at: 'work' }, settled: [], remarks: [], evidence: [] };
+  return { spec, base, attempts: [{ n: 1, move: 'first' }], stalls: 0, stage: { at: 'work' }, settled: [], remarks: [], evidence: [] };
 }
 
 const current = (leaf: LeafState): Attempt => leaf.attempts.at(-1)!;
@@ -187,12 +197,12 @@ export function reduceLeaf(leaf: LeafState, { action, outcome, model }: Settled)
   if (stage.at === 'work') {
     if (action.key !== `${spec.id}/${String(current(leaf).n)}/work`) return leaf;
     const known = update(leaf, model ? { model } : {});
-    if (outcome.status === 'failed') return fail(known, failure('agent', `The worker broke off: ${outcome.error}`));
+    if (outcome.status === 'failed') return fail(known, failure('agent', `The worker broke off: ${outcome.error}`), false);
     const { commit, base, files, hints, handoff, violations } = outcome.value as WorkReport;
     const done = { ...update(known, { commit, files, hints, handoff }), base };
     if (violations.length > 0) {
       const text = violations.map(({ file, detail }) => (file ? `${file}: ${detail}` : detail)).join('\n');
-      return fail(done, failure('rule', `${text}\nThis is refused no matter how good the rest is. Undo it.`, text));
+      return fail(done, failure('rule', `${text}\nThis is refused no matter how good the rest is. Undo it.`, text), false);
     }
     return { ...done, stage: { at: 'exam', round: 1, exam: NEW_EXAM } };
   }
@@ -223,16 +233,18 @@ export function reduceLeaf(leaf: LeafState, { action, outcome, model }: Settled)
     const red = result.red.filter(({ id }) => spec.proof.some((proof) => proof.id === id && proof.judged) && !leaf.settled.includes(id));
     const again = leaf.attempts.some((attempt) => attempt.failure?.signature === result.failure.signature);
     if (again && red.length > 0 && stage.round < ROUNDS) {
-      return { ...noted, stage: { at: 'dispute', round: stage.round, tries: 0, red, failure: result.failure } };
+      return { ...noted, stage: { at: 'dispute', round: stage.round, tries: 0, red, green: exam.results.some(({ ok }) => ok), failure: result.failure } };
     }
-    return fail(noted, result.failure);
+    // A green check is progress, even when others stay red; a review failure
+    // follows all-green checks, so it never counts against the streak.
+    return fail(noted, result.failure, exam.results.some(({ ok }) => ok));
   }
 
   if (step !== `dispute-${String(stage.tries + 1)}`) return leaf;
   const wrong = outcome.status === 'ok' ? parseDispute(String(outcome.value), stage.red) : undefined;
   if (!wrong && stage.tries + 1 < DISPUTE_TRIES) return { ...leaf, stage: { ...stage, tries: stage.tries + 1 } };
   const settled = { ...leaf, settled: [...leaf.settled, ...stage.red.map(({ id }) => id)] };
-  if (!wrong?.length) return fail(settled, stage.failure);
+  if (!wrong?.length) return fail(settled, stage.failure, stage.green);
   return { ...settled, stage: { at: 'waiting', round: stage.round, wrong } };
 }
 
@@ -261,11 +273,24 @@ function update(leaf: LeafState, change: Partial<Attempt>): LeafState {
   return { ...leaf, attempts: [...leaf.attempts.slice(0, -1), { ...current(leaf), ...change }] };
 }
 
-function fail(leaf: LeafState, why: Failure): LeafState {
+/**
+ * A failed attempt. `progress` tells whether any machine sub-check went green:
+ * without it the streak grows, and after `STALLS` attempts in a row without
+ * progress the leaf is stuck wherever the ladder stands. The rest of the ladder
+ * is work for a task that is not moving.
+ */
+function fail(leaf: LeafState, why: Failure, progress: boolean): LeafState {
   const failed = update(leaf, { failure: why });
+  const stalls = progress ? 0 : failed.stalls + 1;
+  if (stalls >= STALLS) return { ...failed, stalls, stage: { at: 'stuck', reason: stalled(why, stalls) } };
   const move = nextMove(failed.attempts.map((attempt) => ({ move: attempt.move, failure: attempt.failure! })));
-  if (move === 'stuck') return { ...failed, stage: { at: 'stuck', reason: why.text } };
-  return { ...failed, attempts: [...failed.attempts, { n: current(leaf).n + 1, move }], stage: { at: 'work' }, evidence: [] };
+  if (move === 'stuck') return { ...failed, stalls, stage: { at: 'stuck', reason: why.text } };
+  return { ...failed, stalls, attempts: [...failed.attempts, { n: current(leaf).n + 1, move }], stage: { at: 'work' }, evidence: [] };
+}
+
+/** Why a leaf that made no progress at all is stuck. */
+function stalled(why: Failure, stalls: number): string {
+  return `No machine sub-check went green in ${String(stalls)} attempts in a row. Last failure: ${why.text.split('\n')[0]}`;
 }
 
 /** How a run with this leaf as its only work goes on. */
