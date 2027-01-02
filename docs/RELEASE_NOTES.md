@@ -38,6 +38,12 @@ Package `alran` (`npm install -g alran`), binary `alran`.
   turns without user input. A local append-only JSONL log records outcomes with secret-looking
   values redacted. Link messages count toward normal token usage and budgets.
 
+### Changed
+
+- **Less memory on Node.js 24.** Alran Code stops V8 from growing the space for new objects beyond
+  32 MB, which saved about 80 MB per process at the same speed. A `--max-semi-space-size` set in
+  `NODE_OPTIONS` still applies.
+
 ### Fixed
 
 - **A failed Store install says why it failed.** On Node 22 the cleanup that follows a failed
