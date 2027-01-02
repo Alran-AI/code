@@ -1,5 +1,3 @@
-import { Buffer } from 'node:buffer';
-
 import { isDefaultThinkingModelId, type Api, type Model } from '@earendil-works/pi-ai';
 import type { LLMModelConfig } from '@alran/agent-core/pi-turn-runner';
 import { ThinkingLevel, ThinkingMode } from '@alran/protocol';
@@ -8,6 +6,7 @@ import { parseProviderId } from '../../../model-system/index.js';
 import type { LocalResolvedModelConfig } from '../../../model-system/index.js';
 import type { AgentExecutionSnapshot, TurnOutputContract } from '../preparation/contracts.js';
 import type { LocalTurnExecutionInput } from '../runner/contracts.js';
+import { jsonBytesOver } from '../../json-size.js';
 import { resolveGatewayFileUploadEndpoint } from './file-api-endpoint.js';
 import {
   buildMessagesFileApiPatcher,
@@ -261,8 +260,8 @@ async function transformLocalTurnPayload(input: {
 /** The estimate used to trigger compaction is not the final request body. */
 function assertRequestBodyFits(payload: Record<string, unknown>, limit: number | undefined): void {
   if (limit === undefined) return;
-  const bytes = Buffer.byteLength(JSON.stringify(payload), 'utf8');
-  if (bytes <= limit) return;
+  const bytes = jsonBytesOver(payload, limit);
+  if (bytes === undefined) return;
   // `request_too_large` lets Pi's isContextOverflow recognise the local gate
   // like the provider rejection it pre-empts.
   throw Object.assign(

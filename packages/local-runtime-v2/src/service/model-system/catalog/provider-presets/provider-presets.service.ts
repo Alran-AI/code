@@ -9,6 +9,8 @@ import {
   MODELS_DEV_URL,
 } from './provider-presets.client.js';
 import {
+  markProviderPresetSnapshotFresh,
+  providerPresetSnapshotAge,
   readProviderPresetSnapshotCandidates,
   resolveProviderPresetLocalCatalogPath,
   type ProviderPresetRepositoryOptions,
@@ -50,7 +52,16 @@ export interface ProviderPresetCatalogOptions extends ProviderPresetRepositoryOp
   readonly previewSecret?: string;
   readonly lane?: string;
   readonly now?: () => number;
+  /**
+   * Waits this long before the catalog is brought up to date, and leaves out what was updated in the
+   * last hours. Reading and parsing the catalog takes longer than most other steps of a start, and
+   * only the list of providers needs it. Without a delay it is updated at once.
+   */
+  readonly refreshDelayMs?: number;
 }
+
+/** How old the local catalog may be before a start updates it. */
+const FRESH_MS = 6 * 60 * 60 * 1000;
 
 interface ModelsDevCatalogSnapshot {
   readonly version: 1;
@@ -67,16 +78,30 @@ interface ParsedModelsDevCatalogSnapshot {
 }
 
 export class ProviderPresetCatalog {
+  private pendingRefresh: NodeJS.Timeout | undefined;
+
   constructor(private readonly options: ProviderPresetCatalogOptions = {}) {
+    if (options.refreshDelayMs === undefined) {
+      this.refresh();
+      return;
+    }
+    this.pendingRefresh = setTimeout(() => this.refresh(), options.refreshDelayMs);
+    // A short run does not have to wait for this.
+    this.pendingRefresh.unref();
+  }
+
+  private refresh(): void {
+    clearTimeout(this.pendingRefresh);
+    this.pendingRefresh = undefined;
+    const { options } = this;
     const refreshKey =
       resolveProviderPresetLocalCatalogPath(options) ?? options.bundledCatalogPath ?? 'default';
-    if (!refreshInFlight.has(refreshKey)) {
-      const refresh = refreshModelsDevSnapshotInBackground(options, refreshKey);
-      refreshInFlight.set(refreshKey, refresh);
-    }
+    if (refreshInFlight.has(refreshKey)) return;
+    refreshInFlight.set(refreshKey, refreshModelsDevSnapshotInBackground(options, refreshKey));
   }
 
   async listProviderPresets(): Promise<ByokProviderPresetView[]> {
+    if (this.pendingRefresh) this.refresh();
     const latest = await latestCatalogSnapshot(this.options);
     if (!latest) throw new Error('No valid models.dev catalog snapshot is available');
     const pinnedProviderIds =
@@ -279,6 +304,11 @@ function orderProviderPresets(
 }
 
 async function refreshModelsDevSnapshot(options: ProviderPresetCatalogOptions): Promise<void> {
+  const localCatalogPath = resolveProviderPresetLocalCatalogPath(options);
+  if (options.refreshDelayMs !== undefined && localCatalogPath) {
+    const age = await providerPresetSnapshotAge(localCatalogPath, (options.now ?? Date.now)());
+    if (age < FRESH_MS) return;
+  }
   const current = await latestCatalogSnapshot(options);
   const region = (options.regionGetter ?? getRuntimeRegion)();
   const result = await fetchModelsDevCatalog({
@@ -290,7 +320,10 @@ async function refreshModelsDevSnapshot(options: ProviderPresetCatalogOptions): 
     previewSecret: options.previewSecret,
     lane: options.lane,
   });
-  if (result.kind === 'not_modified') return;
+  if (result.kind === 'not_modified') {
+    if (localCatalogPath) await markProviderPresetSnapshotFresh(localCatalogPath);
+    return;
+  }
   const presets = parseModelsDevProviderPresets(result.catalog, result.iconBaseUrl);
   if (presets.length === 0) throw new Error('models.dev returned no supported providers');
   const snapshot: ModelsDevCatalogSnapshot = {
@@ -301,7 +334,6 @@ async function refreshModelsDevSnapshot(options: ProviderPresetCatalogOptions): 
     iconBaseUrl: result.iconBaseUrl,
     catalog: result.catalog,
   };
-  const localCatalogPath = resolveProviderPresetLocalCatalogPath(options);
   if (localCatalogPath) await writeProviderPresetSnapshot(localCatalogPath, snapshot);
 }
 

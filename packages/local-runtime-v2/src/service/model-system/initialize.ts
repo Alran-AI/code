@@ -64,6 +64,7 @@ export function initializeModelSystem(options: InitializeModelSystemOptions): Mo
     dataDir: options.config.read().dataDir,
     previewSecret: process.env.PREVIEW_SECRET,
     lane: process.env.ALRAN_PLUGIN_CLOUD_LANE,
+    refreshDelayMs: 10_000,
   });
   const resolver = new LocalModelResolver({
     // `alran login` stores a Platform session; the Platform gateway accepts it

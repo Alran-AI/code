@@ -194,6 +194,8 @@
       "packages/local-runtime-v2/src/service/turn-system/compaction/algorithm/compact-context.test.ts",
       "packages/local-runtime-v2/src/service/turn-system/compaction/automatic-context-compactor.test.ts",
       "packages/local-runtime-v2/src/service/turn-system/compaction/execution/checkpoint-prompt.test.ts",
+      "packages/local-runtime-v2/src/service/session-system/turn-end-projection.test.ts",
+      "packages/local-runtime-v2/src/service/turn-system/json-size.test.ts",
       "packages/local-runtime-v2/src/service/turn-system/compaction/execution/checkpoint-provider.test.ts",
       "packages/local-runtime-v2/src/service/turn-system/compaction/execution/checkpoint-shared-prefix.test.ts",
       "packages/local-runtime-v2/src/service/turn-system/compaction/local-context-compactor.test.ts",

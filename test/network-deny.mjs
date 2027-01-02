@@ -44,7 +44,11 @@ Object.defineProperty(globalThis, 'fetch', {
   enumerable: true,
   get: () => installedFetch,
   set: (value) => {
-    if (typeof value === 'function' && value !== installedFetch) installedFetch = withOfflinePolicy(value);
+    if (typeof value !== 'function' || value === installedFetch) return;
+    installedFetch = withOfflinePolicy(value);
+    // Lets a test prove that this policy also covers the implementation the CLI has just installed,
+    // without depending on a request that the CLI happens to make.
+    if (process.env.ALRAN_TEST_FETCH_PROBE === '1') void installedFetch('https://models.dev/probe');
   },
 });
 Socket.prototype.connect = function (...args) {

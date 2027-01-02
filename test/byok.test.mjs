@@ -313,16 +313,16 @@ test(
       assert.equal(isolated.PATH, environment.PATH);
       const beforeRequests = requests.length;
       const managedAudit = `${networkAudit}.managed`;
-      const beforeManaged = readFileSync(managedAudit, "utf8").length;
+      const managedRequests = () => existsSync(managedAudit) ? readFileSync(managedAudit, "utf8") : "";
+      const beforeManaged = managedRequests().length;
       await run([
         "provider", "test", selected.providerId, "--model", "fixture-model",
-      ], environment);
+      ], { ...environment, ALRAN_TEST_FETCH_PROBE: "1" });
       assert.ok(requests.length > beforeRequests, "The local provider must receive the request");
       assert.equal(requests[beforeRequests].body.model, "fixture-model");
-      assert.match(
-        readFileSync(managedAudit, "utf8").slice(beforeManaged),
-        /https:\/\/models\.dev\/api\.json|\/alran\/api\/v1\/models-dev\/catalog/,
-      );
+      // The probe shows that the offline policy was in place in this very process. Nothing else is asked for:
+      // the provider catalog stays out of a short run.
+      assert.equal(managedRequests().slice(beforeManaged), "https://models.dev/probe\n");
       assert.equal(existsSync(networkAudit), false, "No outbound network attempt is allowed");
       for (const [name, value] of Object.entries(proxies)) assert.equal(environment[name], value);
     }

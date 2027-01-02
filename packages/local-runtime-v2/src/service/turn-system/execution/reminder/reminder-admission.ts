@@ -21,6 +21,6 @@ export function fitsReminderInFinalRequest(
   return (
     footprint.inputTokens <= providerInputLimit &&
     (input.maxSerializedInputBytes === undefined ||
-      footprint.serializedBytes <= input.maxSerializedInputBytes)
+      footprint.fitsBytes(input.maxSerializedInputBytes))
   );
 }

@@ -58,6 +58,9 @@ free credit does not apply. (Claude through Ottili is different: there the key i
 your account — see above.) `alran provider add … --api-key-env <VAR>` keeps the key in your environment, so it is not
 written to disk at all.
 
+The snapshot of the third-party catalogue is updated in the background: ten seconds after the start or when
+the list of providers is opened, and at most every six hours.
+
 ## When the gateway cannot be reached
 
 The call fails (exit code 4) with the gateway URL in the message. Alran Code never falls back to a
