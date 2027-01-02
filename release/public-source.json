@@ -3893,6 +3893,7 @@
     "test/language-gate.test.mjs",
     "test/network-deny.mjs",
     "test/offline-environment.mjs",
+    "test/provider-api-formats-docs.test.mjs",
     "test/public-artifact.test.mjs",
     "test/smoke.test.mjs",
     "test/source-sync.test.mjs",

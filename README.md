@@ -69,7 +69,7 @@ alran provider add --name my-provider --base-url https://example.com/v1 \
   --api-key-env MY_PROVIDER_API_KEY --use
 ```
 
-Supported formats: `openai-completions`, `openai-responses`, `anthropic-messages`.
+Supported formats: `anthropic-messages`, `openai-completions`, `openai-responses`, `google-generative-ai`.
 `alran models --third-party` explains the catalogue of known providers; see the
 [model examples](docs/examples.md#2-choose-your-own-model).
 

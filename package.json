@@ -32,7 +32,7 @@
     "check:artifact": "node scripts/check-built-artifact.mjs",
     "check:language": "node scripts/check-language.mjs",
     "license-check": "node scripts/check-licenses.mjs",
-    "test:gates": "node --test test/brand-gate.test.mjs test/language-gate.test.mjs",
+    "test:gates": "node --test test/brand-gate.test.mjs test/language-gate.test.mjs test/provider-api-formats-docs.test.mjs",
     "check:plugin": "node tools/plugins/validate-plugin.mjs",
     "test:capabilities": "node scripts/run-vitest-suite.mjs capability",
     "test:windows": "node scripts/run-vitest-suite.mjs windows",
