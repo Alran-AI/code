@@ -95,6 +95,22 @@ const sourcePlugin = {
     });
   },
 };
+// An `import` of node:http reads every export of the module to name them, and three of those are
+// getters (WebSocket, CloseEvent, MessageEvent) that load Node's own copy of undici: about 35 ms and
+// 10 MB in every process. The CLI brings its own undici, so nothing here needs that one. `require`
+// reads only what is used.
+const lazyNodeHttpPlugin = {
+  name: "lazy-node-http",
+  setup(bundler) {
+    bundler.onResolve({ filter: /^(node:)?http$/ }, ({ kind }) =>
+      kind === "require-call" ? undefined : { path: "node:http", namespace: "lazy-builtin" },
+    );
+    bundler.onLoad({ filter: /./, namespace: "lazy-builtin" }, () => ({
+      contents: 'module.exports = require("node:http");',
+      loader: "js",
+    }));
+  },
+};
 const version = cliBuildVersion(root);
 const result = await build({
   absWorkingDir: root,
@@ -118,7 +134,7 @@ const result = await build({
   target: "node22",
   chunkNames: "chunks/[name]-[hash]",
   banner: { js: location.banner },
-  plugins: [sourcePlugin],
+  plugins: [sourcePlugin, lazyNodeHttpPlugin],
   metafile: true,
   define: {
     ...location.define,
