@@ -87,3 +87,25 @@ test('the built PTC QuickJS worker runs a program with a tool call', { timeout: 
   assert.equal(result.type, 'completed', JSON.stringify(result.error));
   assert.equal(result.valueJson, '42');
 });
+
+test('the build ships the tables that the CLI would otherwise do without in silence', async () => {
+  // Without the rank table every token count falls back to an upper bound, and without the
+  // fingerprints every start hashes all builtin skills. Neither fails visibly.
+  const { buildO200kRankTable, O200K_RANK_TABLE_FILE } = await import(
+    '../packages/agent-modules/context-manager/src/o200k-counter.ts'
+  );
+  const { createRequire } = await import('node:module');
+  const require = createRequire(
+    path.join(repoRoot, 'packages/agent-modules/context-manager/package.json'),
+  );
+  const ranks = readFileSync(require.resolve('gpt-tokenizer/data/o200k_base.tiktoken'), 'utf8');
+  const shipped = readFileSync(path.join(repoRoot, 'dist', O200K_RANK_TABLE_FILE));
+  assert.ok(shipped.equals(buildO200kRankTable(ranks)));
+
+  const skills = path.join(repoRoot, 'dist/assets/skills');
+  const { skills: known } = JSON.parse(
+    readFileSync(path.join(skills, '.seed-fingerprints.json'), 'utf8'),
+  );
+  assert.ok(Object.keys(known).length > 0);
+  for (const name of Object.keys(known)) readFileSync(path.join(skills, name, 'SKILL.md'));
+});

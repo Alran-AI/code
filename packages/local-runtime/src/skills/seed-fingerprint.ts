@@ -4,11 +4,9 @@
  * Uses only asar-compatible fs APIs (`readdirSync` + `readFileSync` +
  * `statSync`) so fingerprints can be computed from an asar-packed source dir.
  *
- * The per-skill aggregate algorithm is mirrored by
- * `scripts/lib/seed-fingerprints.mjs` for the build-time
- * `.seed-fingerprints.json`; keep both implementations in sync (locked by the
- * cross-implementation parity test in
- * packages/local-runtime/test/unit/seed-builtin-marker.test.ts).
+ * `scripts/lib/seed-fingerprints.mjs` imports this module to write the
+ * build-time `.seed-fingerprints.json`, so it must stay free of relative
+ * imports.
  */
 import { createHash } from 'node:crypto';
 import { readdirSync, readFileSync, statSync } from 'node:fs';

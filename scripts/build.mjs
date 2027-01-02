@@ -13,6 +13,7 @@ import { execFileSync } from 'node:child_process';
 import { fileURLToPath } from "node:url";
 import path from "node:path";
 import { copyLocalRuntimeAssets } from "./lib/local-runtime-assets.mjs";
+import { writeSeedFingerprints } from './lib/seed-fingerprints.mjs';
 import { createTuiBundleModuleLocationConfig } from "./lib/tui-npm-bundle-profile.mjs";
 import { shouldCopyTuiRuntimeResource } from "./lib/tui-package-privacy.mjs";
 import { TUI_DISABLED_BUILTIN_SKILL_NAMES } from "./lib/builtin-skills.mjs";
@@ -138,6 +139,7 @@ copyLocalRuntimeAssets({
   filter: shouldCopyTuiRuntimeResource,
   excludedBuiltinSkillNames: TUI_DISABLED_BUILTIN_SKILL_NAMES,
 });
+writeSeedFingerprints(path.join(outdir, 'assets', 'skills'));
 for (const name of ["configs", "native"])
   cpSync(path.join(root, "packages/tui", name), path.join(outdir, name), {
     recursive: true,
@@ -149,6 +151,20 @@ for (const name of ["seccomp", "srt-win", "java-proxy-agent"]) {
     { recursive: true },
   );
 }
+// The token counter reads its ranks as one binary table from beside cli.js
+// instead of building gpt-tokenizer's maps in every process.
+const { buildO200kRankTable, O200K_RANK_TABLE_FILE } = await import(
+  '../packages/agent-modules/context-manager/src/o200k-counter.ts'
+);
+const tokenizerRequire = createRequire(
+  path.join(root, 'packages/agent-modules/context-manager/package.json'),
+);
+writeFileSync(
+  path.join(outdir, O200K_RANK_TABLE_FILE),
+  buildO200kRankTable(
+    readFileSync(tokenizerRequire.resolve('gpt-tokenizer/data/o200k_base.tiktoken'), 'utf8'),
+  ),
+);
 chmodSync(path.join(outdir, "cli.js"), 0o755);
 await copyAlranToolsArtifact(root, outdir);
 cpSync(path.join(root, 'packages/tui/src/cli/alran-tools-launchers'), path.join(outdir, 'internal-bin'), { recursive: true });
