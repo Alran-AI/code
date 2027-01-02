@@ -132,7 +132,7 @@ network is down (the Store says so, and how old that copy is). A store that cann
 hides the others. `alran plugin marketplace upgrade` asks the stores right away and ignores the six
 hours.
 
-The index is asked for compressed (`gzip` or `brotli`) and may be up to 64 MiB once it is
+The index is asked for compressed (`gzip` or `brotli`) and may be up to 256 MiB once it is
 decompressed; a larger one is refused, and the Store says that the store rejected it rather than
 that it could not be reached.
 
