@@ -135,6 +135,6 @@ describe('managed Bash timeout admission', () => {
 
   it('advertises the same limits to the model', () => {
     expect(LocalBashToolDef.schema.properties.timeout.description).toContain('3600s');
-    expect(createLocalBashToolDefinition({ background: true, shell: 'bash' }).schema.properties.timeout.description).toContain('1-hour');
+    expect(createLocalBashToolDefinition({ background: true, shell: 'bash' }).schema.properties.timeout.description).toContain('1 hour');
   });
 });

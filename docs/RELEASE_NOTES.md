@@ -4,6 +4,43 @@
 
 Package `alran` (`npm install -g alran`), binary `alran`.
 
+### Changed
+
+- **New agent engine.** Alran Code now runs its own agent loop, built to need fewer tokens and fewer
+  requests. The fixed part of every request (system prompt and tool definitions) is much smaller,
+  rarely needed tools are offered only when there is an occasion for them, and calls that only read
+  run at the same time, `bash` commands included.
+- **Prompt caching for Claude behind a gateway.** Claude through the Ottili AI Gateway, and through
+  OpenRouter as a custom provider, now gets cache markers. Before, every step paid for the whole
+  conversation again.
+- **Compact tool results.** `read` writes line numbers as `12<TAB>text`, and `grep` names a file once
+  above its matches. `grep` returns the matching lines by default instead of only the file names; use
+  `output_mode: "files_with_matches"` for those.
+- **Help for models that get stuck.** A failed `edit` shows the passage that was probably meant, a call
+  with wrong arguments is answered with the arguments the tool takes, and repeating a call without any
+  effect is pointed out. An argument under a name that other tools use for it, such as `path` for
+  `file_path`, is accepted when it is clear what is meant.
+- **Fewer wasted steps.** A call under another agent's name for a tool (`Read`, `read_file`,
+  `run_terminal_cmd`) or with a number written as text now runs instead of being rejected. `grep`
+  searches a pattern that is no regular expression as plain text and says so, `read` lists a
+  directory, and a mistyped path names the file that was probably meant.
+- **Half a tool call is no longer run.** When the arguments of a call arrive cut off, or with a quote
+  that ends a text too early, nothing runs and the model is asked to send it again. Before, a shell
+  command or a file could be executed or written as far as it had arrived.
+- **Clear refusals in headless runs.** Where nobody can approve a command, `alran exec` now says so and
+  names what still works, instead of answering `HOST_CAPABILITY_UNAVAILABLE`. What is allowed has not
+  changed.
+- **No untested "done", no blind overwriting.** When code was changed and nothing has run since, the
+  agent is asked once to check it or to say that it is unchecked. `write` replaces an existing file only
+  after the agent has read all of it, and again after the file changed on disk.
+- **Broken syntax is reported by the edit that caused it.** After `edit` and `write`, JavaScript,
+  TypeScript, JSON, Python, shell, PHP and Go files are parsed, and the result names the line when the
+  file no longer parses. JSX is not checked.
+- **Tool calls written as text are run.** When the server of an open model does not translate the model's
+  tool calls, they used to end up in the answer and the turn ended without doing anything.
+- **Reading an unchanged file again costs almost nothing**, as long as the first result is still in
+  reach.
+
 ### Added
 
 - **Ultra** — `alran ultra "<goal>"` does work that is too big for one agent. It turns the goal into

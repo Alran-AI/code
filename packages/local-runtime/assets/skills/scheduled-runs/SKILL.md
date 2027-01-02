@@ -1,12 +1,6 @@
 ---
 name: scheduled-runs
-description:
-  Create and manage scheduled autonomous runs with `alran schedule`, so that work
-  starts by itself later or again and again (an Ultra goal or one headless
-  prompt, once, at an interval or by cron). Use when the user asks to schedule
-  something, to run something every night, daily, weekly or at a certain time,
-  to automate a recurring task, or to list, pause, change or delete schedules.
-  Do not use for work the user wants done now, and never on your own initiative.
+description: "Create, list, pause, change or delete scheduled runs (`alran schedule`): work that starts later or again and again. Only when the user asks for it, never on your own initiative."
 ---
 
 # Scheduled runs

@@ -782,7 +782,6 @@ function buildSystemPrompt(scope: {
         });
   return composePromptParts([
     contentPrompt,
-    { text: environmentContextBlock(scope) },
     ...(customPrompt === undefined && !interactiveSurface
       ? [
           { text: '# Session Context' },
@@ -790,9 +789,11 @@ function buildSystemPrompt(scope: {
           { text: layers.sessionPrompt.trim() },
         ]
       : []),
-    ...layers.memoryBlocks.map((text) => ({ text, kind: 'MEMORY' as const })),
     { text: layers.catalog.trim(), kind: 'SKILLS' },
+    ...layers.memoryBlocks.map((text) => ({ text, kind: 'MEMORY' as const })),
     { text: outputStyleAddition },
+    // Last: a provider reuses a prompt only up to the first difference, and this names the project.
+    { text: environmentContextBlock(scope) },
   ]);
 }
 

@@ -88,7 +88,12 @@ import {
   executeEditWithLineNumberRetry,
   normalizeEditsForLineNumberRetry,
 } from '../shared/edit-line-number-retry.js';
-import { createCapturingEditOperations } from '../shared/edit-capture.js';
+import { closestTextHint } from './closest-text.js';
+import { describeDirectory, missingPathHint } from './path-hints.js';
+import { textResult } from './local-rg-runner.js';
+import { fileKnowledgeOf, learnFromRead } from './file-knowledge.js';
+import { describeBrokenSyntax } from './syntax-check.js';
+import { createCapturingEditOperations, type EditCapture } from '../shared/edit-capture.js';
 import {
   withCompatibleBashToolResponseFromPiDetails,
   withCompatibleEditToolResponse,
@@ -156,8 +161,12 @@ export class LocalReadTool implements ToolImpl<
     signal?: AbortSignal,
   ): Promise<ToolResult> {
     try {
-      return await this.read(ctx, input, signal);
+      const result = await this.read(ctx, input, signal);
+      const path = await resolveLocalReadPath(input.path, this.workspaceRoot);
+      await learnFromRead(fileKnowledgeOf(ctx.sessionId), path, result);
+      return result;
     } catch (error) {
+      await addMissingPathHint(error, input.path, this.workspaceRoot);
       // Pi keeps only the message; PTC data still says what kind of read failed.
       attachProgrammaticErrorData(error, { kind: readKind(input.path) });
       throw error;
@@ -185,6 +194,12 @@ export class LocalReadTool implements ToolImpl<
     const irregularError = await checkNonRegularFileRead(readAbs);
     if (irregularError) {
       return withReadKind(readErrorResult(LocalReadToolDef.name, irregularError), 'text');
+    }
+
+    // A program gets an error here, as before: it expects the text of a file.
+    if (!isPtcChildCall(ctx)) {
+      const listing = await describeDirectory(readAbs);
+      if (listing !== undefined) return textResult(LocalReadToolDef.name, listing);
     }
 
     // pi natively inlines images (jpg/png/gif/webp). Video is not part of
@@ -415,9 +430,9 @@ function readTextData(
   let lines = content.split('\n');
   let lineCount = numLines;
   if (result.details?.desktop_output_truncation !== undefined) {
-    // The Desktop cap kept a prefix of numbered lines; the last one it kept ends the data.
-    const lastShown = lastNumberedLine(result.text);
-    lines = lines.slice(0, lastShown === undefined ? 0 : Math.max(0, lastShown - startLine + 1));
+    // The Desktop cap kept the first lines and says where to go on.
+    const nextOffset = result.details?.next_offset;
+    lines = lines.slice(0, typeof nextOffset === 'number' ? Math.max(0, nextOffset - startLine) : 0);
     lineCount = lines.length;
   }
   const cutLines = new Set(
@@ -429,15 +444,6 @@ function readTextData(
       : line,
   );
   return { kind: 'text', content: shown.join('\n'), startLine, lineCount, totalLines };
-}
-
-function lastNumberedLine(text: string): number | undefined {
-  const lines = text.split('\n');
-  for (let index = lines.length - 1; index >= 0; index -= 1) {
-    const match = lines[index]?.match(/^\s*(\d+)→/);
-    if (match?.[1]) return Number(match[1]);
-  }
-  return undefined;
 }
 
 function isPositiveInteger(value: unknown): value is number {
@@ -455,14 +461,10 @@ function limitDesktopReadTextResult(result: ToolResult, requestedOffset?: number
     return result;
   }
 
-  const fallbackOffset = requestedOffset !== undefined && requestedOffset > 0 ? requestedOffset : 1;
-  const nextOffsetFor = (lines: readonly string[]): number => {
-    for (let index = lines.length - 1; index >= 0; index -= 1) {
-      const match = lines[index]?.match(/^\s*(\d+)→/);
-      if (match?.[1]) return Number(match[1]) + 1;
-    }
-    return fallbackOffset;
-  };
+  const firstLine = requestedOffset !== undefined && requestedOffset > 0 ? requestedOffset : 1;
+  const fileLines = (result.details?.textFile as { numLines?: number } | undefined)?.numLines;
+  const nextOffsetFor = (lines: readonly string[]): number =>
+    firstLine + Math.min(lines.length, fileLines ?? lines.length);
   let limited = limitDesktopPrefixLines(result.text, {
     maxBytes: DESKTOP_READ_TEXT_MAX_BYTES,
     notice: ({ originalBytes, retainedLines }) => {
@@ -502,11 +504,19 @@ export class LocalWriteTool implements ToolImpl<
   constructor(private readonly workspaceRoot: string) {}
 
   async execute(
-    _ctx: LocalRuntimeToolContext,
+    ctx: LocalRuntimeToolContext,
     input: LocalWriteToolInput,
     signal?: AbortSignal,
   ): Promise<ToolResult> {
     if (signal?.aborted) throw new Error('Operation aborted');
+    const knowledge = fileKnowledgeOf(ctx.sessionId);
+    const target = resolveLocalCandidatePath(input.path, this.workspaceRoot);
+    const refusal = await knowledge.refuseOverwrite(target, input.path, input.content);
+    if (refusal) {
+      const error = new Error(refusal);
+      attachProgrammaticErrorData(error, { path: input.path });
+      throw error;
+    }
     // Per-execute capture context. This tool instance is a process-level
     // singleton (buildLocalToolRegistry), so an instance-level pending map
     // would be shared across concurrent writes; binding capture to a single
@@ -517,7 +527,8 @@ export class LocalWriteTool implements ToolImpl<
     const { operations, takeCapture } = createCapturingWriteOperations();
     const tool = createWriteTool(this.workspaceRoot, { operations });
     const res = await executeWithFailurePath(input.path, () => tool.execute('', input, signal));
-    const capture = takeCapture(resolveLocalCandidatePath(input.path, this.workspaceRoot));
+    await knowledge.learnAll(target);
+    const capture = takeCapture(target);
     const result = buildWriteToolResult(
       LocalWriteToolDef.name,
       input.path,
@@ -527,7 +538,14 @@ export class LocalWriteTool implements ToolImpl<
     );
     const created = result.details?.created;
     const bytesWritten = result.details?.bytes_written;
-    return withDesktopCompletenessReport(LocalWriteToolDef.name, result, {
+    const problem = await describeBrokenSyntax({
+      path: target,
+      shownPath: input.path,
+      before: capture?.oldText,
+      after: input.content,
+      broken: knowledge.broken,
+    });
+    return withDesktopCompletenessReport(LocalWriteToolDef.name, withNote(result, problem), {
       data: {
         path: input.path,
         ...(typeof created === 'boolean' ? { created } : {}),
@@ -545,11 +563,14 @@ export class LocalEditTool implements ToolImpl<
   constructor(private readonly workspaceRoot: string) {}
 
   async execute(
-    _ctx: LocalRuntimeToolContext,
+    ctx: LocalRuntimeToolContext,
     input: LocalEditToolInput,
     signal?: AbortSignal,
   ): Promise<ToolResult> {
     if (signal?.aborted) throw new Error('Operation aborted');
+    const knowledge = fileKnowledgeOf(ctx.sessionId);
+    const target = resolveLocalCandidatePath(input.file_path, this.workspaceRoot);
+    const knewAll = await knowledge.knowsAll(target);
 
     // Translate the compatible style public schema (file_path + old_string +
     // new_string + optional replace_all) into pi's internal
@@ -557,16 +578,26 @@ export class LocalEditTool implements ToolImpl<
     // pi's BOM strip / line-ending restore / unified-diff /
     // withFileMutationQueue locking for free. The execution is then routed
     // through the line-number-retry wrapper so a model that pasted read's
-    // `N→` prefixes into old_string still recovers (CR !4027 P1).
+    // line numbers into old_string still recovers (CR !4027 P1).
     const capture = createCapturingEditOperations();
     const { piInput, piResult } = await executeWithFailurePath(input.file_path, async () => {
-      const prepared = await buildPiEditInput(input, this.workspaceRoot);
+      const prepared = await buildPiEditInput(input, this.workspaceRoot).catch(async (error: unknown) => {
+        await addMissingPathHint(error, input.file_path, this.workspaceRoot);
+        throw error;
+      });
       const tool = createEditTool(this.workspaceRoot, { operations: capture.operations });
       return {
         piInput: prepared,
-        piResult: await executeEditWithLineNumberRetry(tool, prepared, signal),
+        piResult: await executeEditWithLineNumberRetry(tool, prepared, signal).catch(
+          async (error: unknown) => {
+            await addMissingPathHint(error, input.file_path, this.workspaceRoot);
+            throw await withClosestText(error, prepared.path, this.workspaceRoot, input);
+          },
+        ),
       };
     });
+    // Whoever knew all of the file also knows it after an edit of their own.
+    if (knewAll) await knowledge.learnAll(target);
     const res =
       piInput.replacedCount === undefined
         ? piResult
@@ -575,6 +606,7 @@ export class LocalEditTool implements ToolImpl<
     const editCapture = capture.takeCapture(
       resolveLocalCandidatePath(input.file_path, this.workspaceRoot),
     );
+    const problem = await this.brokenSyntax(target, input.file_path, editCapture, knowledge.broken);
     // replace_all counts every occurrence it replaced; a single edit replaces one.
     const data = {
       path: input.file_path,
@@ -588,19 +620,69 @@ export class LocalEditTool implements ToolImpl<
             { oldText: input.old_string, newText: input.new_string },
           ])?.[0]
         : undefined;
-    return withDesktopCompletenessReport(
-      LocalEditToolDef.name,
-      withCompatibleEditToolResponse(result, {
-        filePath: editCapture.path,
-        oldString: normalized?.oldText ?? input.old_string,
-        newString: normalized?.newText ?? input.new_string,
-        originalFile: editCapture.originalFile,
-        replaceAll: input.replace_all === true,
-        userModified: false,
-      }),
-      { data },
-    );
+    const response = withCompatibleEditToolResponse(result, {
+      filePath: editCapture.path,
+      oldString: normalized?.oldText ?? input.old_string,
+      newString: normalized?.newText ?? input.new_string,
+      originalFile: editCapture.originalFile,
+      replaceAll: input.replace_all === true,
+      userModified: false,
+    });
+    return withDesktopCompletenessReport(LocalEditToolDef.name, withNote(response, problem), { data });
   }
+
+  private async brokenSyntax(
+    path: string,
+    shownPath: string,
+    capture: EditCapture | undefined,
+    broken: Set<string>,
+  ): Promise<string | undefined> {
+    if (!capture) return undefined;
+    try {
+      const after = await readFile(path, 'utf8');
+      return await describeBrokenSyntax({ path, shownPath, before: capture.originalFile, after, broken });
+    } catch {
+      return undefined;
+    }
+  }
+}
+
+/** A path that is not there is usually a near miss. Naming the right one saves a search. */
+async function addMissingPathHint(error: unknown, path: string, workspaceRoot: string) {
+  if (!(error instanceof Error) || !error.message.includes('ENOENT')) return;
+  error.message += await missingPathHint(
+    resolveLocalCandidatePath(path, workspaceRoot),
+    workspaceRoot,
+  );
+}
+
+/** Adds a sentence for the model to a result that is otherwise unchanged. */
+function withNote(result: ToolResult, note: string | undefined): ToolResult {
+  if (note === undefined) return result;
+  return {
+    ...result,
+    text: `${result.text}\n\n${note}`,
+    content: [...result.content, { type: 'text', text: note }],
+  };
+}
+
+async function withClosestText(
+  error: unknown,
+  path: string,
+  workspaceRoot: string,
+  input: LocalEditToolInput,
+): Promise<unknown> {
+  if (!(error instanceof Error) || !error.message.startsWith('Could not find')) return error;
+  const hint = await closestTextHint(
+    resolveLocalCandidatePath(path, workspaceRoot),
+    input.old_string,
+    input.new_string,
+  );
+  // With the text in front of it, the model has no reason to read the file again.
+  if (hint) {
+    error.message = `Could not find the exact text in ${path}. It has to match character by character, indentation included.${hint}`;
+  }
+  return error;
 }
 
 /** Runs a write or edit and, when it throws, leaves the path in PTC data. */

@@ -1,4 +1,5 @@
-import type { Agent, AgentEvent, AgentMessage } from '@earendil-works/pi-agent-core';
+import type { AgentEvent, AgentMessage } from '@earendil-works/pi-agent-core';
+import type { AgentEngine } from '../engine/index.js';
 import type { AssistantMessage } from '@earendil-works/pi-ai';
 import { buildRunningSessionStatusEvent } from '../event-bridge/index.js';
 import type { TurnTerminationReason } from '../event-bridge/types.js';
@@ -77,7 +78,7 @@ export async function emitTerminal(turn: turnState, reason: TurnTerminationReaso
 }
 
 export function subscribeEvents(
-  agent: Agent,
+  agent: AgentEngine,
   turn: turnState,
   history: turnHistory,
   nowMs: () => number,
@@ -128,7 +129,7 @@ export function subscribeEvents(
         continue;
       }
       if (decision.type === 'retry') {
-        // Pi selects tool calls from this same final message after listeners
+        // The engine takes the tool calls from this same message after listeners
         // settle. Strip rejected tool intent synchronously so retry cannot
         // leak side effects before the recovery request is processed.
         event.message.content = event.message.content.filter((block) => block.type !== 'toolCall');
@@ -165,18 +166,7 @@ export function subscribeEvents(
   };
 
   const discardAssistantMessage = (event: Extract<AgentEvent, { type: 'message_end' }>): void => {
-    // Agent.state and Pi's private loop context are distinct arrays containing
-    // the same final message object. Remove the public transcript copy now and
-    // let transformContext remove the loop-context copy before the next call.
-    turn.rejectedAssistantMessages.add(event.message);
-    const messages = agent.state.messages;
-    const messageIndex = messages.lastIndexOf(event.message);
-    if (messageIndex >= 0) {
-      agent.state.messages = [
-        ...messages.slice(0, messageIndex),
-        ...messages.slice(messageIndex + 1),
-      ];
-    }
+    agent.state.messages = agent.state.messages.filter((message) => message !== event.message);
     turn.bridge.discardActiveAssistantMessage();
   };
 
@@ -419,7 +409,7 @@ function requiresPtcLifecycleDelivery(event: AgentEvent, turn: turnState): boole
   );
 }
 
-function enqueueSteering(agent: Agent, messages: AgentMessage[]): void {
+function enqueueSteering(agent: AgentEngine, messages: AgentMessage[]): void {
   if (messages.some((message) => immediateSendBatchId(message) !== undefined)) {
     agent.steerBatch(messages);
   } else {

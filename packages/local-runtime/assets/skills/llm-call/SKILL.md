@@ -1,6 +1,6 @@
 ---
 name: llm-call
-description: Call a configured LLM model directly through the local script using provider settings from config.yaml. Use this skill when the user wants a raw model call, prompt test, provider/model comparison, or asks to send text to a specific GPT/Gemini model. Do not use it for normal Alran agent execution.
+description: "Send a raw prompt to a configured model: prompt tests and model comparisons."
 ---
 
 # LLM Call

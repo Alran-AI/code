@@ -1,9 +1,6 @@
 ---
 name: edit-deployed-website
-description:
-  Edit, revise, redesign, fix, or update an already deployed website. Use for requests to change an
-  existing public website; the Desktop Edit entry supplies trusted node_id and workspace source_path
-  before redeployment.
+description: "Change a website that is already deployed."
 ---
 
 # Edit Deployed Website

@@ -1,4 +1,5 @@
-import type { Agent, AgentMessage } from '@earendil-works/pi-agent-core';
+import type { AgentMessage } from '@earendil-works/pi-agent-core';
+import type { AgentEngine } from '../engine/index.js';
 import type { PiBeforeLlmCallReplaceMetadata, PiHistoryChangedHookInput } from './hooks.js';
 import type { turnState } from './turn.js';
 
@@ -11,7 +12,7 @@ export interface turnHistory {
   flushTail(): Promise<void>;
 }
 
-export function newHistory(turn: turnState, agent: Agent): turnHistory {
+export function newHistory(turn: turnState, agent: AgentEngine): turnHistory {
   // Cursor into agent.state.messages. Initial history belongs to the caller
   // and must not be re-sent through onHistoryChangedHook.
   let lastSnapshotLength = turn.initialMessages.length;

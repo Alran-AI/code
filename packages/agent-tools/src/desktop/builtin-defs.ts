@@ -1,6 +1,4 @@
 import { Type, type Static } from '@sinclair/typebox';
-import { readFileSync } from 'node:fs';
-import { resolve } from 'node:path';
 
 import type { ToolDefinition } from '@alran/agent-core/tools';
 
@@ -17,55 +15,31 @@ import {
 
 export * from './builtin-browser-defs.js';
 
-const TOOL_AGENT_PROMPT_PATH = resolve(
-  import.meta.url,
-  '../../../local-runtime-v2/assets/agents/_default/prompt-tool_agent.md'
-);
-
-let toolAgentPromptCache: string | undefined;
-
-function loadToolAgentPrompt(): string {
-  if (toolAgentPromptCache) return toolAgentPromptCache;
-  try {
-    toolAgentPromptCache = readFileSync(TOOL_AGENT_PROMPT_PATH, 'utf8');
-  } catch {
-    toolAgentPromptCache = '';
-  }
-  return toolAgentPromptCache;
-}
-
 export const LocalReadToolDef = {
   name: 'read',
   executionMode: 'parallel',
   // Read guidance and parameter descriptions stay aligned with CloudReadToolDef;
   // only the filesystem scope differs. read-defs-contract tests enforce parity.
   description:
-    'Reads a file from the local filesystem.\n\n' +
-    '- `path` can be workspace-relative or absolute; the desktop permission gate reviews it.\n' +
-    '- Text reads return up to 2000 lines, subject to byte limits. Use `offset` and `limit` to read only the part you need.\n' +
-    '- Text results include line numbers starting at 1.\n' +
-    "- Follow a truncated result's continuation instructions only if you need the omitted text. When `next_offset` is provided, use that exact value with the same `path`.\n" +
-    '- Reads images (jpg, png, gif, webp) and presents them visually.\n' +
-    '- Reads PDFs via `pages` (required for PDFs over 10 pages; max 20 pages/request), and Jupyter notebooks (.ipynb) as cells with outputs.\n' +
-    '- Reads videos (mp4, avi, mov, mkv) when the active model supports video.\n' +
-    '- Directories, missing files, unsupported binary files, and empty files return an error or system reminder.\n' +
-    '- Reuse current file content already in context. Re-read when it may be stale or to resolve uncertain content or failed matches; do not re-read solely to confirm a successful edit/write.',
+    'Reads a file: text, images, PDFs, notebooks (.ipynb), and videos if the model supports them.\n\n' +
+    '- Text comes with line numbers and a tab before each line, up to 2000 lines per call. Read a large file in parts with `offset` and `limit`; continue a cut result with its `next_offset`.\n' +
+    '- Read all files you need in one response. Do not read a file again that you already have and that has not changed, or only to check your own edit.',
   schema: Type.Object({
-    path: Type.String({ description: 'Workspace-relative or absolute local file path.' }),
+    path: Type.String({ description: 'Absolute, or relative to the workspace.' }),
     offset: Type.Optional(
       Type.Number({
-        description: 'Starting line for text files (1-indexed).',
+        description: 'First line, counted from 1.',
       }),
     ),
     limit: Type.Optional(
       Type.Number({
-        description: 'Maximum number of text lines to read.',
+        description: 'Number of lines.',
       }),
     ),
     pages: Type.Optional(
       Type.String({
         description:
-          'Page range for PDF files (e.g., "1-5", "3", "10-20"). Only applicable to PDF files. Maximum 20 pages per request. Text offsets and limits are ignored for PDFs.',
+          'PDF pages, such as "3" or "1-5". Needed above 10 pages, at most 20 per call.',
       }),
     ),
   }),
@@ -77,30 +51,25 @@ export const LocalWriteToolDef = {
   executionMode: 'sequential',
   // Usage guidance stays aligned with CloudWriteToolDef; path scopes differ.
   description:
-    'Writes a file to the local filesystem, overwriting if it exists and creating parent directories as needed.\n\n' +
-    '- `path` can be workspace-relative or absolute; the desktop permission gate reviews it.\n' +
-    '- Use for new files or complete rewrites; use `edit` for partial changes.\n' +
-    '- Read existing content before overwriting it. Provide the complete replacement content.\n' +
-    '- Content is written literally, including line endings.\n' +
-    '- On success, reports the number of bytes written and whether an existing file was overwritten.\n' +
-    '- Do not proactively create documentation files unless explicitly requested.',
+    'Writes a whole file and creates missing directories. For new files and complete rewrites; change parts of a file with `edit`. ' +
+    'An existing file is replaced only after you have read all of it. Create documentation only when asked.',
   schema: Type.Object({
-    path: Type.String({ description: 'Workspace-relative or absolute local file path.' }),
-    content: Type.String({ description: 'Full file content to write.' }),
+    path: Type.String({ description: 'Absolute, or relative to the workspace.' }),
+    content: Type.String({ description: 'The complete content.' }),
   }),
 } as const satisfies ToolDefinition;
 export type LocalWriteToolInput = Static<typeof LocalWriteToolDef.schema>;
 
 const LocalEditToolSchema = Type.Object(
   {
-    file_path: Type.String({ description: 'The absolute path to the file to modify.' }),
-    old_string: Type.String({ description: 'The text to replace.' }),
+    file_path: Type.String({ description: 'Absolute path.' }),
+    old_string: Type.String({ description: 'The existing text.' }),
     new_string: Type.String({
-      description: 'The text to replace it with (must be different from old_string).',
+      description: 'What to put in its place.',
     }),
     replace_all: Type.Optional(
       Type.Boolean({
-        description: 'Replace all occurrences of old_string. Default is false.',
+        description: 'Replace every occurrence.',
         default: false,
       }),
     ),
@@ -113,11 +82,9 @@ export const LocalEditToolDef = {
   executionMode: 'sequential',
   // Usage guidance stays aligned with CloudEditToolDef; path scopes differ.
   description:
-    'Performs exact string replacement in a local file.\n\n' +
-    '- `file_path` must be an absolute local path; the desktop permission gate reviews it.\n' +
-    '- Use current file content from `read` or your own successful edit/write. Read the file first if that content is unavailable or may be stale.\n' +
-    '- `old_string` must be non-empty and match the file exactly, including whitespace and indentation. It must be unique unless `replace_all` is true; otherwise the edit fails.\n' +
-    '- `replace_all: true` replaces every occurrence instead.',
+    'Replaces exact text in a file you have read. ' +
+    '`old_string` must match the file character by character, without line numbers, and occur once; add a neighboring line if it does not, or set `replace_all`. ' +
+    'Put several edits, and the command that checks them, into one response: they run in order.',
   schema: LocalEditToolSchema,
 } as const satisfies ToolDefinition;
 export type LocalEditToolInput = Static<typeof LocalEditToolDef.schema>;
@@ -126,20 +93,16 @@ export const LocalBashToolDef = {
   name: 'bash',
   executionMode: 'sequential',
   description: [
-    'Executes a shell command and returns its output.',
+    'Runs a shell command in the workspace and returns its output. For tests, builds, git, `gh`, package managers and everything without a tool of its own.',
     '',
-    '- Each call starts in the session workspace. Changes to the working directory and shell state (variables and functions) do not persist between calls. If a command requires a different working directory, change directories within the same call.',
-    '- Use dedicated `read`, `write`, `edit`, `grep`, and `glob` tools for file operations. Do not use shell commands for file reading, searching, or modification unless the user explicitly requests it or you have verified that the dedicated tools cannot perform the required operation. Use `bash` for processes, git, package managers, builds, tests, and pipelines.',
-    '- The shell is non-interactive: no TTY or stdin prompts. For commands that require interaction, check `--help` for non-interactive options before asking the user to run them. Leave physical authorization (OAuth consent, MFA, hardware keys) to the user.',
-    '',
-    '# Git',
-    '- Interactive flags (`-i`, e.g. `git rebase -i`, `git add -i`) are not supported in this environment.',
-    '- Use the `gh` CLI for GitHub operations (PRs, issues, API).',
+    '- Every call is a new shell in the workspace: `cd` and variables do not carry over.',
+    '- A call costs a whole round trip. Chain steps that belong together with `&&`, and print only what you need.',
+    '- There is no terminal: use non-interactive flags (`git rebase -i` and the like do not work).',
     '- Commit or push only when the user asks.',
   ].join('\n'),
   schema: Type.Object({
     command: Type.String({
-      description: 'The command to execute',
+      description: 'The command.',
     }),
     description: BashDescriptionSchema,
     timeout: Type.Optional(
@@ -152,7 +115,7 @@ export const LocalBashToolDef = {
     run_in_background: Type.Optional(
       Type.Boolean({
         description:
-          'Start in the background and return a task id immediately. Foreground commands may also return a task id after 60s without restarting the process.',
+          'Return a task id at once and keep running.',
       }),
     ),
   }),
@@ -163,45 +126,47 @@ export const LocalGrepToolDef = {
   name: 'grep',
   executionMode: 'parallel',
   description:
-    'Search local file contents using ripgrep. ALWAYS use this tool for content search — NEVER invoke `grep`/`rg` via bash (that would bypass filtering and permission review). `pattern` is a raw ripgrep regular expression by default; use `literal=true` for exact code or text. Returns only the paths of matching files by default (`output_mode="files_with_matches"`) — use it to locate relevant files, then use `read` to view their contents and `edit` to change them. Set `output_mode="content"` to get matching lines (supports `context` and paging) or `"count"` for per-file match counts. Project ignore rules and common dependency, environment, build, and cache directories are excluded by default; use a narrow `path` when explicitly inspecting an artifact directory. Sensitive files (.env, keys, ssh configs) remain excluded. `path` may be workspace-relative or absolute and is reviewed by the desktop permission gate. Results are truncated at `limit`. When a result provides `next_offset` and the omitted remainder is needed, continue with that exact value and preserve the same search arguments and `output_mode`.',
+    'Searches file contents with ripgrep and returns the matching lines with file and line number. ' +
+    'Ignored files, dependencies, build output and secrets are left out; name a narrow `path` to look into build output. ' +
+    'Continue a cut result with its `next_offset` and the same arguments.',
   schema: Type.Object({
     pattern: Type.String({
       description:
-        'Pattern is a raw ripgrep regular expression by default: `|`, `(`, `[`, `{`, `.`, `?`, `*`, and `+` are operators and literal uses must be escaped. For example, search for the literal code `functionCall(` with `functionCall\\(`. For one exact code or text string, set `literal=true`; then `|` is literal text, not alternation. Do not add surrounding quotes.',
+        'Regular expression (ripgrep). Escape literal `( [ { . * + ? |`, or set `literal`.',
     }),
     path: Type.Optional(
-      Type.String({ description: 'Directory or file to search. Defaults to the workspace.' }),
+      Type.String({ description: 'Directory or file. Default: the workspace.' }),
     ),
     glob: Type.Optional(
-      Type.String({ description: "File-glob filter, e.g. '*.ts' or '**/*.spec.ts'." }),
+      Type.String({ description: "Only these files, such as '*.ts'." }),
     ),
     output_mode: Type.Optional(
       Type.Union(
-        [Type.Literal('files_with_matches'), Type.Literal('content'), Type.Literal('count')],
+        [Type.Literal('content'), Type.Literal('files_with_matches'), Type.Literal('count')],
         {
           description:
-            'Output shape: "files_with_matches" (default) lists matching file paths only; "content" shows matching lines with line numbers; "count" shows per-file match counts.',
+            '"content" (default): matching lines. "files_with_matches": only paths. "count": matches per file.',
         },
       ),
     ),
-    ignoreCase: Type.Optional(Type.Boolean({ description: 'Case-insensitive search.' })),
+    ignoreCase: Type.Optional(Type.Boolean()),
     literal: Type.Optional(
       Type.Boolean({
         description:
-          'Treat the entire pattern as one literal string instead of regex. Use for exact code or text; regex operators such as `|` are disabled.',
+          'The pattern is plain text.',
       }),
     ),
     context: Type.Optional(
       Type.Number({
         description:
-          'Lines of context before and after each match. Only applies to output_mode="content".',
+          'Lines to show around each match.',
       }),
     ),
-    limit: Type.Optional(Type.Number({ description: 'Maximum number of results to return.' })),
+    limit: Type.Optional(Type.Number({ description: 'Most results to return.' })),
     offset: Type.Optional(
       Type.Number({
         description:
-          'Skip the first N results (matches in content mode, files/entries otherwise). Use with `limit` to page.',
+          'Results to skip.',
       }),
     ),
   }),
@@ -212,27 +177,28 @@ export const LocalGlobToolDef = {
   name: 'glob',
   executionMode: 'parallel',
   description:
-    'Search for local files by glob pattern using ripgrep. ALWAYS use this tool to find files by name/pattern — NEVER use `find`/`ls -R` via bash (that would bypass filtering and permission review). Project ignore rules plus common dependency, environment, build, cache, binary, and media noise are excluded from broad scans by default. Use an explicit extension glob or narrow path/pattern prefix to find intentionally targeted media or binary files. Set include_ignored=true only with a narrow path/pattern prefix or exact filename when inspecting project-ignored artifacts. Sensitive files (.env, keys, ssh configs) remain excluded. `path` may be workspace-relative or absolute and is reviewed by the desktop permission gate. Returns paths relative to the search root, with a 200-path default limit; pass sort="modified" to list recently changed files first. When a result provides `next_offset` and the omitted remainder is needed, continue with that exact value and preserve the same search arguments.',
+    'Finds files by name and returns their paths, 200 per call. ' +
+    'Ignored files, dependencies, build output, media and secrets are left out unless the pattern names them.',
   schema: Type.Object({
-    pattern: Type.String({ description: "Glob pattern, e.g. '**/*.ts' or 'src/**/*.tsx'." }),
-    path: Type.Optional(Type.String({ description: 'Search root. Defaults to the workspace.' })),
+    pattern: Type.String({ description: "Such as 'src/**/*.tsx'." }),
+    path: Type.Optional(Type.String({ description: 'Where to start. Default: the workspace.' })),
     include_ignored: Type.Optional(
       Type.Boolean({
         description:
-          'Include files excluded by project ignore rules. Requires a narrow path, pattern prefix, or exact filename and is only for explicit artifact inspection; sensitive-file exclusions still apply.',
+          'Also ignored files. Needs a narrow path or an exact name.',
       }),
     ),
-    limit: Type.Optional(Type.Number({ description: 'Maximum number of file paths to return.' })),
+    limit: Type.Optional(Type.Number({ description: 'Most paths to return.' })),
     offset: Type.Optional(
       Type.Number({
         description:
-          'Skip the first N matching file paths. Use the returned next_offset with the same search arguments to continue.',
+          'Paths to skip.',
       }),
     ),
     sort: Type.Optional(
       Type.Union([Type.Literal('none'), Type.Literal('modified')], {
         description:
-          'Result ordering: "none" (default, fastest) or "modified" (recently changed first — useful when results may be truncated).',
+          '"modified": recently changed files first.',
       }),
     ),
   }),
@@ -243,25 +209,22 @@ export const LocalTodoWriteToolDef = {
   name: 'todowrite',
   executionMode: 'sequential',
   description:
-    'Replace the visible session task list with a complete snapshot.\n\n' +
-    '- Use for multiple meaningful steps or an explicit task-list request; skip single-step, trivial, or conversational work.\n' +
-    '- Keep items concise and reflect actual progress. Mark an item `in_progress` before starting; at most one may be `in_progress`.\n' +
-    '- Mark finished work `completed` and obsolete work `cancelled` promptly.\n' +
-    '- Before final delivery, reconcile statuses with actual work and reported completion. Updating the list does not complete the work.',
+    'Replaces the task list the user sees. For work with several real steps, not for small tasks. ' +
+    'Keep one item `in_progress`, and update the list together with other calls, not in a response of its own.',
   schema: Type.Object({
     todos: Type.Array(
       Type.Object({
-        content: Type.String({ description: 'Brief description of the task' }),
+        content: Type.String({ description: 'What to do, briefly.' }),
         status: Type.String({
-          description: 'Current status of the task: pending, in_progress, completed, cancelled',
+          description: 'pending, in_progress, completed or cancelled',
         }),
         priority: Type.String({
-          description: 'Priority level of the task: high, medium, low',
+          description: 'high, medium or low',
         }),
       }),
       {
         description:
-          'The complete updated list, including unchanged items. An empty list clears it.',
+          'The complete list. Empty clears it.',
       },
     ),
   }),
@@ -272,33 +235,29 @@ export const LocalSkillToolDef = {
   name: 'skill',
   executionMode: 'parallel',
   description:
-    'Loads the complete SKILL.md instructions for an available local or plugin skill.\n\n' +
-    '- Load a skill when the user explicitly names it (including `/name`), or its name and description in `available_skills` clearly match the request or linked resource. Do not load unrelated skills.\n' +
-    '- Set `name` to an exact catalog name or one the user explicitly provided, without a leading slash; preserve any `plugin:skill` prefix. Do not guess names or invoke built-in CLI commands such as `/help` or `/clear`.\n' +
-    '- Before related task actions, make this the first and only tool call in the assistant step. Wait for the complete result, then follow its instructions to perform the task.\n' +
-    '- Reuse complete instructions already in context when their loading prerequisites are satisfied; an earlier-turn result does not satisfy a current-turn loading requirement.\n' +
-    '- If the skill is not found or cannot be read, it has not been loaded. Do not claim to have used it.',
+    'Loads the instructions of a skill. Do this first, alone in its response, when the user names a skill (`/name`) or one in `available_skills` clearly fits the task; then follow what it says. ' +
+    'Do not load it again while its instructions are in context.',
   schema: Type.Object({
     name: Type.String({
       description:
-        'Exact skill name from the catalog or user, without a leading slash; preserve any plugin prefix.',
+        'Exact name from `available_skills`, with its `plugin:` prefix if it has one.',
     }),
     background: Type.Optional(
       Type.Boolean({
         description:
-          'Optional; defaults to false (load the skill inline and return its full content). True starts the skill in a background task and returns a task id immediately; read its result with task_output.',
+          'Run the skill as a background task.',
       }),
     ),
     arguments: Type.Optional(
       Type.Array(Type.String(), {
         description:
-          'Optional positional arguments filling $1..$9 and $ARGUMENTS placeholders in the skill content. Omit for no substitution.',
+          'Values for $1 to $9 and $ARGUMENTS.',
       }),
     ),
     namedArguments: Type.Optional(
       Type.Record(Type.String(), Type.String(), {
         description:
-          'Optional named arguments filling $name placeholders in the skill content (first 64 names, names truncated to 64 chars). Omit for no substitution.',
+          'Values for $name placeholders.',
       }),
     ),
   }),
@@ -506,86 +465,38 @@ export const LocalWebFetchToolDef = {
   name: 'web_fetch',
   executionMode: 'parallel',
   description:
-    'Fetches raw text from an absolute HTTP/HTTPS URL over the local network.\n\n' +
-    '- Supports reachable localhost, intranet, VPN, and public URLs.\n' +
-    '- Does not render JavaScript, extract, or summarize content.\n' +
-    '- Defaults to GET; HEAD returns status metadata.\n' +
-    '- Follows redirects. Large responses may be truncated.',
+    'Fetches the raw text of a URL, local addresses included. Does not run JavaScript.',
   schema: Type.Object({
-    url: Type.String({ description: 'Absolute HTTP/HTTPS URL.' }),
-    prompt: Type.Optional(
-      Type.String({
-        description: 'Ignored locally; omit this field.',
-      }),
-    ),
-    fetch_mode: Type.Optional(
-      Type.Union([Type.Literal('default'), Type.Literal('deep')], {
-        description: 'Ignored locally; omit this field.',
-      }),
-    ),
+    url: Type.String({ description: 'http or https.' }),
     method: Type.Optional(
       Type.Union([Type.Literal('GET'), Type.Literal('HEAD')], {
-        description: 'HTTP method. Defaults to GET.',
+        description: 'HEAD returns only the status and headers.',
       }),
     ),
   }),
 } as const satisfies ToolDefinition;
 export type LocalWebFetchToolInput = Static<typeof LocalWebFetchToolDef.schema>;
 
-export const LOCAL_TASK_TOOL_DESCRIPTION = `Launch a fresh child Agent for one concrete, bounded subtask.
+export const LOCAL_TASK_TOOL_DESCRIPTION = `Gives a bounded piece of work to a fresh Agent and returns its answer.
 
-## When to use
-Delegate independent research, scoped implementation, or verification when
-isolated context or parallel work helps. Handle conversation, targeted lookups,
-and small changes directly. If the user explicitly requests a specific Agent,
-use that exact reference as agent_name even for simple work.
+Worth it for independent work that would fill your context or can run in parallel: several calls in one response run at the same time. Do lookups and small changes yourself. If the user names an Agent, use it.
 
-Stay within the user's authorized scope; delegation grants no additional
-permission. Do not duplicate assigned work. Parallel writers must own disjoint
-files; otherwise use one writer serially.
-
-## Agent types
 ${roleDirectoryText()}
 
-A known custom Agent may also be selected by its stable name. An enabled
-Plugin Agent may be selected by the \`<plugin>:<agent>\` scoped name listed
-in the Plugin context.
-
-Do not make project-file creation or edits an acceptance criterion for explore
-or verifier. Use worker for changes, or have the child return findings or content
-for the parent to persist.
-
-## Context and results
-- The child has no parent conversation history. Provide a self-contained prompt;
-  its Agent contract, scoped context, applicable project instructions and exposed
-  tools still apply.
-- The parent owns task interpretation, scope, decisions and final delivery.
-  Review the child's status, evidence and changes, then integrate the result.
-- If execution is incomplete, inspect the returned status, final text and error
-  details to identify the blocker before deciding how to continue.
-
-## Execution and continuation
-- Foreground is the default and waits for the result. Use it when the result
-  blocks your next decision. Use run_in_background=true only for independent
-  work while you continue non-overlapping work. Completion automatically resumes
-  the owner; avoid routine polling.
-- Continue the child asynchronously with task_append using task_id; read
-  task_output with the returned task_id. If the native alran tool is available,
-  "session send" with session_id waits synchronously for a reply. Start a new
-  task for independent work needing fresh context.`.concat(
-    '\n\n---\n\n' + loadToolAgentPrompt()
-  );
+- The Agent knows nothing of this conversation. Only a worker may change project files, and two workers never the same file.
+- Its answer is evidence, not the result: check what matters, and tell the user yourself.
+- run_in_background=true returns a task_id at once; you are resumed when the task is done, so do not poll. Continue the same Agent with task_append, read more with task_output.`;
 
 const LocalTaskSchema = Type.Object(
   {
     description: Type.String({
       minLength: 1,
       description:
-        "Short child Session title shown to the user, separate from the execution prompt. Write it in the user's language, matching your replies; keep identifiers verbatim.",
+        "Short title for the user, in the user's language.",
     }),
     prompt: Type.String({
       description:
-        'Self-contained first user message: objective and why, relevant facts and ruled-out paths, scope and file ownership, constraints and out-of-scope actions, deliverable, acceptance criteria, and desired response format and length.',
+        'Everything the Agent needs: goal and reason, known facts and paths, limits, what to deliver and how to check it.',
     }),
     agent_name: Type.String({
       description: agentNameDescription(),
@@ -594,20 +505,20 @@ const LocalTaskSchema = Type.Object(
       Type.String({
         minLength: 1,
         description:
-          'Set only when the user explicitly specifies a model; otherwise omit to use the target Agent or inherited model. Do not choose or guess a model or send an empty string. Use an exact source-qualified model key (e.g. alran/Alran-M3). Setting model resets inherited effort; do not also set effort unless the user explicitly specifies it.',
+          'Only if the user names a model: its exact key.',
       }),
     ),
     effort: Type.Optional(
       Type.String({
         minLength: 1,
         description:
-          'Set only when the user explicitly specifies an effort level; otherwise omit to use the resolved default. Do not infer effort from the selected model or task complexity, or send an empty string. The value must be supported by the resolved model (Alran M3: on/off); do not assume high is supported. May be supplied alone to override inherited effort.',
+          'Only if the user names an effort level.',
       }),
     ),
     run_in_background: Type.Optional(
       Type.Boolean({
         description:
-          'Optional; defaults to false. True starts background execution and returns a task_id.',
+          'Return a task_id instead of waiting.',
       }),
     ),
   },
@@ -639,32 +550,32 @@ export const LocalTaskToolDef = {
   schema: LocalTaskSchema,
 } as const satisfies ToolDefinition;
 
-const LOCAL_TASK_SPAWN_AGENT_DESCRIPTION = `One background child Agent in the group. Each entry has the same meaning as a \`task\` call: \`description\` is the short Session title, \`prompt\` is the self-contained briefing, and \`agent_name\` selects the target Agent. Keep file ownership disjoint between workers.`;
+const LOCAL_TASK_SPAWN_AGENT_DESCRIPTION = 'Each entry means the same as a `task` call.';
 
 const LocalTaskSpawnAgentSchema = Type.Object(
   {
     description: Type.String({
       minLength: 1,
       description:
-        'Short child Session title for this Agent, in the user’s language; keep identifiers verbatim.',
+        "Short title for the user, in the user's language.",
     }),
     prompt: Type.String({
       description:
-        'Self-contained first user message: objective, scope, file ownership, constraints, deliverable and acceptance criteria. The child has no parent history.',
+        'Everything this Agent needs; it knows nothing of this conversation.',
     }),
     agent_name: Type.String({ description: agentNameDescription() }),
     model: Type.Optional(
       Type.String({
         minLength: 1,
         description:
-          'Set only when the user explicitly specifies a model; otherwise omit. Do not guess a model key.',
+          'Only if the user names a model: its exact key.',
       }),
     ),
     effort: Type.Optional(
       Type.String({
         minLength: 1,
         description:
-          'Set only when the user explicitly specifies an effort level; otherwise omit.',
+          'Only if the user names an effort level.',
       }),
     ),
   },
@@ -675,7 +586,7 @@ const LocalTaskSpawnSchema = Type.Object(
   {
     label: Type.String({
       minLength: 1,
-      description: 'Short label for the whole group, shown in the task list.',
+      description: 'Name of the group in the task list.',
     }),
     agents: Type.Array(LocalTaskSpawnAgentSchema, {
       minItems: 1,
@@ -687,11 +598,9 @@ const LocalTaskSpawnSchema = Type.Object(
 );
 export type LocalTaskSpawnToolInput = Static<typeof LocalTaskSpawnSchema>;
 
-export const LOCAL_TASK_SPAWN_TOOL_DESCRIPTION = `Start several background child Agents in one call and return all task handles together.
+export const LOCAL_TASK_SPAWN_TOOL_DESCRIPTION = `Starts a group of background Agents for independent work and returns their task ids at once. Up to 8 run at the same time (config: subagents.maxConcurrent), the rest wait in line.
 
-Use this for a fan-out of independent investigations or scoped implementations. Every entry becomes its own background task with its own child Session. Only a configured number of child Agents run at once (8 by default; see the 'subagents.maxConcurrent' config key); entries beyond that stay queued with their own task id until a slot frees. The call returns immediately with all handles: report the start to the user and end your turn. When a child finishes, the owning conversation is resumed automatically with a <background-task-finished> notice, and you can then read the result with task_output.
-
-Only call task_wait with the returned task_ids when you deliberately want to stay in this turn and wait for the group. Parallel writers must own disjoint files. Canonical Worker Agents cannot delegate.`;
+Tell the user what you started and end your turn: you are resumed as each one finishes, and read it with task_output. Use task_wait only to stay in this turn. Two workers never change the same file.`;
 
 export const LocalTaskSpawnToolDef = {
   name: 'task_spawn',
@@ -700,11 +609,7 @@ export const LocalTaskSpawnToolDef = {
   schema: LocalTaskSpawnSchema,
 } as const satisfies ToolDefinition;
 
-const LOCAL_TASK_WAIT_TOOL_DESCRIPTION = `Park this turn until background tasks settle, then continue.
-
-The runtime wakes the owning conversation automatically when each task finishes. This tool is for the case where you have nothing useful to do in parallel and want to wait for a group of results in one place. It returns a status line per task; it never stops or cancels the work.
-
-Pass task_ids from task, task_spawn, task_query or a background Bash receipt. Omit task_ids to wait for every active task owned by this session. wait_ms is the maximum time to park; the runtime caps it (600000 ms by default; see the 'subagents.maxWaitMs' config key) and reports the effective cap. A timed-out wait is not an error: the completion notice will still resume this conversation later.`;
+const LOCAL_TASK_WAIT_TOOL_DESCRIPTION = `Waits in this turn until background tasks are done, and returns a status line for each. Only when you have nothing else to do: you are resumed anyway when a task finishes. Running into the time limit is no error and stops nothing.`;
 
 export const LocalTaskWaitToolDef = {
   name: 'task_wait',
@@ -722,7 +627,7 @@ export const LocalTaskWaitToolDef = {
         Type.Integer({
           minimum: 0,
           description:
-            'Maximum milliseconds to park, default 30000. Values above the configured cap (600000 ms by default) are capped at that cap without an error.',
+            'Longest wait in milliseconds. Default 30000, at most 600000 (config: subagents.maxWaitMs).',
         }),
       ),
     },
@@ -731,32 +636,14 @@ export const LocalTaskWaitToolDef = {
 } as const satisfies ToolDefinition;
 export type LocalTaskWaitToolInput = Static<typeof LocalTaskWaitToolDef.schema>;
 
-export const LOCAL_TASK_APPEND_TOOL_DESCRIPTION = `Send follow-up work to a task you already started, addressed by its task_id.
+export const LOCAL_TASK_APPEND_TOOL_DESCRIPTION = `Sends more work to the Agent of a task you started. It keeps its own context, so use this to continue or correct it instead of starting over.
 
-The content is delivered into that task's child Agent, which keeps its
-own context, so use it to continue, correct or extend delegated work instead of
-starting a new task for the same thread.
+The answer only says how the message arrived, not what came of it:
+- activated: the Agent was idle and works again, under a NEW task_id.
+- steered: it was at work and the message joined that work; it gives one answer for both.
+- duplicate: this call had already arrived; nothing was sent twice.
 
-The result is an admission acknowledgement, not a completion and not a result:
-
-- activated: the child was idle, so a new child Turn started under a NEW task_id.
-- steered: the child was already running, so the content joined the Turn already
-  in flight and the returned task_id is that running task.
-- duplicate: this exact tool call was already admitted; the original task_id is
-  returned and nothing is delivered twice.
-
-A steered append cannot be split out of the Turn it joined: the child produces
-one merged answer for that whole Turn, so do not expect a separate reply for
-this message.
-
-Read the work with task_output(task_id) after the owning conversation is woken
-up by <background-task-finished>, and stop it with task_stop(task_id). Once the
-append is admitted, ending or aborting the parent turn does not cancel the child.
-
-Only the owner of the task may append to it, and only while its child Session
-still exists and is not archived. Use the native alran tool with command
-"session send" when you want a synchronous reply from a Session by session_id
-instead.`;
+You are resumed when it is done; then read task_output(task_id).`;
 
 export const LocalTaskAppendToolDef = {
   name: 'task_append',
@@ -768,7 +655,7 @@ export const LocalTaskAppendToolDef = {
     }),
     content: Type.String({
       description:
-        'Self-contained follow-up briefing for the child Agent. It keeps its own context from the task so far, but not yours.',
+        'What to do now. The Agent knows its own work so far, not yours.',
     }),
   }),
 } as const satisfies ToolDefinition;
@@ -788,7 +675,7 @@ export const LocalTaskQueryToolDef = {
   name: 'task_query',
   executionMode: 'parallel',
   description:
-    'Query local desktop background tasks started in this session. Omit task_id to list tasks; pass task_id to get one.',
+    'Lists the background tasks of this session, or shows one.',
   schema: Type.Object({
     task_id: Type.Optional(
       Type.String({ description: 'A specific local background task id to fetch.' }),
@@ -809,14 +696,14 @@ const LocalTaskOutputSchema = Type.Object({
     Type.Integer({
       minimum: 0,
       description:
-        "Byte offset in this task's output stream, not a task-list page number. Pass the previous next_offset to read only subsequent output. If consistently omitted, this session resumes from its last successful read that also omitted offset, starting at 0 on the first read. Explicit offset reads do not advance that automatic cursor. offset=0 intentionally replays existing output and may return immediately even with wait_ms=30000.",
+        'Position in the output, in bytes: the previous next_offset. Without it, reading goes on where your last read without it ended.',
     }),
   ),
   wait_ms: Type.Optional(
     Type.Integer({
       minimum: 0,
       description:
-        'Maximum milliseconds to wait for output after the selected offset or for task completion. Optional non-negative integer; defaults to 0 (return immediately). Values above the configured poll cap (30000 ms by default; see the subagents.maxOutputPollMs config key) are accepted and capped at that cap. Existing output or a terminal task status returns immediately.',
+        'Longest wait for new output in milliseconds. Default 0, at most 30000 (config: subagents.maxOutputPollMs).',
     }),
   ),
 });
@@ -826,7 +713,7 @@ export const LocalTaskOutputToolDef = {
   name: 'task_output',
   executionMode: 'parallel',
   description:
-    "Read output from a local background task. Completion automatically notifies and resumes the owning conversation; do not poll frequently while waiting. For an incremental read, pass the previous next_offset as offset, or consistently omit offset to use this session's automatic cursor. wait_ms waits up to the configured poll cap (30000 ms by default); larger integer values are capped at that cap without an error. Existing output or a terminal task status returns immediately, so wait_ms is not a minimum polling interval. Reading or reaching the wait limit does not stop the background task.",
+    'Reads the output of a background task, whether or not it is done. Do not poll: you are resumed when the task finishes.',
   schema: LocalTaskOutputSchema,
 } as const satisfies ToolDefinition;
 

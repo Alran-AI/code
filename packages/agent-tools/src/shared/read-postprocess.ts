@@ -5,14 +5,11 @@
  * Why (design: `.harness/docs/design/tools-optimize/read-tool-optimization.md`
  * §2.3):
  *
- * - Line numbers (①): the pi engine returns raw file text; line numbers only
- *   exist in the TUI renderer, so the model never sees them. Without model-
- *   visible line numbers the model has to count lines itself — `file:line`
- *   references drift and edit targeting degrades. The format is copied from
- *   reference CLI `addLineNumbers` (src/utils/file.ts): right-aligned 6-wide
- *   `NNNNNN→line`, switching to unpadded `N→line` at 7+ digits. Benefit:
- *   stable `file:line` grounding, same convention frontier models are
- *   already trained on.
+ * - Line numbers (①): the pi engine returns raw file text. Without visible
+ *   numbers the model has to count lines itself, and `file:line` references
+ *   drift. The format is `N<TAB>line`, without padding. The former
+ *   `     N→line` made a source file 47 to 49% larger in tokens (o200k_base),
+ *   this one 14 to 15%.
  *
  * - Long-line truncation (⑤): a single minified/JSON line can eat the whole
  *   50KB byte budget (or trigger pi's empty `firstLineExceedsLimit` reply),
@@ -42,21 +39,11 @@ export const READ_EMPTY_FILE_REMINDER =
   '<system-reminder>Warning: the file exists but the contents are empty.</system-reminder>';
 
 /**
- * Prefix `content` lines with 1-indexed line numbers, cat -n style.
+ * Puts the line number before each line, counted from `startLine`. Values <= 0 mean 1, as in the
+ * pi engine: models still send `offset=0`.
  *
- * `startLine` is the absolute (1-indexed) file line number of the first
- * line. Values <= 0 are normalized to 1: the previous tool definitions
- * documented `offset` as 0-based (the ⑥ bug), so in-flight models may keep
- * sending `offset=0`. The pi engine treats 0 like 1 (`offset ? offset - 1
- * : 0`, same as reference CLI's `offset === 0 ? 0 : offset - 1`); numbering
- * from 0 here would put an off-by-one straight into the model context.
- *
- * A trailing newline does NOT get a number (CR !4027 round-2 P1): `"a\n"`
- * is a one-line file — numbering the empty split tail would invent a
- * phantom line after EOF on virtually every source file, skewing
- * line-based references. The trailing `\n` byte itself is preserved
- * (output stays copy-safe); real empty lines in the middle or produced by
- * multiple newlines are still numbered, matching `cat -n`.
+ * A trailing newline gets no number: `"a\n"` is a file of one line, and a number after it would
+ * invent a second one.
  */
 export function addLineNumbers(content: string, startLine = 1): string {
   if (!content) return content;
@@ -65,56 +52,46 @@ export function addLineNumbers(content: string, startLine = 1): string {
   const body = endsWithNewline ? content.slice(0, -1) : content;
   const numbered = body
     .split('\n')
-    .map((line, index) => {
-      const numStr = String(base + index);
-      if (numStr.length >= 6) {
-        return `${numStr}→${line}`;
-      }
-      return `${numStr.padStart(6, ' ')}→${line}`;
-    })
+    .map((line, index) => `${base + index}\t${line}`)
     .join('\n');
   return endsWithNewline ? `${numbered}\n` : numbered;
 }
 
-/**
- * Inverse of addLineNumbers — strips the `N→` (or legacy `N\t`) prefix from
- * a single line. Co-located so format changes here and in addLineNumbers
- * stay in sync (same pairing as reference CLI's stripLineNumberPrefix).
- */
+/** Inverse of addLineNumbers for one line. Also takes the `N→` that `read` wrote until 1.7. */
 export function stripLineNumberPrefix(line: string): string {
   const match = line.match(/^\s*\d+[→\t](.*)$/);
   return match?.[1] ?? line;
 }
 
+/** A block copied from read output: its text without the numbers, and the number it starts with. */
+export interface NumberedBlock {
+  readonly text: string;
+  readonly first: number;
+}
+
 /**
- * Normalize a text block that was copied verbatim from line-numbered read
- * output: if EVERY non-empty line carries a `N→` / `N\t` prefix, strip them
- * all and return the clean block; otherwise return null (the block is not
- * read-shaped — leave it untouched).
+ * Recognizes a block that was copied from read output with its line numbers: every line has a
+ * `N<TAB>` (or `N→`) prefix, and the numbers follow each other. Anything else is not read-shaped and
+ * gives null, such as a table whose first column happens to be a number.
  *
- * Consumed by the edit wrappers as a FAILURE-ONLY retry (Codex Review
- * !4027 P1): when the model copies `     2→foo` from read output into
- * `edit.oldText`, pi's exact match fails; the wrapper then retries once
- * with the prefixes stripped. Never applied to a first attempt, so genuine
- * file content that happens to look line-numbered still matches exactly.
+ * Only for a retry after an exact match failed, so content that looks numbered can still be matched
+ * as it is.
  */
-export function stripLineNumberPrefixesFromBlock(text: string): string | null {
-  if (!text) return null;
+export function readNumberedBlock(text: string): NumberedBlock | null {
   const lines = text.split('\n');
-  let sawPrefix = false;
+  let first: number | undefined;
   const stripped: string[] = [];
-  for (const line of lines) {
-    if (line === '') {
-      // A block copied with a trailing newline ends in an unprefixed ''.
-      stripped.push(line);
-      continue;
+  for (const [index, line] of lines.entries()) {
+    // Copied empty lines, and the end of a block with a final newline, may have lost their number.
+    const match = /^\s*(\d+)[→\t](.*)$/u.exec(line);
+    if (!match && line !== '') return null;
+    if (match) {
+      first ??= Number(match[1]) - index;
+      if (first < 1 || Number(match[1]) !== first + index) return null;
     }
-    const match = line.match(/^\s*\d+[→\t](.*)$/);
-    if (!match) return null;
-    sawPrefix = true;
-    stripped.push(match[1] ?? '');
+    stripped.push(match?.[2] ?? '');
   }
-  return sawPrefix ? stripped.join('\n') : null;
+  return first === undefined ? null : { text: stripped.join('\n'), first };
 }
 
 export interface LongLineTruncationResult {

@@ -1,13 +1,6 @@
 ---
 name: alran-tools-master
-description: >-
-  You must load this skill before running any `alran-tools` Bash command. The `alran-tools` CLI is
-  available on PATH and can be invoked directly from Bash. It is the primary entry point for
-  discovering, inspecting, and calling any Connector tool when tool use must be combined with Bash
-  scripts, pipes, local files, loops, or batch automation. It is also the primary entry point for
-  multimodal generation and understanding, including images/photos, video/audio/music, and
-  documents. For an ordinary direct call to a connected plugin or MCP tool already in the model's
-  tool list, call that tool directly and do not load this skill solely for access.
+description: "Must be loaded before any `alran-tools` command in Bash. That CLI calls connector tools from scripts, pipes and batches, and generates or understands images, video, audio and documents. Not for a tool that is already in your list."
 requiresBeta: alranTools
 displayNames:
   zh-Hans: 'alran-tools Connector'

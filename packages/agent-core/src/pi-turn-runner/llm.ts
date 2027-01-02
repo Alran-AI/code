@@ -1,4 +1,5 @@
-import type { Agent, AgentMessage, StreamFn } from '@earendil-works/pi-agent-core';
+import type { AgentMessage, StreamFn } from '@earendil-works/pi-agent-core';
+import type { AgentEngine, OnDemandTool } from '../engine/index.js';
 import { streamSimple, type CacheRetention, type SimpleStreamOptions } from '@earendil-works/pi-ai';
 import { LLM_REQUEST_TIMEOUT_MS } from './defaults.js';
 import { withDegenerateOutputGuard } from './degenerate-output-guard.js';
@@ -44,37 +45,26 @@ export function composeStreamFn(resolved: LLMModelConfig): StreamFn {
   );
 }
 
-export function setLLMHook(agent: Agent, turn: turnState, history: turnHistory): void {
+export function setLLMHook(agent: AgentEngine, turn: turnState, history: turnHistory): void {
   if (turn.hooks.beforeLLM.length === 0 && turn.hooks.afterLLM.length === 0) return;
 
   let checkpointCallCount = 0;
-  agent.transformContext = async (messages, signal) => {
-    const request = await prepareRequest(messages, signal);
+  agent.prepareRequest = async (messages, signal) => {
+    const request =
+      turn.hooks.beforeLLM.length === 0 ? messages : await prepareRequest(messages, signal);
     turn.recovery.lastRequest = [...request];
     return request;
   };
   const prepareRequest = async (
     messages: AgentMessage[],
-    signal: AbortSignal | undefined,
+    signal: AbortSignal,
   ): Promise<AgentMessage[]> => {
-    const rejectedMessages = messages.filter((message) =>
-      turn.rejectedAssistantMessages.has(message),
-    );
-    if (rejectedMessages.length > 0) {
-      messages.splice(
-        0,
-        messages.length,
-        ...messages.filter((message) => !turn.rejectedAssistantMessages.has(message)),
-      );
-      for (const message of rejectedMessages) turn.rejectedAssistantMessages.delete(message);
-    }
-
-    if (turn.hooks.beforeLLM.length === 0) return messages;
     const phase = checkpointCallCount === 0 ? 'initial' : 'iteration';
     checkpointCallCount += 1;
     const recovery = turn.recovery.active;
     delete turn.recovery.active;
-    const checkpoint = await runBeforeLLM(turn, messages, phase, signal, recovery);
+    const tools = agent.offeredTools(messages);
+    const checkpoint = await runBeforeLLM(turn, messages, tools, phase, signal, recovery);
     if (checkpoint.type === 'abort') {
       turn.metrics.tryRecordTerminalFailure({
         errorSource: 'before_llm_hook',
@@ -97,13 +87,8 @@ export function setLLMHook(agent: Agent, turn: turnState, history: turnHistory):
     let requestMessages = checkpoint.messages;
     const replacement = checkpoint.durableReplacement;
     if (replacement) {
-      // Pi passes the provider-bound context array into transformContext, but
-      // Agent.state.messages is the transcript later event reducers read. A
-      // request-only hook may further filter the Provider copy after a durable
-      // replacement, so persist the durable snapshot independently.
-      const previousMessages = [...agent.state.messages];
-      messages.splice(0, messages.length, ...replacement.messages);
-      agent.state.messages = replacement.messages;
+      const previousMessages = agent.state.messages;
+      agent.state.messages = [...replacement.messages];
       try {
         await history.replace(replacement.messages, previousMessages, replacement.metadata);
       } catch (err) {
@@ -130,8 +115,7 @@ export function setLLMHook(agent: Agent, turn: turnState, history: turnHistory):
                 postCommitMessage,
                 ...requestMessages.slice(firstTailIndex),
               ];
-        messages.push(postCommitMessage);
-        agent.state.messages = [...agent.state.messages, postCommitMessage];
+        agent.state.messages.push(postCommitMessage);
         await history.flushTail();
       }
     }
@@ -139,8 +123,7 @@ export function setLLMHook(agent: Agent, turn: turnState, history: turnHistory):
     if (checkpoint.tailMessages.length === 0) return requestMessages;
     // Every tail marker is committed in registration order with a single
     // delivery ack; any failure keeps the provider call fail-closed.
-    messages.push(...checkpoint.tailMessages);
-    agent.state.messages = [...agent.state.messages, ...checkpoint.tailMessages];
+    agent.state.messages.push(...checkpoint.tailMessages);
     try {
       await history.flushTail();
     } catch (err) {
@@ -154,6 +137,7 @@ export function setLLMHook(agent: Agent, turn: turnState, history: turnHistory):
 async function runBeforeLLM(
   turn: turnState,
   messages: AgentMessage[],
+  tools: readonly OnDemandTool[],
   phase: 'initial' | 'iteration',
   signal?: AbortSignal,
   recovery?: PiLlmCallRecovery,
@@ -218,7 +202,7 @@ async function runBeforeLLM(
           ? { auxiliaryPayloadTransform: turn.llm.auxiliaryPayloadTransform }
           : {}),
         systemPrompt: turn.input.systemPrompt,
-        tools: turn.tools.map((tool) => ({
+        tools: tools.map((tool) => ({
           name: tool.name,
           description: tool.description,
           parameters: tool.parameters,

@@ -3,7 +3,7 @@
  * line-numbered output (①) and pi edit's exact-match contract.
  *
  * Why (Codex Review !4027 P1): read output now prefixes every line with
- * `     N→`. A model that copies such a line verbatim into `edit.oldText`
+ * `N<TAB>`. A model that copies such a line verbatim into `edit.oldText`
  * used to get "oldText not found" with no recovery path, breaking the core
  * read→edit loop. This wrapper retries a failed pi edit exactly once with
  * the prefixes stripped — but only when EVERY non-empty line of the block
@@ -13,7 +13,7 @@
 
 import type { AgentTool, AgentToolResult } from '@earendil-works/pi-agent-core';
 
-import { stripLineNumberPrefixesFromBlock } from './read-postprocess.js';
+import { readNumberedBlock } from './read-postprocess.js';
 
 interface EditReplacement {
   oldText: string;
@@ -26,21 +26,34 @@ interface EditInputShape {
 }
 
 /**
- * Strip read line-number prefixes from every edit block that is fully
- * prefix-shaped. Returns null when nothing changed (no retry warranted).
- * newText is normalized too: a model pasting numbered lines as the
- * replacement would otherwise write `     2→…` into the file.
+ * Strip read line-number prefixes from every edit whose old text was copied with them. Returns null
+ * when no retry is warranted.
+ *
+ * The new text loses its prefixes only when it is numbered like the old one: a table may really begin
+ * its lines with a number. When it starts like a numbered block but does not go on like one, nobody
+ * can tell what is meant, and the model has to say it again.
  */
 export function normalizeEditsForLineNumberRetry(
   edits: readonly EditReplacement[],
 ): EditReplacement[] | null {
   let changed = false;
-  const normalized = edits.map((edit) => {
-    const oldText = stripLineNumberPrefixesFromBlock(edit.oldText) ?? edit.oldText;
-    const newText = stripLineNumberPrefixesFromBlock(edit.newText) ?? edit.newText;
-    if (oldText !== edit.oldText || newText !== edit.newText) changed = true;
-    return { ...edit, oldText, newText };
-  });
+  const normalized: EditReplacement[] = [];
+  for (const edit of edits) {
+    const old = readNumberedBlock(edit.oldText);
+    if (!old) {
+      normalized.push(edit);
+      continue;
+    }
+    const next = readNumberedBlock(edit.newText);
+    const isNumbered = next?.first === old.first;
+    if (!isNumbered && new RegExp(`^\\s*${old.first}[→\\t]`, 'u').test(edit.newText)) return null;
+    normalized.push({
+      ...edit,
+      oldText: old.text,
+      newText: isNumbered ? next.text : edit.newText,
+    });
+    changed = true;
+  }
   return changed ? normalized : null;
 }
 

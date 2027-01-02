@@ -1,10 +1,6 @@
 ---
 name: skill-refiner
-description: |
-  Refine an existing Alran skill with evidence-driven minimal patches.
-  Use when a skill has a concrete problem (wrong instructions, outdated steps,
-  missing edge case) backed by evidence. Do not use for creating new skills
-  (use skill-creator), or for stylistic preferences without evidence.
+description: "Fix a proven problem in an existing skill with a small change."
 ---
 
 # Skill Refiner

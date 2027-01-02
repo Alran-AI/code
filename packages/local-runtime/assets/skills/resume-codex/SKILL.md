@@ -1,9 +1,6 @@
 ---
 name: resume-codex
-description:
-  Safely continue the task from a Codex CLI or VS Code session in the current workspace. Use when
-  invoked as /resume-codex with an optional Codex session id, or when the user asks to pick up their
-  latest Codex work.
+description: "Continue a Codex CLI or VS Code session of this workspace. Use for /resume-codex, or when the user wants to go on with their Codex work."
 displayNames:
   zh-Hans: '接续 Codex Session'
 ---

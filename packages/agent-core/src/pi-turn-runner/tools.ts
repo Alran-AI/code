@@ -1,11 +1,11 @@
 import type {
   AfterToolCallContext,
   AfterToolCallResult,
-  Agent,
   AgentTool,
   AgentToolResult,
   BeforeToolCallContext,
 } from '@earendil-works/pi-agent-core';
+import type { AgentEngine, OnDemandTool } from '../engine/index.js';
 import {
   createBashTool,
   createEditTool,
@@ -19,7 +19,7 @@ import type { RuntimeTool, ToolExecutionContext, ToolResult } from '../tools/ind
 import type { RuntimeToolSource } from '../tools/types.js';
 import type { turnState } from './turn.js';
 
-type SourcedAgentTool = AgentTool & { source?: RuntimeToolSource };
+type SourcedAgentTool = OnDemandTool & { source?: RuntimeToolSource };
 type ToolCallContextWithSource<TContext extends { toolCall: { name: string } }> = TContext & {
   toolCall: TContext['toolCall'] & { source?: RuntimeToolSource };
 };
@@ -32,9 +32,9 @@ export function newTools<TCtx extends ToolExecutionContext>(
     disableBuiltinFallback?: boolean;
     readAssistantMessageId?: () => string | undefined;
   } = {},
-): AgentTool[] {
+): OnDemandTool[] {
   const seen = new Set<string>();
-  const out: AgentTool[] = [];
+  const out: OnDemandTool[] = [];
   for (const b of bound) {
     if (seen.has(b.def.name)) {
       throw new Error(`PiTurnRunner: duplicate tool name '${b.def.name}'`);
@@ -69,7 +69,7 @@ export function newTools<TCtx extends ToolExecutionContext>(
   return out;
 }
 
-export function setToolHooks(agent: Agent, turn: turnState): void {
+export function setToolHooks(agent: AgentEngine, turn: turnState): void {
   const sourceByToolName = new Map(
     turn.tools
       .map((tool) => [tool.name, readRuntimeToolSource(tool)] as const)
@@ -156,7 +156,7 @@ export function newRuntimeTool<TCtx extends ToolExecutionContext>(
   ctx: TCtx,
   readAssistantMessageId?: () => string | undefined,
   observer?: RuntimeToolResultObserver,
-): AgentTool {
+): OnDemandTool {
   const tool: SourcedAgentTool = {
     name: b.def.name,
     label: b.def.label ?? b.def.name,
@@ -167,6 +167,8 @@ export function newRuntimeTool<TCtx extends ToolExecutionContext>(
       : {}),
     executionMode: b.def.executionMode ?? 'sequential',
     ...(b.source !== undefined ? { source: b.source } : {}),
+    ...(b.readsOnly ? { readsOnly: b.readsOnly } : {}),
+    ...(b.offerWhen ? { offerWhen: b.offerWhen } : {}),
     async execute(
       toolCallId,
       params,

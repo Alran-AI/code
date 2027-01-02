@@ -24,7 +24,11 @@
  * but new code should prefer `defineRuntimeTool(...)`.
  */
 
-import type { AgentToolUpdateCallback, ToolExecutionMode } from '@earendil-works/pi-agent-core';
+import type {
+  AgentMessage,
+  AgentToolUpdateCallback,
+  ToolExecutionMode,
+} from '@earendil-works/pi-agent-core';
 import type { ImageContent, TextContent } from '@earendil-works/pi-ai';
 import type { Static, TSchema } from '@sinclair/typebox';
 import type { IPluginCapabilityProvenance } from '@alran/protocol';
@@ -207,6 +211,13 @@ export interface RuntimeTool<
   readonly def: ToolDefinition<S>;
   readonly impl: ToolImpl<S, TCtx>;
   readonly source?: RuntimeToolSource;
+  /** Whether this very call changes nothing, so that it may run next to others that do not. */
+  readonly readsOnly?: (args: unknown) => boolean;
+  /**
+   * Keeps the definition out of the request until a message gives an occasion for the tool.
+   * It can run all the time.
+   */
+  readonly offerWhen?: (message: AgentMessage) => boolean;
   /** Turn-local display attribution; never affects execution or permission semantics. */
   readonly toolCallProvenanceResolver?: ToolCallProvenanceResolver;
 }

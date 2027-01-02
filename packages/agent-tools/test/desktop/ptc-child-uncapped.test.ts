@@ -135,8 +135,8 @@ describe('read child calls', () => {
     const result = await new LocalReadTool(workspace).execute(CHILD, { path });
 
     expect(result.text.split('\n')).toHaveLength(lines.length);
-    expect(result.text).toContain(`  3000→line-3000-`);
-    expect(result.text).toContain(`1501→wide-${'w'.repeat(3000)}`);
+    expect(result.text).toContain(`3000\tline-3000-`);
+    expect(result.text).toContain(`1501\twide-${'w'.repeat(3000)}`);
     expect(result.text).not.toContain('desktop read output truncated');
     expect(result.details).not.toHaveProperty('line_truncations');
     expect(result.details).not.toHaveProperty('truncation');

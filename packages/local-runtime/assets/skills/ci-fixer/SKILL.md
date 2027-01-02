@@ -1,11 +1,6 @@
 ---
 name: ci-fixer
-description:
-  Set up, configure, verify and troubleshoot the Alran Code CI Fixer, which automatically
-  repairs red GitHub CI runs (reproduce, headless fix, verify, commit with a diff guard).
-  Use when the user asks to install, configure, inspect or disable CI Fix, to change its modes,
-  limits or model, to run a local dry run, or to diagnose why a fix run was blocked. Do not use
-  for reviewing code or for fixing a specific failing command without CI Fix context.
+description: "Set up, change, check or switch off the Alran Code CI Fixer, which repairs red GitHub CI runs by itself, or find out why it blocked a fix. Not for fixing a failing command."
 ---
 
 # CI Fixer

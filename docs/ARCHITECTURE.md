@@ -1,8 +1,9 @@
 # Architecture
 
 Alran Code is Ottili's terminal coding agent. It builds on MIT-licensed upstream material (see
-`THIRD_PARTY_NOTICES.md`); the agent loop, the tool system and the terminal UI come from there,
-and this document says what Alran Code adds around them and where the boundaries are.
+`THIRD_PARTY_NOTICES.md`); the tool system and the terminal UI come from there. The agent loop is
+our own (see "The agent engine"). This document says what Alran Code adds and where the boundaries
+are.
 
 ## The three parts and who owns what
 
@@ -30,6 +31,65 @@ alran (TUI / exec)
 
 There is no silent fallback from the gateway to a direct provider: if the gateway is unreachable the
 call fails with exit code 4 and says so.
+
+## The agent engine
+
+`packages/agent-core/src/engine` runs a turn: ask the model, run the tool calls of its answer, ask
+again. `pi-turn-runner` around it connects sessions, hooks, compaction and providers. There is one
+way of working for all models, large or small, and four rules behind it:
+
+- **Few requests.** Every step sends the whole conversation again. All calls of one answer are
+  accepted at once. Calls that only read run side by side (at most 8), everything else runs alone and
+  in the order of the answer, so the result is the one of running them one after another. Whether a
+  `bash` command only reads is decided by `isKnownSafeCommand` from `@alran/permission`; in doubt it
+  runs alone.
+- **Nothing in the request that is not needed.** Tools for goals, background tasks, other sessions and
+  website releases are offered once a message gives an occasion for them
+  (`assembly/tool-occasions.ts`). They are added at the end of the list, stay there for the turn, and
+  can be called all the time.
+- **What was sent stays as it was**, because providers reuse a prompt only up to the first difference.
+  The system prompt goes from the general to the particular: rules, skills, memory, then the
+  environment. `cache-markers.ts` places the markers for providers that need them (Claude, directly or
+  behind a gateway). Requests to all other providers contain no markers.
+- **Help comes when it is needed.** A rule in the system prompt costs every request and is forgotten
+  when it matters. So the system prompt is short, and the result of a call that went wrong says what
+  to do: which arguments the tool takes, which tools there are, the passage of the file that an `edit`
+  probably meant, and a remark when the same call gave the same result three times or one tool failed
+  three times in a row (`stuck-hints.ts`). A strong model rarely sees any of this and pays nothing for
+  it; a weak one needs it. These remarks only add text. They never block a call. A failed `edit` shows
+  the new text if the file has it already, a path that is not there names the file that was probably
+  meant (`path-hints.ts`, workspace only), and `read` of a directory lists it.
+- **A call whose meaning is clear is run.** Where a call would be rejected only for its form, it is
+  taken as meant (`argument-help.ts`): the usual name of the tool elsewhere (`Read`, `read_file`), the
+  name another tool uses for a required argument, `"20"` for a number, a list written as JSON text,
+  `null` for what was left out. The tool gets its real name before permission rules and history see
+  the call. A `grep` pattern that is no regular expression is searched as plain text, and the result
+  says so.
+- **A call that breaks off is not run.** Stream parsers make the best of half an argument text, so a
+  cut `bash` command or `write` would run as far as it got. The engine reads the text itself and
+  refuses it when it does not end properly.
+- **Two mistakes that fail nothing are caught as well.** When the model wants to finish and no program
+  has run since its last change to code, it is asked once per turn to check the change or to say that it
+  is unchecked (`runner/finish-check.ts`). Changes by `bash` count as far as the command shows them
+  (`describeShellEffects`), Git commands that put other code in place included; documents do not. Any
+  program that is not known to be harmless counts as a check, whether or not it has to do with the
+  change, and a script that changes files on its own is not recognized. Of the other tools only
+  browsers, the `verifier` subagent, and MCP tools named after tests or builds count, and only when they
+  succeeded. And `write` does not replace an existing file that the session has not seen completely in
+  its present form (`file-knowledge.ts`); the refusal names the next step. Only text shown by `read` or
+  a command counts as seen, and nothing in a file over 16 MiB does.
+- **A change that breaks the syntax is reported at once**, in the result of the `edit` or `write` that
+  did it (`syntax-check.ts`). Node.js checks JavaScript, TypeScript and JSON itself; Python, shell, PHP
+  and Go are checked by `python3`, `bash`, `php` and `gofmt` where they are installed. These only parse,
+  they run nothing. The change is kept. Files that did not parse before, JSX, and other languages are
+  left alone.
+- **A tool call that arrives as text is run.** Some servers for open models hand the model's own notation
+  through instead of translating it (`written-tool-calls.ts`: the notations of Hermes and Qwen, and `<invoke>`). It is taken only at
+  the end of an answer, outside of code blocks, and when it names a tool of the request. It then goes
+  through the same permission check as every other call.
+- **The same long result is not sent twice.** When a call that only reads returns exactly what is still
+  in the last part of the conversation, the result points there (`repeated-results.ts`). Asking once more
+  gives the full text, and so does compaction, because the first copy is gone then.
 
 ## Account commands
 

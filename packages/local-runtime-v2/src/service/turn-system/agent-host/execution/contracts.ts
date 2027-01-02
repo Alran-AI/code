@@ -239,6 +239,8 @@ export interface LocalTurnHookMergeOptions<
   readonly toolPolicyGuard?: LocalTurnToolPolicyGuard;
   readonly finalizeToolResultForHistory?: LocalToolResultHistoryFinalizer;
   readonly ptcFactCollector?: PtcToolFactCollector;
+  /** Every tool that can run in this turn, inside a program or directly. */
+  readonly tools: readonly RuntimeTool[];
 }
 
 export interface LocalTurnExecutionPreparation<TContext extends ToolExecutionContext> {

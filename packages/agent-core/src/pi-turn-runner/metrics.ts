@@ -11,7 +11,8 @@
  *   rejects prefixed names since MR0); labels are low-cardinality only.
  */
 
-import type { Agent, AgentEvent, AgentMessage, StreamFn } from '@earendil-works/pi-agent-core';
+import type { AgentEvent, AgentMessage, StreamFn } from '@earendil-works/pi-agent-core';
+import type { AgentEngine } from '../engine/index.js';
 import type {
   AssistantMessage,
   AssistantMessageEvent,
@@ -641,7 +642,7 @@ export class TurnMetricsRecorder {
   }
 
   /** Second lightweight subscription — tool/loop/batch observations. */
-  observeAgent(agent: Agent, runtimeTools?: readonly RuntimeTool[]): void {
+  observeAgent(agent: AgentEngine, runtimeTools?: readonly RuntimeTool[]): void {
     agent.state.tools.forEach((tool) => this.registeredToolNames.add(tool.name));
     for (const tool of runtimeTools ?? []) {
       swallow(() => {

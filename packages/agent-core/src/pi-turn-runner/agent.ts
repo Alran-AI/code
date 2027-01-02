@@ -1,6 +1,8 @@
-import { Agent, type AgentTool, type AgentToolCall } from '@earendil-works/pi-agent-core';
+import type { AgentToolCall } from '@earendil-works/pi-agent-core';
 import type { UserMessage } from '@earendil-works/pi-ai';
+import { AgentEngine, type OnDemandTool } from '../engine/index.js';
 import type { TurnTerminationReason } from '../event-bridge/types.js';
+import { createCacheMarkers } from './cache-markers.js';
 import { projectAgentMessagesForModel } from './outbound-message-normalizer.js';
 import { resolveMaxImagesPerRequest } from './request-image-limit.js';
 import { failureReason } from './terminal.js';
@@ -32,15 +34,15 @@ export function toPiUserMessage(input: UserMessageInput): PiUserMessage {
   return message;
 }
 
-export function newAgent(turn: turnState): Agent {
-  return new Agent({
-    initialState: {
-      systemPrompt: turn.input.systemPrompt,
-      model: turn.llm.model,
-      thinkingLevel: turn.thinkingLevel,
-      tools: turn.tools,
-      messages: turn.initialMessages,
-    },
+export function newAgent(turn: turnState): AgentEngine {
+  const cacheMarkers = createCacheMarkers();
+  const { payloadTransform } = turn.llm;
+  return new AgentEngine({
+    systemPrompt: turn.input.systemPrompt,
+    model: turn.llm.model,
+    thinkingLevel: turn.thinkingLevel,
+    tools: turn.tools,
+    messages: turn.initialMessages,
     convertToLlm: (messages) => {
       const outbound = projectAgentMessagesForModel(messages, turn.llm.model);
       if (outbound.removedCount > 0) {
@@ -94,7 +96,6 @@ export function newAgent(turn: turnState): Agent {
     },
     streamFn: turn.streamFn,
     getApiKey: (provider) => (provider === turn.llm.model.provider ? turn.llm.apiKey : undefined),
-    toolExecution: 'parallel',
     ...(turn.input.toolConfig.missingToolMessage
       ? { missingToolMessage: turn.input.toolConfig.missingToolMessage }
       : {}),
@@ -111,16 +112,18 @@ export function newAgent(turn: turnState): Agent {
     ...(turn.input.unexpectedToolCallFallback
       ? { unexpectedToolCallFallback: turn.input.unexpectedToolCallFallback }
       : {}),
-    ...(turn.llm.payloadTransform ? { onPayload: turn.llm.payloadTransform } : {}),
+    // Last, because only the final payload shows where the next request can pick up.
+    onPayload: async (payload, model) =>
+      cacheMarkers((await payloadTransform?.(payload, model)) ?? payload),
     ...(turn.llm.responseObserver ? { onResponse: turn.llm.responseObserver } : {}),
   });
 }
 
 /**
- * A direct call the host resolves outside this turn's catalog gets the same Pi wrapper as a
+ * A direct call the host resolves outside this turn's catalog gets the same wrapper as a
  * catalog tool: the turn's tool context, no PTC parent, no result observer.
  */
-function resolveMissingTool(turn: turnState, toolCall: AgentToolCall): AgentTool | undefined {
+function resolveMissingTool(turn: turnState, toolCall: AgentToolCall): OnDemandTool | undefined {
   const runtimeTool = turn.input.toolConfig.resolveMissingTool?.({
     id: toolCall.id,
     name: toolCall.name,
@@ -133,12 +136,12 @@ function resolveMissingTool(turn: turnState, toolCall: AgentToolCall): AgentTool
 }
 
 /**
- * Pi ends its loop on a provider error, so a response an afterLlmCall hook
+ * The engine ends its run on a provider error, so a response an afterLlmCall hook
  * recovered from (already removed from the transcript) is repeated here by
  * continuing from the same transcript.
  */
 async function repeatRecoveredRequest(
-  agent: Agent,
+  agent: AgentEngine,
   turn: turnState,
   convergeAtIdle: (() => Promise<void>) | undefined,
 ): Promise<void> {
@@ -155,7 +158,7 @@ async function repeatRecoveredRequest(
 }
 
 export async function runAgent(
-  agent: Agent,
+  agent: AgentEngine,
   turn: turnState,
   convergeAtIdle?: () => Promise<void>,
 ): Promise<TurnTerminationReason | undefined> {

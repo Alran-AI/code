@@ -5,26 +5,22 @@ export const INSTRUCTIONS_CONTEXT_PREAMBLE = [
 ].join('\n');
 
 export const SYSTEM_REMINDER_DESCRIPTION =
-  '`<system-reminder>` tags in messages and tool results are injected by the harness, not the user. ' +
-  'Treat these reminders separately from the surrounding user input or tool output.';
+  '`<system-reminder>` blocks come from the harness, not from the user or a tool.';
 
 export const TOOL_CALL_PREAMBLE_REMINDER =
-  'For any non-trivial tool-call step, you MUST first send a non-empty, user-visible assistant text block. ' +
-  'Thinking or reasoning content does not count as the preamble.';
+  'Before the first tool call, say in one short sentence what you are about to do, and again when the plan changes. ' +
+  'Send it together with the calls, and leave it out for routine steps.';
 
 export const LANGUAGE_RULES =
-  'Follow explicit user language instructions. Otherwise, match the current conversation language; ' +
-  'use appLocale when no language preference is established.';
+  'Answer in the language of the user, unless they ask for another one; use appLocale when there is nothing to go by.';
 
-export const ENVIRONMENT_RULES = [
-  'Use the working directory unless the user specifies another path.',
-  'Resolve runtime-owned files (config, MCP configuration, agents, skills, memory, logs) from activeDataDir; older paths in context may belong to an inactive profile. This does not override workspace files, external skill paths, or explicit user paths.',
-].join('\n');
+export const ENVIRONMENT_RULES =
+  'Work in the working directory unless the user names another path. ' +
+  'Files of Alran Code itself (config, agents, skills, memory, logs) are in activeDataDir, whatever older paths say.';
 
 export const FILE_OPERATION_RULES = [
-  '- Do not choose Desktop, Downloads, home, or temp directories for outputs unless the user explicitly asks for that location.',
-  '- When searching across directories, search the workspace first. If not found, ask the user before expanding scope — do not silently widen the search.',
-  "- Verify a concrete file's current state before reporting it as existing or delivering it. Reuse conclusive tool results; check the filesystem when the state is uncertain.",
+  '- Search in the workspace, and ask before you look anywhere else. Put results there too, not into the home, desktop or temp directory.',
+  '- Name a file as delivered only after a tool showed that it exists.',
 ].join('\n');
 
 export interface MemoryPromptBlockOptions {

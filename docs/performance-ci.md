@@ -23,6 +23,8 @@ The upstream commit is pinned in `scripts/perf/config.json` and the workflow.
 Its generator, mock, sampler and CPU accounting run without source edits.
 An observing loopback proxy forwards the request body and response stream to
 the mock, validating the complete assistant/tool history on every request.
+Tool results must be exactly the expected ones; only the engine's remark on a
+repeated call may follow them.
 It records request bytes and validation duration in `requests.jsonl`, without
 headers. This adds observer latency to wall time; it is identical on both sides
 and outside the sampled CLI process tree. Absolute timings differ from running

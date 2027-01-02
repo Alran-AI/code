@@ -1,10 +1,6 @@
 ---
 name: deep-research
-description: >
-  Use this skill for complex, open-ended Deep Research tasks that require
-  external information verification. It is suitable for market/industry
-  analysis, technical research, competitor research, trend judgment,
-  policy/academic/fact verification, and long answers that need source citations.
+description: "Long research with sources on an open question: markets, technology, competitors, trends, policy, fact checks."
 displayNames:
   zh-Hans: "深度研究"
 ---

@@ -3,9 +3,10 @@ import type { ExecutionBudgetReminderAdmission } from '../execution/contracts.js
 
 /** Remaining-budget fractions that each emit one reminder when first crossed. */
 const BUDGET_FRACTION_THRESHOLDS = [0.5, 0.25, 0.1] as const;
-/** Inside this window every request carries a (coarse) reminder. */
+/** From here on the remaining time is given in seconds. */
 const FINAL_WINDOW_MS = 120_000;
-const FINAL_WINDOW_LEVEL = BUDGET_FRACTION_THRESHOLDS.length + 1;
+/** Remaining times that each emit one more reminder near the end. */
+const FINAL_THRESHOLDS_MS = [FINAL_WINDOW_MS, 60_000, 30_000, 10_000] as const;
 
 /**
  * Request-only context; the caller's existing cancellation timer remains
@@ -15,8 +16,9 @@ const FINAL_WINDOW_LEVEL = BUDGET_FRACTION_THRESHOLDS.length + 1;
  *
  * To avoid spending tokens on every model request, the reminder is emitted
  * only on the first request (announces the budget), when the remaining budget
- * first drops to ≤50%, ≤25% and ≤10% of the total, and on every request inside
- * the final two minutes. The total budget is measured from hook creation
+ * first drops to ≤50%, ≤25% and ≤10% of the total, and at 120, 60, 30 and 10
+ * seconds. Not on every request near the end: the marker is gone from the next
+ * request, so what a provider cached up to it could never be read again. The total budget is measured from hook creation
  * (turn preparation), since requests carry no start time. Precision is whole
  * minutes outside the final window and 10-second steps inside it, so the text
  * does not churn between otherwise identical requests.
@@ -38,7 +40,7 @@ export function createExecutionBudgetReminder(
       if (remainingMs <= 0) return undefined;
       const level = budgetLevel(remainingMs, totalMs);
       const first = emittedLevel === undefined;
-      if (!first && level !== FINAL_WINDOW_LEVEL && level <= emittedLevel!) return undefined;
+      if (!first && level <= emittedLevel!) return undefined;
       const marker = {
         role: 'user' as const,
         content: formatBudgetReminder(remainingMs, totalMs, first),
@@ -72,14 +74,11 @@ export function createExecutionBudgetReminder(
   };
 }
 
-/** 0 = above 50%; 1..3 = crossed 50/25/10%; FINAL_WINDOW_LEVEL = final two minutes. */
+/** How many thresholds have been crossed; the fixed ones near the end count last. */
 function budgetLevel(remainingMs: number, totalMs: number): number {
-  if (remainingMs <= FINAL_WINDOW_MS) return FINAL_WINDOW_LEVEL;
-  let level = 0;
-  BUDGET_FRACTION_THRESHOLDS.forEach((fraction, index) => {
-    if (remainingMs <= totalMs * fraction) level = index + 1;
-  });
-  return level;
+  const final = FINAL_THRESHOLDS_MS.filter((threshold) => remainingMs <= threshold).length;
+  if (final > 0) return BUDGET_FRACTION_THRESHOLDS.length + final;
+  return BUDGET_FRACTION_THRESHOLDS.filter((fraction) => remainingMs <= totalMs * fraction).length;
 }
 
 function formatBudgetReminder(remainingMs: number, totalMs: number, first: boolean): string {

@@ -1108,7 +1108,7 @@ describe("BuiltinAgentCatalog TUI prompt profile", () => {
         "You are a coding agent running in the Alran Code terminal",
       );
       expect(enabled.corePrompt).toContain("markdown in a terminal");
-      expect(enabled.corePrompt).toContain("## Deliverable Files");
+      expect(enabled.corePrompt).toContain("Link files you made or changed for the user");
       expect(enabled.corePrompt).not.toContain("## Media Output");
       expect(enabled.surfacePrompt).toBe("");
       expect(child.surfacePrompt).toContain("hidden TUI child Agent");
@@ -1394,9 +1394,15 @@ describe("BuiltinAgentCatalog prompt modes", () => {
       expect(enabled.agentSystemPrompt.match(/^# Memory$/gmu)).toHaveLength(1);
       expect(enabled.corePrompt).toContain("# Memory");
       expect(enabled.corePrompt.match(/^# Memory$/gmu)).toHaveLength(1);
-      expect(enabled.corePrompt).toContain("Before writing, search existing User Memory.");
-      expect(enabled.corePrompt).toContain("Memory is a hint, not live state");
-      expect(enabled.corePrompt).toContain("Agent/session concepts and memory scope");
+      for (const rule of promptMode === "tui"
+        ? ["Look for an existing entry first", "Memory can be outdated", "sessions and memory scope"]
+        : [
+            "Before writing, search existing User Memory.",
+            "Memory is a hint, not live state",
+            "Agent/session concepts and memory scope",
+          ]) {
+        expect(enabled.corePrompt).toContain(rule);
+      }
       expect(enabled.corePrompt).toContain("references/agents.md");
       expect(enabled.corePrompt).not.toContain("detailed memory workflows");
       expect(enabled.corePrompt).not.toContain("references/memory.md");
@@ -1415,7 +1421,7 @@ describe("BuiltinAgentCatalog prompt modes", () => {
       rendered.push(enabled);
     }
     expect(rendered[0]?.corePrompt).toContain(
-      "You are a coding agent running in the Alran Code terminal",
+      "You are a coding agent running in the Alran Code terminal, developed by Ottili.",
     );
     expect(rendered[1]?.corePrompt).toContain(
       "You help users with software engineering tasks.",
@@ -1423,7 +1429,7 @@ describe("BuiltinAgentCatalog prompt modes", () => {
     expect(rendered[2]?.corePrompt).toContain(
       "You help users research, analyze information, and create professional deliverables.",
     );
-    expect(rendered[0]?.corePrompt).toContain("## Deliverable Files");
+    expect(rendered[0]?.corePrompt).toContain("Link files you made or changed for the user");
     expect(rendered[1]?.corePrompt).toContain("## Media Output");
     expect(
       new Set(rendered.map((item) => item.promptSnapshot?.template)).size,
@@ -1502,15 +1508,22 @@ describe('BuiltinAgentCatalog PTC section', () => {
     'Independent tool calls can run in parallel in one response.',
     'search the workspace with `grep` or `glob` first',
   ];
+  const PROGRAM_SEARCH =
+    '- For unfamiliar project-specific concepts, search the workspace first with `tools.grep` or `tools.glob` inside `run_code`.';
   const tui = {
     agentName: 'alran', surface: 'cli' as const, promptProfile: 'tui' as const,
     appMode: 'coding' as const, locale: 'en', promptChannel: 'online' as const,
     capabilities: resolveAgentCapabilities(),
   };
   const modes = [
-    { name: 'tui', input: tui },
-    { name: 'desktop coding', input: { ...tui, surface: 'interactive' as const, promptProfile: 'desktop' as const } },
-    { name: 'desktop work', input: { ...tui, surface: 'interactive' as const, promptProfile: 'desktop' as const, appMode: 'work' as const } },
+    {
+      name: 'tui',
+      input: tui,
+      direct: ['Put every call you can already name into one response', 'Use `read`, `grep`, `glob`'],
+      program: [],
+    },
+    { name: 'desktop coding', input: { ...tui, surface: 'interactive' as const, promptProfile: 'desktop' as const }, direct: CONFLICTING, program: [PROGRAM_SEARCH] },
+    { name: 'desktop work', input: { ...tui, surface: 'interactive' as const, promptProfile: 'desktop' as const, appMode: 'work' as const }, direct: CONFLICTING, program: [PROGRAM_SEARCH] },
   ];
 
   it('lists only the enabled built-in tools and keeps the wall-clock hint', async () => {
@@ -1577,7 +1590,7 @@ describe('BuiltinAgentCatalog PTC section', () => {
 
   it.each(modes)(
     'puts the section before # Harness of the $name agent.md seed and swaps the conflicting lines',
-    async ({ input }) => {
+    async ({ input, direct, program }) => {
       const catalog = new BuiltinAgentCatalog();
       const section = await catalog.renderPtcSection(input);
       const off = await catalog.render(input);
@@ -1589,10 +1602,8 @@ describe('BuiltinAgentCatalog PTC section', () => {
       );
       expect(on.corePrompt.match(/# Tool calls in this turn \(PTC\)/gu)).toHaveLength(1);
       expect(on.corePrompt).toContain(POINTER);
-      expect(on.corePrompt).toContain(
-        '- For unfamiliar project-specific concepts, search the workspace first with `tools.grep` or `tools.glob` inside `run_code`.',
-      );
-      for (const line of CONFLICTING) {
+      for (const line of program) expect(on.corePrompt).toContain(line);
+      for (const line of direct) {
         expect(on.corePrompt).not.toContain(line);
         expect(off.corePrompt).toContain(line);
       }

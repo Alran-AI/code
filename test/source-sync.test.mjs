@@ -205,6 +205,14 @@ test('performance request audit rejects truncated wire history and empty tool re
   assert.throws(() => validateToolOutput('wrong', 'echo expected', process.cwd()), /Echo/);
   assert.throws(() => validateToolOutput('/wrong', 'pwd', process.cwd()), /directory/);
   assert.doesNotThrow(() => validateToolOutput(realpathSync(process.cwd()) + '\n', 'pwd', process.cwd()));
+  // The remark of the engine on a repeated call may follow the result, and nothing else may.
+  const remark = '<system-reminder>The same call has now given the same result 3 times. Another repeat will not change it.</system-reminder>';
+  const repeated = text => () => validateToolOutput([{ type: 'text', text }, { type: 'text', text: remark }], 'echo expected', process.cwd());
+  assert.doesNotThrow(repeated('expected\n'));
+  assert.throws(repeated('wrong\n'), /Echo/);
+  assert.throws(() => validateToolOutput(remark, 'echo expected', process.cwd()), /Echo/);
+  assert.throws(() => validateToolOutput(`expected\n${remark}\nmore`, 'echo expected', process.cwd()), /Echo/);
+  assert.throws(() => validateToolOutput('expected\n<system-reminder>Something else.</system-reminder>', 'echo expected', process.cwd()), /Echo/);
 });
 
 const perfConfig = { repetitions: 3, confirmPairs: 2, maxSpread: 0.3, thresholds: { cpuSeconds: { relative: 0.2, absolute: 0.5 } } };
