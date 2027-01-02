@@ -105,6 +105,12 @@ The same attempt is never repeated (`policy/ladder.ts`). Each step is taken only
    the same way.
 6. **Blocked**, with the one question only the user can answer. Independent work goes on until then.
 
+**A stalled leaf stops.** When four attempts in a row turn no machine sub-check green, the leaf is
+stuck with that diagnosis, wherever the ladder stands — the rest of the ladder is work for a task
+that is not moving. Any green check resets the count, so a leaf that is slowly making progress
+keeps the whole ladder, and a leaf that repeats one failure ends after the same four attempts as
+before.
+
 **Dependencies.** A workspace is a git worktree, so installed packages are missing. Ignored
 `node_modules`, `.venv`, `venv` and `vendor` directories of the project appear in it through a
 throwaway overlay: tools can write there, nothing lasts, and nothing of it can enter a commit. This
