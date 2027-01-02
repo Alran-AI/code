@@ -324,7 +324,7 @@ export function createTuiProgram(options: CreateTuiProgramOptions): Command {
     .requiredOption('--base-url <url>', 'provider API base URL')
     .option(
       '--api-format <format>',
-      ALRAN_PROVIDER_API_FORMATS.join(', '),
+      `API wire format (one of: ${ALRAN_PROVIDER_API_FORMATS.join(', ')})`,
       parseApiFormat,
       'anthropic-messages',
     )
@@ -400,7 +400,7 @@ export function createTuiProgram(options: CreateTuiProgramOptions): Command {
 
   provider
     .command('set-alran-key')
-    .description('Save and use a Alran API key')
+    .description('Save and use an Alran API key')
     .option('--api-key-env <name>', 'environment variable containing the API key')
     .action((commandOptions: { apiKeyEnv?: string }) =>
       runProvider({
