@@ -1011,6 +1011,7 @@
     "packages/local-runtime-v2/src/infra/db/migrations/session/migration-0035-converge-published-schema-collisions.ts",
     "packages/local-runtime-v2/src/infra/db/preference-values.ts",
     "packages/local-runtime-v2/src/infra/db/project-migration-recovery.ts",
+    "packages/local-runtime-v2/src/infra/db/schema-consistency.test.ts",
     "packages/local-runtime-v2/src/infra/db/schema-consistency.ts",
     "packages/local-runtime-v2/src/infra/db/schema/agents.ts",
     "packages/local-runtime-v2/src/infra/db/schema/canvas.ts",
