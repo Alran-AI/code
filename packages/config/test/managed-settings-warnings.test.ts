@@ -37,6 +37,18 @@ describe("validateManagedSettings", () => {
     }
   });
 
+  it.each([
+    // Honored by shipped readers that parse config.yaml directly, so a
+    // warning would falsely claim the key is ignored.
+    ["subagents", { maxConcurrent: 4 }],
+    ["web", { port: 4747 }],
+    // A marker the BYOK migration itself writes into the user's config.
+    ["migrations", { byok_legacy_provider_to_custom_provider_v1: { version: 1 } }],
+  ])("does not warn on the honored %s key", (key, value) => {
+    const { warnings } = validateManagedSettings({ [key]: value });
+    expect(warnings).toEqual([]);
+  });
+
   it("returns no warnings for valid settings", () => {
     const { warnings } = validateManagedSettings({
       lockedEffortLevel: "high",
